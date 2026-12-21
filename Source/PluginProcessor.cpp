@@ -1,0 +1,1590 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <cmath>
+#include <algorithm>
+#include <utility>
+
+namespace {
+class LambdaThreadPoolJob final : public juce::ThreadPoolJob {
+public:
+    explicit LambdaThreadPoolJob(std::function<void()> function)
+        : juce::ThreadPoolJob("Tyros Arranger VSTi loader"), task(std::move(function)) {}
+
+    JobStatus runJob() override {
+        if (task)
+            task();
+        return jobHasFinished;
+    }
+
+private:
+    std::function<void()> task;
+};
+}
+
+#if JUCE_WINDOWS
+#include <windows.h>
+#include <eh.h>
+
+namespace {
+void invokeFindVst2TypesRaw(juce::AudioPluginFormat* vst2Format,
+                            const juce::String* dllPath,
+                            juce::OwnedArray<juce::PluginDescription>* descriptions) {
+    vst2Format->findAllTypesForFile(*descriptions, *dllPath);
+}
+
+int safeFindVst2TypesSEH(juce::AudioPluginFormat* vst2Format,
+                        const juce::String& dllPath,
+                        juce::OwnedArray<juce::PluginDescription>& descriptions,
+                        juce::CriticalSection& formatLock) {
+    formatLock.enter();
+    int sehCode = 0;
+    const juce::String* pathPtr = &dllPath;
+    auto* descPtr = &descriptions;
+    __try {
+        invokeFindVst2TypesRaw(vst2Format, pathPtr, descPtr);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        sehCode = static_cast<int>(GetExceptionCode());
+    }
+    formatLock.exit();
+    return sehCode;
+}
+
+void invokeFindVst3TypesRaw(juce::AudioPluginFormat* vst3Format,
+                            const juce::String* bundlePath,
+                            juce::OwnedArray<juce::PluginDescription>* descriptions) {
+    vst3Format->findAllTypesForFile(*descriptions, *bundlePath);
+}
+
+int safeFindVst3TypesSEH(juce::AudioPluginFormat* vst3Format,
+                        const juce::String& bundlePath,
+                        juce::OwnedArray<juce::PluginDescription>& descriptions,
+                        juce::CriticalSection& formatLock) {
+    formatLock.enter();
+    int sehCode = 0;
+    const juce::String* pathPtr = &bundlePath;
+    auto* descPtr = &descriptions;
+    __try {
+        invokeFindVst3TypesRaw(vst3Format, pathPtr, descPtr);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        sehCode = static_cast<int>(GetExceptionCode());
+    }
+    formatLock.exit();
+    return sehCode;
+}
+}
+#endif
+
+namespace {
+bool looksLikeEffectPluginName(const juce::String& nameOrPath) {
+    const auto lower = nameOrPath.toLowerCase();
+    static constexpr const char* fxTokens[] = {
+        "reverb", "delay", "echo", "chorus", "flanger", "phaser", "compressor",
+        "limiter", "eq", "equalizer", "filter", "saturator", "distortion", "drive",
+        "maximizer", "mastering", "meter", "analyzer", "tuner", "gate", "deesser",
+        "valhalla", "fabfilter pro-q", "fabfilter pro-c", "fabfilter pro-r", "fabfilter pro-l",
+        "izotope ozone", "izotope rx", "waves h-delay", "waves rcomp", "waves cla",
+        "convolution", "ir ", "room", "hall", "plate", "transient", "exciter", "vocal",
+        "fx", "effect", "effects", "amp", "cab", "cabinet", "sim", "bus", "glue",
+        "stereo", "widener", "exciter", "enhancer", "multiband", "dyn", "comp"
+    };
+    for (const char* tok : fxTokens) {
+        if (lower.contains(tok))
+            return true;
+    }
+    return false;
+}
+}
+
+void TyrosArrangerProcessor::setCurrentScanningPlugin(const juce::String& name) {
+    const juce::ScopedLock lock(scanStatusLock);
+    currentScanningPlugin = name;
+}
+
+juce::String TyrosArrangerProcessor::getCurrentScanningPlugin() const {
+    const juce::ScopedLock lock(scanStatusLock);
+    return currentScanningPlugin;
+}
+
+TyrosArrangerProcessor::TyrosArrangerProcessor()
+    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
+{
+    pluginFormatManager.addDefaultFormats();
+
+    for (int i = 0; i < 24; ++i) {
+        tracks[i].muted.store(false);
+        tracks[i].volume.store((i == 9) ? 0.9f : 0.75f);
+        tracks[i].hostedPluginName = "INT";
+        tracks[i].recordArmed.store(false);
+    }
+
+    loadScanFoldersFromDisk();
+    const auto rememberSetting = getRememberSettingFile();
+    if (rememberSetting.existsAsFile())
+        rememberScannedPlugins.store(rememberSetting.loadFileAsString().trim() != "0");
+    loadKnownPluginsFromDisk();
+}
+
+TyrosArrangerProcessor::~TyrosArrangerProcessor() {
+    pluginLoadThread.removeAllJobs(true, -1);
+    clearAllHostedPlugins();
+}
+
+void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
+    if (isScanningPlugins.exchange(true))
+        return;
+
+    stopPluginScanRequested.store(false);
+    lastPluginError.clear();
+    scanFailureDetails.clear();
+    setCurrentScanningPlugin(onlyNew ? "Preparing scan of new VSTi..." : "Preparing scan...");
+
+    juce::KnownPluginList discoveredInstruments;
+    int inspectedModules = 0;
+    int acceptedInstruments = 0;
+    int rejectedEffects = 0;
+    int failedModules = 0;
+
+    int inspectedVst2 = 0;
+    int acceptedVst2 = 0;
+    int failedVst2 = 0;
+    int skippedKnownVst3 = 0;
+    int skippedKnownVst2 = 0;
+    bool scanWasCancelled = false;
+
+    const auto normaliseModulePath = [](juce::String path, bool isVst3) {
+        path = juce::File(path).getFullPathName().replaceCharacter('\\', '/').toLowerCase();
+        while (path.endsWithChar('/')) path = path.dropLastCharacters(1);
+        // A VST3 bundle may be stored as its bundle path or as a binary inside that bundle.
+        if (isVst3) {
+            const int bundleEnd = path.indexOfIgnoreCase(".vst3");
+            if (bundleEnd >= 0) path = path.substring(0, bundleEnd + 5);
+        }
+        return path;
+    };
+    const auto isKnownModule = [this, &normaliseModulePath](const juce::String& candidate, const juce::String& formatName) {
+        const bool candidateIsVst3 = formatName.equalsIgnoreCase("VST3");
+        const auto candidatePath = normaliseModulePath(candidate, candidateIsVst3);
+        const juce::ScopedLock knownLock(pluginLoadLock);
+        for (const auto& known : knownPlugins.getTypes()) {
+            const bool knownIsVst3 = known.pluginFormatName.equalsIgnoreCase("VST3");
+            const bool sameFormat = known.pluginFormatName.equalsIgnoreCase(formatName)
+                || ((!candidateIsVst3 && !knownIsVst3)
+                    && (known.pluginFormatName.equalsIgnoreCase("VST")
+                        || known.pluginFormatName.equalsIgnoreCase("VST2"))
+                    && (formatName.equalsIgnoreCase("VST") || formatName.equalsIgnoreCase("VST2")));
+            if (!sameFormat) continue;
+            if (known.fileOrIdentifier.equalsIgnoreCase(candidate)) return true;
+            const auto knownPath = normaliseModulePath(known.fileOrIdentifier, candidateIsVst3);
+            if (knownPath.isNotEmpty() && knownPath == candidatePath) return true;
+        }
+        return false;
+    };
+
+    try {
+        // 1. Skanowanie VST3 (bezpieczne po moduleinfo.json)
+        const bool hasConfigFile = getScanConfigFile().existsAsFile();
+        juce::StringArray activeVst3Folders;
+        {
+            const juce::ScopedLock pathLock(pluginLoadLock);
+            activeVst3Folders = vst3ScanFolders;
+        }
+
+        juce::FileSearchPath searchPaths;
+        if (auto* vst3Format = [&]() -> juce::AudioPluginFormat* {
+                for (int i = 0; i < pluginFormatManager.getNumFormats(); ++i) {
+                    auto* format = pluginFormatManager.getFormat(i);
+                    if (format != nullptr && format->getName().containsIgnoreCase("VST3"))
+                        return format;
+                }
+                return nullptr;
+            }()) {
+            if (!hasConfigFile) {
+                searchPaths = vst3Format->getDefaultLocationsToSearch();
+#if JUCE_WINDOWS
+                juce::File commonVst3(R"(C:\Program Files\Common Files\VST3)");
+                if (commonVst3.isDirectory())
+                    searchPaths.addIfNotAlreadyThere(commonVst3);
+#endif
+            }
+            for (const auto& path : activeVst3Folders) {
+                juce::File folder(path);
+                if (folder.isDirectory())
+                    searchPaths.addIfNotAlreadyThere(folder);
+            }
+
+            const auto candidates = (activeVst3Folders.isEmpty() && hasConfigFile)
+                ? juce::StringArray{}
+                : vst3Format->searchPathsForPlugins(searchPaths, true, false);
+            for (const auto& candidate : candidates) {
+                if (stopPluginScanRequested.load()) { scanWasCancelled = true; break; }
+                if (onlyNew && isKnownModule(candidate, "VST3")) {
+                    ++skippedKnownVst3;
+                    continue;
+                }
+                ++inspectedModules;
+                setCurrentScanningPlugin("VST3: " + juce::File(candidate).getFileName());
+                try {
+                    juce::File moduleFile(candidate);
+                    juce::File moduleInfo;
+                    const auto checkMetadata = [&moduleInfo](const juce::File& bundle) {
+                        if (moduleInfo.existsAsFile()) return;
+                        const auto possible = bundle.getChildFile("Contents")
+                            .getChildFile("Resources").getChildFile("moduleinfo.json");
+                        if (possible.existsAsFile()) moduleInfo = possible;
+                    };
+                    checkMetadata(moduleFile);
+                    auto ancestor = moduleFile.getParentDirectory();
+                    for (int depth = 0; depth < 3; ++depth) {
+                        checkMetadata(ancestor);
+                        ancestor = ancestor.getParentDirectory();
+                    }
+
+                    bool skipAsEffectFromMetadata = looksLikeEffectPluginName(candidate);
+                    if (moduleInfo.existsAsFile()) {
+                        const auto metadata = moduleInfo.loadFileAsString();
+                        if (metadata.isNotEmpty()) {
+                            const bool hasInstrument = metadata.containsIgnoreCase("Instrument");
+                            const bool hasFx = metadata.containsIgnoreCase("Fx")
+                                || metadata.containsIgnoreCase("Audio Module Class");
+                            if (!hasInstrument && hasFx)
+                                skipAsEffectFromMetadata = true;
+                        }
+                    }
+                    if (skipAsEffectFromMetadata) {
+                        ++rejectedEffects;
+                        continue;
+                    }
+
+                    juce::OwnedArray<juce::PluginDescription> descriptions;
+                    int sehCode = 0;
+#if JUCE_WINDOWS
+                    const UINT prevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+                    sehCode = safeFindVst3TypesSEH(vst3Format, candidate, descriptions, pluginLoadLock);
+                    SetErrorMode(prevErrorMode);
+#else
+                    {
+                        const juce::ScopedLock formatLock(pluginLoadLock);
+                        vst3Format->findAllTypesForFile(descriptions, candidate);
+                    }
+#endif
+                    if (sehCode != 0) {
+                        scanFailureDetails = "VST3 plugin caused a Windows exception: "
+                            + juce::File(candidate).getFileName()
+                            + " | Path: " + candidate
+                            + " | Exception: 0x" + juce::String::toHexString(sehCode);
+                        lastPluginError = scanFailureDetails;
+                        ++failedModules;
+                        break;
+                    }
+
+                    for (const auto* description : descriptions) {
+                        if (description == nullptr)
+                            continue;
+                        if (description->isInstrument) {
+                            discoveredInstruments.addType(*description);
+                            ++acceptedInstruments;
+                        } else {
+                            ++rejectedEffects;
+                        }
+                    }
+                } catch (...) {
+                    scanFailureDetails = "VST3 plugin scan failed: "
+                        + juce::File(candidate).getFileName() + " | Path: " + candidate
+                        + " | C++ exception.";
+                    lastPluginError = scanFailureDetails;
+                    ++failedModules;
+                    break;
+                }
+            }
+        } else {
+            lastPluginError = "VST3 format not found in JUCE.";
+        }
+
+#if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
+        // 2. Skanowanie VST2 (.dll); pomiń tę fazę, jeśli użytkownik zatrzymał skanowanie VST3.
+        if (scanFailureDetails.isEmpty() && !stopPluginScanRequested.load()) if (auto* vst2Format = [&]() -> juce::AudioPluginFormat* {
+                for (int i = 0; i < pluginFormatManager.getNumFormats(); ++i) {
+                    auto* format = pluginFormatManager.getFormat(i);
+                    if (format != nullptr
+                        && format->getName().equalsIgnoreCase("VST"))
+                        return format;
+                }
+                return nullptr;
+            }()) {
+            juce::FileSearchPath vst2Paths = vst2Format->getDefaultLocationsToSearch();
+            {
+                const juce::ScopedLock pathLock(pluginLoadLock);
+                for (const auto& path : vst2ScanFolders) {
+                    juce::File folder(path);
+                    if (folder.isDirectory())
+                        vst2Paths.addIfNotAlreadyThere(folder);
+                }
+            }
+
+            const auto dllCandidates = vst2Format->searchPathsForPlugins(vst2Paths, true, false);
+            for (const auto& candidate : dllCandidates) {
+                if (stopPluginScanRequested.load()) { scanWasCancelled = true; break; }
+                if (onlyNew && isKnownModule(candidate, "VST")) {
+                    ++skippedKnownVst2;
+                    continue;
+                }
+                ++inspectedVst2;
+                const auto dllName = juce::File(candidate).getFileName();
+                setCurrentScanningPlugin("VST2: " + dllName);
+                if (looksLikeEffectPluginName(candidate)) {
+                    ++rejectedEffects;
+                    continue;
+                }
+                try {
+                    juce::OwnedArray<juce::PluginDescription> descriptions;
+                    int sehCode = 0;
+#if JUCE_WINDOWS
+                    const UINT prevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+                    sehCode = safeFindVst2TypesSEH(vst2Format, candidate, descriptions, pluginLoadLock);
+                    SetErrorMode(prevErrorMode);
+#else
+                    {
+                        const juce::ScopedLock formatLock(pluginLoadLock);
+                        vst2Format->findAllTypesForFile(descriptions, candidate);
+                    }
+#endif
+                    if (sehCode != 0) {
+                        ++failedVst2;
+                        scanFailureDetails = "VST2 plugin caused a Windows exception: "
+                            + dllName + " | Path: " + candidate
+                            + " | Exception: 0x" + juce::String::toHexString(sehCode);
+                        lastPluginError = scanFailureDetails;
+                        break;
+                    }
+                    for (const auto* description : descriptions) {
+                        if (description == nullptr)
+                            continue;
+                        if (description->isInstrument) {
+                            discoveredInstruments.addType(*description);
+                            ++acceptedVst2;
+                        } else {
+                            ++rejectedEffects;
+                        }
+                    }
+                } catch (...) {
+                    ++failedVst2;
+                    scanFailureDetails = "VST2 plugin scan failed: " + dllName
+                        + " | Path: " + candidate + " | C++ exception.";
+                    lastPluginError = scanFailureDetails;
+                    break;
+                }
+            }
+        }
+#endif
+    } catch (...) {
+        lastPluginError = "VST3/VST2 scan aborted due to format or file error.";
+    }
+
+    scanWasCancelled = scanWasCancelled || stopPluginScanRequested.load();
+
+    {
+        const juce::ScopedLock publishLock(pluginLoadLock);
+        for (const auto& description : discoveredInstruments.getTypes())
+            knownPlugins.addType(description);
+        filterKnownPluginsToInstrumentsOnly();
+    }
+    saveKnownPluginsToDisk();
+
+    const juce::String failureNote = scanFailureDetails.isNotEmpty()
+        ? (" | SCAN HALTED: " + scanFailureDetails) : "";
+    lastPluginError = juce::String(onlyNew ? "NEW VSTi SCAN | " : "")
+        + juce::String(scanWasCancelled ? "STOPPED BY USER | " : "")
+        + "VST3: " + juce::String(acceptedInstruments) + "/" + juce::String(inspectedModules) + " (err:" + juce::String(failedModules) + ")"
+        + " | VST2: " + juce::String(acceptedVst2) + "/" + juce::String(inspectedVst2) + " (err:" + juce::String(failedVst2) + ")"
+        + " | skipped existing: " + juce::String(skippedKnownVst3 + skippedKnownVst2)
+        + " | fx:" + juce::String(rejectedEffects) + failureNote;
+
+    setCurrentScanningPlugin("");
+    isScanningPlugins.store(false);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    return new TyrosArrangerProcessor();
+}
+
+
+juce::File TyrosArrangerProcessor::getScanConfigFile() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("UniversalArranger")
+        .getChildFile("scan_folders.xml");
+}
+
+juce::File TyrosArrangerProcessor::getKnownPluginsFile() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("UniversalArranger")
+        .getChildFile("known_plugins.xml");
+}
+
+juce::File TyrosArrangerProcessor::getRememberSettingFile() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("UniversalArranger")
+        .getChildFile("remember_plugins.txt");
+}
+
+juce::String TyrosArrangerProcessor::getTrackLabel(int trackIndex) {
+    static constexpr const char* labels[24] = {
+        "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8",
+        "MIDI 1", "MIDI 2", "MIDI 3", "MIDI 4", "MIDI 5", "MIDI 6", "MIDI 7", "MIDI 8",
+        "MIDI 9", "MIDI 10", "MIDI 11", "MIDI 12", "MIDI 13", "MIDI 14", "MIDI 15", "MIDI 16"
+    };
+    return labels[juce::jlimit(0, 23, trackIndex)];
+}
+
+juce::String TyrosArrangerProcessor::getTyrosTrackLabel(int trackIndex) {
+    return getTrackLabel(trackIndex);
+}
+
+void TyrosArrangerProcessor::addVst3ScanFolder(const juce::File& folder) {
+    if (!folder.isDirectory()) return;
+    const juce::ScopedLock lock(pluginLoadLock);
+    vst3ScanFolders.addIfNotAlreadyThere(folder.getFullPathName());
+    saveScanFoldersToDisk();
+}
+
+void TyrosArrangerProcessor::addVst2ScanFolder(const juce::File& folder) {
+    if (!folder.isDirectory()) return;
+    const juce::ScopedLock lock(pluginLoadLock);
+    vst2ScanFolders.addIfNotAlreadyThere(folder.getFullPathName());
+    saveScanFoldersToDisk();
+}
+
+void TyrosArrangerProcessor::removeScanFolder(bool isVst3, int index) {
+    const juce::ScopedLock lock(pluginLoadLock);
+    auto& arr = isVst3 ? vst3ScanFolders : vst2ScanFolders;
+    if (index >= 0 && index < arr.size()) {
+        arr.remove(index);
+        saveScanFoldersToDisk();
+    }
+}
+
+void TyrosArrangerProcessor::saveScanFoldersToDisk() const {
+    const auto file = getScanConfigFile();
+    file.getParentDirectory().createDirectory();
+    juce::XmlElement root("ScanFolders");
+    auto* vst3El = root.createNewChildElement("VST3");
+    for (const auto& p : vst3ScanFolders) {
+        auto* item = vst3El->createNewChildElement("Folder");
+        item->setAttribute("path", p);
+    }
+    auto* vst2El = root.createNewChildElement("VST2");
+    for (const auto& p : vst2ScanFolders) {
+        auto* item = vst2El->createNewChildElement("Folder");
+        item->setAttribute("path", p);
+    }
+    root.writeTo(file);
+}
+
+void TyrosArrangerProcessor::loadScanFoldersFromDisk() {
+    const auto file = getScanConfigFile();
+    if (!file.existsAsFile()) return;
+    auto xml = juce::parseXML(file);
+    if (xml == nullptr) return;
+    const juce::ScopedLock lock(pluginLoadLock);
+    vst3ScanFolders.clear();
+    vst2ScanFolders.clear();
+    if (auto* vst3El = xml->getChildByName("VST3")) {
+        for (auto* item : vst3El->getChildIterator()) {
+            const auto p = item->getStringAttribute("path");
+            if (p.isNotEmpty()) vst3ScanFolders.addIfNotAlreadyThere(p);
+        }
+    }
+    if (auto* vst2El = xml->getChildByName("VST2")) {
+        for (auto* item : vst2El->getChildIterator()) {
+            const auto p = item->getStringAttribute("path");
+            if (p.isNotEmpty()) vst2ScanFolders.addIfNotAlreadyThere(p);
+        }
+    }
+}
+
+void TyrosArrangerProcessor::setRememberScannedPlugins(bool shouldRemember) {
+    rememberScannedPlugins.store(shouldRemember);
+    const auto file = getRememberSettingFile();
+    file.getParentDirectory().createDirectory();
+    file.replaceWithText(shouldRemember ? "1" : "0");
+    if (!shouldRemember) {
+        const auto knownFile = getKnownPluginsFile();
+        if (knownFile.existsAsFile()) knownFile.deleteFile();
+    } else {
+        saveKnownPluginsToDisk();
+    }
+}
+
+void TyrosArrangerProcessor::saveKnownPluginsToDisk() const {
+    if (!rememberScannedPlugins.load()) return;
+    const auto file = getKnownPluginsFile();
+    file.getParentDirectory().createDirectory();
+    if (auto xml = knownPlugins.createXml())
+        xml->writeTo(file);
+}
+
+void TyrosArrangerProcessor::loadKnownPluginsFromDisk() {
+    if (!rememberScannedPlugins.load()) return;
+    const auto file = getKnownPluginsFile();
+    if (!file.existsAsFile()) return;
+    if (auto xml = juce::parseXML(file)) {
+        knownPlugins.recreateFromXml(*xml);
+        filterKnownPluginsToInstrumentsOnly();
+    }
+}
+
+bool TyrosArrangerProcessor::isInstrumentPlugin(const juce::PluginDescription& desc) {
+    return desc.isInstrument;
+}
+
+void TyrosArrangerProcessor::filterKnownPluginsToInstrumentsOnly() {
+    std::vector<juce::PluginDescription> toRemove;
+    for (const auto& desc : knownPlugins.getTypes()) {
+        if (!desc.isInstrument || looksLikeEffectPluginName(desc.name))
+            toRemove.push_back(desc);
+    }
+    for (const auto& desc : toRemove)
+        knownPlugins.removeType(desc);
+}
+
+bool TyrosArrangerProcessor::loadPluginForTrack(int trackIndex, const juce::PluginDescription& desc,
+                                                std::function<void(bool, juce::String)> completion) {
+    if (trackIndex < 0 || trackIndex >= 24) {
+        if (completion) completion(false, "Invalid track number.");
+        return false;
+    }
+    pluginLoading[static_cast<size_t>(trackIndex)].store(true);
+    pluginLoadThread.addJob([this, trackIndex, desc, completion]() {
+        juce::String errorMessage;
+        std::unique_ptr<juce::AudioPluginInstance> instance;
+        {
+            const juce::ScopedLock lock(pluginLoadLock);
+            instance = pluginFormatManager.createPluginInstance(desc, currentSampleRate, currentBlockSize, errorMessage);
+        }
+        bool ok = false;
+        if (instance != nullptr) {
+            instance->enableAllBuses();
+            instance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
+            instance->prepareToPlay(currentSampleRate, currentBlockSize);
+            {
+                const juce::ScopedLock lock(pluginInstanceLock);
+                tracks[trackIndex].pluginInstance = std::move(instance);
+                tracks[trackIndex].hostedPluginName = desc.name;
+            }
+            ok = true;
+        }
+        pluginLoading[static_cast<size_t>(trackIndex)].store(false);
+        if (completion) {
+            juce::MessageManager::callAsync([completion, ok, errorMessage]() {
+                completion(ok, errorMessage);
+            });
+        }
+    });
+    return true;
+}
+
+bool TyrosArrangerProcessor::selectBestProgramForTrack(int trackIndex, const juce::String& instrumentHint,
+                                                                          juce::String* selectedProgramName, int* matchScore) {
+    if (trackIndex < 0 || trackIndex >= 24) return false;
+    const juce::ScopedLock lock(pluginInstanceLock);
+    auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
+    if (instance == nullptr) return false;
+
+    // These are the user's explicitly confirmed JADE choices. Every other
+    // instrument is matched against the names actually exposed by the loaded JADE instance.
+    static constexpr std::pair<const char*, const char*> confirmed[] = {
+        {"Synth Bass 1", "Juno Bass 1"},
+        {"Synth Bass 2", "Da Juno Bass"},
+        {"Lead 1 (square)", "Square Tone"},
+        {"Lead 2 (sawtooth)", "After Saw"},
+        {"Lead 3 (calliope)", "Caliolead"},
+        {"Lead 4 (chiff)", "Wosh Chiff"},
+        {"Lead 5 (charang)", "ErHu SynLead"},
+        {"Lead 6 (voice)", "OB 2voice Lead"},
+        {"Lead 7 (fifths)", "Mega 5ths"},
+        {"Lead 8 (bass + lead)", "DBass/Lead"},
+        {"Pad 1 (new age)", "AirySpacePad"},
+        {"Pad 2 (warm)", "Warm Pad"}
+    };
+
+    const auto normalise = [](juce::String value) {
+        value = value.toLowerCase();
+        value = value.replace("ac.", "acoustic ");
+        value = value.replace("e.piano", "electric piano");
+        value = value.replace("e. piano", "electric piano");
+        value = value.replace("gtr", "guitar");
+        value = value.replace("str.", "strings ");
+        value = value.replace("str ", "strings ");
+        value = value.replace("vox", "voice");
+        value = value.replace("sax", "saxophone");
+        value = value.replace("brite", "bright");
+        value = value.replaceCharacters("_-./\\()[]{}:,;!'+&", "                  ");
+        value = value.removeCharacters("0123456789");
+        while (value.contains("  ")) value = value.replace("  ", " ");
+        return value.trim();
+    };
+    const auto tokens = [&normalise](const juce::String& value) {
+        juce::StringArray result;
+        result.addTokens(normalise(value), " ", "");
+        result.removeEmptyStrings();
+        static const juce::StringArray ignored{"the", "and", "a", "an"};
+        for (int i = result.size(); --i >= 0;)
+            if (ignored.contains(result[i])) result.remove(i);
+        return result;
+    };
+    const auto scoreNames = [&normalise, &tokens](const juce::String& hint, const juce::String& candidate) {
+        const auto a = tokens(hint);
+        const auto b = tokens(candidate);
+        if (a.isEmpty() || b.isEmpty()) return 0;
+        if (normalise(hint) == normalise(candidate)) return 100;
+
+        int common = 0;
+        for (const auto& token : a)
+            if (b.contains(token)) ++common;
+
+        // A single shared family word (e.g. "Bass") is not a valid match.
+        // Require at least two meaningful words unless the complete names match.
+        if (common < 2) return 0;
+        const int denominator = juce::jmax(a.size(), b.size());
+        return juce::jlimit(60, 98, 60 + (common * 38 / juce::jmax(1, denominator)));
+    };
+
+    juce::String targetName = instrumentHint.trim();
+    for (const auto& item : confirmed) {
+        if (instrumentHint.equalsIgnoreCase(item.first)) {
+            targetName = item.second;
+            break;
+        }
+    }
+
+    const int programCount = instance->getNumPrograms();
+    if (programCount < 1) {
+        if (matchScore != nullptr) *matchScore = 0;
+        return false;
+    }
+
+    int bestProgram = -1;
+    int bestScore = 0;
+    int secondBestScore = 0;
+    juce::String bestName;
+    for (int program = 0; program < programCount; ++program) {
+        const auto rawName = instance->getProgramName(program).trim();
+        if (rawName.isEmpty()) continue;
+        const int score = scoreNames(targetName, rawName);
+        if (score > bestScore) {
+            secondBestScore = bestScore;
+            bestScore = score;
+            bestProgram = program;
+            bestName = rawName;
+        } else if (score > secondBestScore) {
+            secondBestScore = score;
+        }
+    }
+
+    if (matchScore != nullptr) *matchScore = bestScore;
+    if (selectedProgramName != nullptr) *selectedProgramName = bestName;
+    // Refuse ambiguous ties and weak matches instead of loading an unrelated sound.
+    if (bestProgram < 0 || bestScore < 75 || (bestScore < 100 && bestScore - secondBestScore < 8))
+        return false;
+
+    instance->setCurrentProgram(bestProgram);
+    return true;
+}
+
+
+juce::String TyrosArrangerProcessor::getProgramInventoryInfoForTrack(int trackIndex) {
+    if (trackIndex < 0 || trackIndex >= static_cast<int>(tracks.size()))
+        return "Invalid track.";
+
+    const juce::ScopedLock lock(pluginInstanceLock);
+    auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
+    if (instance == nullptr)
+        return "Track " + juce::String(trackIndex + 1) + ": no instrument loaded.";
+
+    const int count = instance->getNumPrograms();
+    const int current = instance->getCurrentProgram();
+    juce::String result = "Track " + juce::String(trackIndex + 1)
+        + " (" + tracks[static_cast<size_t>(trackIndex)].hostedPluginName + "): "
+        + juce::String(count) + " programs exposed by VST interface";
+
+    if (count > 0) {
+        const auto currentName = (current >= 0 && current < count)
+            ? instance->getProgramName(current).trim() : juce::String("unknown");
+        result += "; current #" + juce::String(current) + " = " + currentName;
+
+        const int sampleCount = juce::jmin(4, count);
+        result += "; first: ";
+        for (int i = 0; i < sampleCount; ++i) {
+            if (i > 0) result += " | ";
+            result += juce::String(i) + ":" + instance->getProgramName(i).trim();
+        }
+        if (count > sampleCount) {
+            result += "; last: ";
+            const int start = juce::jmax(sampleCount, count - 4);
+            for (int i = start; i < count; ++i) {
+                if (i > start) result += " | ";
+                result += juce::String(i) + ":" + instance->getProgramName(i).trim();
+            }
+        }
+    }
+    return result;
+}
+
+bool TyrosArrangerProcessor::selectFirstMatchingProgramForTrack(int trackIndex, const juce::String& instrumentHint) {
+    if (trackIndex < 0 || trackIndex >= 24) return false;
+    const juce::ScopedLock lock(pluginInstanceLock);
+    auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
+    if (instance == nullptr) return false;
+
+    const int programCount = instance->getNumPrograms();
+    if (programCount < 1) return false;
+
+    juce::StringArray hintTokens;
+    hintTokens.addTokens(instrumentHint.toLowerCase(), " -_/\\()[]{}.,:", "");
+    hintTokens.removeEmptyStrings();
+
+    // The final meaningful word usually identifies the instrument family:
+    // e.g. "Synth Bass" -> "Bass", "Acoustic Piano" -> "Piano".
+    // Try those words from right to left, and for each word choose the first
+    // matching program in the synthesizer's own program order.
+    for (int tokenIndex = hintTokens.size(); --tokenIndex >= 0;) {
+        const auto token = hintTokens[tokenIndex].trim();
+        if (token.length() < 3) continue;
+
+        for (int program = 0; program < programCount; ++program) {
+            const auto programName = instance->getProgramName(program).trim().toLowerCase();
+            if (programName.isEmpty()) continue;
+
+            juce::StringArray programTokens;
+            programTokens.addTokens(programName, " -_/\\()[]{}.,:", "");
+            programTokens.removeEmptyStrings();
+            for (const auto& programToken : programTokens) {
+                if (programToken == token) {
+                    instance->setCurrentProgram(program);
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+bool TyrosArrangerProcessor::queueProgramChangeForTrack(int trackIndex, int bankMsb, int bankLsb, int program) {
+    if (trackIndex < 0 || trackIndex >= static_cast<int>(tracks.size())
+        || program < 0 || program > 127)
+        return false;
+
+    const juce::ScopedLock lock(pluginInstanceLock);
+    auto& track = tracks[static_cast<size_t>(trackIndex)];
+    if (track.pluginInstance == nullptr || !track.hostedPluginName.containsIgnoreCase("Jade"))
+        return false;
+
+    track.pendingProgramBankMsb.store(juce::jlimit(0, 127, bankMsb));
+    track.pendingProgramBankLsb.store(juce::jlimit(0, 127, bankLsb));
+    track.pendingProgramNumber.store(program);
+    track.pendingProgramChange.store(true);
+    return true;
+}
+
+
+int TyrosArrangerProcessor::queueStyleProgramChanges(bool includeBankSelect) {
+    int queuedChannels = 0;
+    const juce::ScopedLock lock(virtualMidiLock);
+    for (int channel = 0; channel < 16; ++channel) {
+        const int program = styleParser.channelPrograms[static_cast<size_t>(channel)];
+        if (program < 0 || program > 127)
+            continue;
+
+        if (includeBankSelect) {
+            const int bankMsb = juce::jlimit(0, 127, styleParser.channelBankMsb[static_cast<size_t>(channel)]);
+            const int bankLsb = juce::jlimit(0, 127, styleParser.channelBankLsb[static_cast<size_t>(channel)]);
+            virtualMidiInput.addEvent(juce::MidiMessage::controllerEvent(channel + 1, 0, bankMsb), 0);
+            virtualMidiInput.addEvent(juce::MidiMessage::controllerEvent(channel + 1, 32, bankLsb), 0);
+        }
+        virtualMidiInput.addEvent(juce::MidiMessage::programChange(channel + 1, program), 0);
+        ++queuedChannels;
+    }
+    return queuedChannels;
+}
+
+bool TyrosArrangerProcessor::isPluginLoadingForTrack(int trackIndex) const {
+    if (trackIndex < 0 || trackIndex >= 24) return false;
+    return pluginLoading[static_cast<size_t>(trackIndex)].load();
+}
+
+void TyrosArrangerProcessor::clearPluginForTrack(int trackIndex) {
+    if (trackIndex < 0 || trackIndex >= 24) return;
+    const juce::ScopedLock lock(pluginInstanceLock);
+    if (tracks[trackIndex].pluginInstance != nullptr) {
+        tracks[trackIndex].pluginInstance->releaseResources();
+        tracks[trackIndex].pluginInstance.reset();
+    }
+    tracks[trackIndex].hostedPluginName = "INT";
+}
+
+void TyrosArrangerProcessor::clearAllHostedPlugins() {
+    for (int i = 0; i < 24; ++i)
+        clearPluginForTrack(i);
+}
+
+bool TyrosArrangerProcessor::exportRecordedMidi(int trackIndex, const juce::File& destination) {
+    if (trackIndex < 0 || trackIndex >= 24) return false;
+    const juce::ScopedLock lock(stateLock);
+    const auto& seq = tracks[trackIndex].recordedMidi;
+    if (seq.getNumEvents() == 0) return false;
+
+    juce::MidiFile midiFile;
+    midiFile.setTicksPerQuarterNote(960);
+    midiFile.addTrack(seq);
+    destination.getParentDirectory().createDirectory();
+    juce::FileOutputStream out(destination);
+    if (!out.openedOk()) return false;
+    return midiFile.writeTo(out);
+}
+
+void TyrosArrangerProcessor::clearRecordedMidi(int trackIndex) {
+    if (trackIndex < 0 || trackIndex >= 24) return;
+    const juce::ScopedLock lock(stateLock);
+    tracks[trackIndex].recordedMidi.clear();
+    tracks[trackIndex].recordedMidiOriginSeconds = -1.0;
+}
+
+void TyrosArrangerProcessor::resetSectionSelectionToFirstAvailable() {
+    const juce::ScopedLock lock(stateLock);
+    for (int i = 0; i < kStyleSectionCount; ++i) {
+        const auto candidate = static_cast<SectionType>(i);
+        if (styleParser.hasSection(candidate)) {
+            currentSection = candidate;
+            pendingSection = candidate;
+            sectionChangePending = false;
+            playingFillBeforeNext = false;
+            autoFillRotationIndex = 0;
+            return;
+        }
+    }
+    autoFillRotationIndex = 0;
+    currentSection = SectionType::MainA;
+    pendingSection = SectionType::MainA;
+    sectionChangePending = false;
+    playingFillBeforeNext = false;
+}
+
+void TyrosArrangerProcessor::requestSection(SectionType next) {
+    const juce::ScopedLock lock(stateLock);
+    if (!styleParser.hasSection(next)) return;
+
+    const int nextIndex = static_cast<int>(next);
+    const bool isMainVariation = nextIndex >= static_cast<int>(SectionType::MainA)
+                              && nextIndex <= static_cast<int>(SectionType::MainD);
+    const bool isIntro = nextIndex >= static_cast<int>(SectionType::Intro1)
+                      && nextIndex <= static_cast<int>(SectionType::Intro3);
+    const bool isFill = nextIndex >= static_cast<int>(SectionType::FillA)
+                     && nextIndex <= static_cast<int>(SectionType::FillD);
+    const bool isBreak = next == SectionType::Break;
+
+    // Selecting VAR 1-4 also stores the destination used after the next INTRO.
+    if (isMainVariation)
+        preferredMainVariation.store(nextIndex);
+
+    if (!isPlaying.load()) {
+        currentSection = next;
+        pendingSection = next;
+        sectionChangePending = false;
+        playingFillBeforeNext = false;
+        if (isFill || isBreak) {
+            postFillSection = static_cast<SectionType>(preferredMainVariation.load());
+            playingFillBeforeNext = true;
+            sectionChangePending = true;
+        }
+        return;
+    }
+
+    // VARIATIONS and INTROs are queued directly for the next complete bar.
+    // No automatic FILL is inserted when changing variations.
+    if (isMainVariation || isIntro) {
+        pendingSection = next;
+        playingFillBeforeNext = false;
+        sectionChangePending = true;
+        return;
+    }
+
+    if (isFill || isBreak) {
+        postFillSection = currentSection;
+        pendingSection = next;
+        playingFillBeforeNext = true;
+        sectionChangePending = true;
+        return;
+    }
+
+    // Endings are one-shot sections; they are also entered on a bar boundary.
+    pendingSection = next;
+    playingFillBeforeNext = false;
+    sectionChangePending = true;
+}
+
+void TyrosArrangerProcessor::setPlaying(bool play) {
+    const bool wasPlaying = isPlaying.exchange(play);
+    if (play && !wasPlaying) {
+        currentBeat = 0.0;
+        currentSectionStartBeat = 0.0;
+        clockTickCounter = 0;
+    } else if (!play) {
+        if (wasPlaying)
+            flushStyleNotesRequested.store(true);
+        currentBeat = 0.0;
+        clockTickCounter = 0;
+        for (auto& v : voices) {
+            v.active = false;
+            v.env = 0.0f;
+        }
+        for (auto& t : tracks) {
+            t.outputLevel.store(0.0f);
+            t.pendingMidi.clear();
+        }
+    }
+}
+
+void TyrosArrangerProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
+    const juce::ScopedLock lock(virtualMidiLock);
+    const int split = splitPoint.load();
+    const int solo1 = juce::jmax(split + 1, soloSplitPoint1.load());
+    const int solo2 = juce::jmax(solo1 + 1, soloSplitPoint2.load());
+    if (midiNote < split) {
+        // Left hand exclusively controls chord recognition and arranger start modes.
+        const juce::ScopedLock stateGuard(stateLock);
+        if (isDown) {
+            leftHandStartRequest.store(true);
+            heldLeftHandNotes.insert(midiNote);
+            currentChord = chordDetector.detect(heldLeftHandNotes, static_cast<ChordRecognitionMode>(chordMode.load()));
+        } else {
+            heldLeftHandNotes.erase(midiNote);
+            if (!heldLeftHandNotes.empty())
+                currentChord = chordDetector.detect(heldLeftHandNotes, static_cast<ChordRecognitionMode>(chordMode.load()));
+            else
+                currentChord = DetectedChord{};
+        }
+        return;
+    }
+    if (isDown) {
+        livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, midiNote))].store(true);
+        lastPressedMidiNote.store(midiNote);
+    } else {
+        livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, midiNote))].store(false);
+    }
+    int z = -1;
+    if (midiNote >= split && midiNote < solo1) z = 0;
+    else if (midiNote >= solo1 && midiNote < solo2) z = 1;
+    else if (midiNote >= solo2) z = 2;
+    if (z >= 0 && soloLayerEnabled[static_cast<size_t>(z)].load()) {
+        const int targetTrack = juce::jlimit(0, 7, soloZoneTrack[static_cast<size_t>(z)].load());
+        const int ch = juce::jlimit(1, 16, targetTrack + 1);
+        if (isDown)
+            virtualMidiInput.addEvent(juce::MidiMessage::noteOn(ch, midiNote, 0.8f), 0);
+        else
+            virtualMidiInput.addEvent(juce::MidiMessage::noteOff(ch, midiNote), 0);
+    }
+}
+
+void TyrosArrangerProcessor::triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn) {
+    if (trackIndex < 0 || trackIndex >= 24) return;
+    if (noteOn) {
+        for (auto& v : voices) {
+            if (!v.active) {
+                v.active = true;
+                v.note = note;
+                v.channel = channel;
+                v.trackIndex = trackIndex;
+                v.phase = 0.0;
+                v.velocity = velocity;
+                v.env = 1.0f;
+                return;
+            }
+        }
+        voices[0].active = true;
+        voices[0].note = note;
+        voices[0].channel = channel;
+        voices[0].trackIndex = trackIndex;
+        voices[0].phase = 0.0;
+        voices[0].velocity = velocity;
+        voices[0].env = 1.0f;
+    } else {
+        for (auto& v : voices) {
+            if (v.active && v.note == note && v.channel == channel && v.trackIndex == trackIndex) {
+                v.active = false;
+                v.env = 0.0f;
+            }
+        }
+    }
+}
+
+int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
+    if (styleParser.isPercussionChannel(channel)) return note; // Preserve rhythm parts identified in the loaded style
+    const int idx = juce::jlimit(0, 23, trackIndex);
+    int sourceRoot = styleParser.sourceChordRootDetected ? styleParser.sourceChordRoot : 0;
+    int chordShift = 0;
+    ChordQuality chordQuality = ChordQuality::Major;
+    bool hasDetectedChord = false;
+    {
+        const juce::ScopedLock lock(stateLock);
+        if (currentChord.valid) {
+            hasDetectedChord = true;
+            chordShift = currentChord.root - sourceRoot;
+            chordQuality = currentChord.quality;
+            while (chordShift > 6) chordShift -= 12;
+            while (chordShift < -6) chordShift += 12;
+        }
+    }
+    const int qualityShift = hasDetectedChord
+        ? ChordDetector::qualityAdjustmentForNote(note, sourceRoot, chordQuality)
+        : 0;
+    return juce::jlimit(0, 127, note + chordShift + qualityShift + masterTranspose.load()
+        + juce::jlimit(-2, 2, tracks[idx].octaveTranspose.load()) * 12);
+}
+
+void TyrosArrangerProcessor::advanceSectionAtBarBoundary() {
+    if (!sectionChangePending) return;
+    if (playingFillBeforeNext) {
+        currentSection = pendingSection;
+        pendingSection = postFillSection;
+        playingFillBeforeNext = false;
+        sectionChangePending = true;
+    } else {
+        currentSection = pendingSection;
+        sectionChangePending = false;
+    }
+    const double beatsPerBar = juce::jmax(1.0, static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
+    currentSectionStartBeat = std::floor(currentBeat / beatsPerBar) * beatsPerBar;
+}
+
+void TyrosArrangerProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    currentBlockSize = samplesPerBlock > 0 ? samplesPerBlock : 512;
+    const juce::ScopedLock lock(pluginInstanceLock);
+    for (auto& t : tracks) {
+        if (t.pluginInstance != nullptr) {
+            t.pluginInstance->enableAllBuses();
+            t.pluginInstance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
+            t.pluginInstance->prepareToPlay(currentSampleRate, currentBlockSize);
+        }
+    }
+}
+
+void TyrosArrangerProcessor::releaseResources() {
+    const juce::ScopedLock lock(pluginInstanceLock);
+    for (auto& t : tracks) {
+        if (t.pluginInstance != nullptr)
+            t.pluginInstance->releaseResources();
+    }
+}
+
+void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+    juce::ScopedNoDenormals noDenormals;
+    const int numSamples = buffer.getNumSamples();
+    buffer.clear();
+
+    // Follow the DAW's tempo when the user enables DAW SYNC.
+    if (dawSync.load()) {
+        if (auto* playHead = getPlayHead()) {
+            if (const auto position = playHead->getPosition()) {
+                if (const auto hostBpm = position->getBpm()) {
+                    if (std::isfinite(*hostBpm) && *hostBpm > 0.0)
+                        tempoBPM.store(juce::jlimit(40.0, 260.0, *hostBpm));
+                }
+            }
+        }
+    }
+
+    {
+        const juce::ScopedLock lock(virtualMidiLock);
+        midiMessages.addEvents(virtualMidiInput, 0, numSamples, 0);
+        virtualMidiInput.clear();
+    }
+
+    if (panicRequested.exchange(false)) {
+        setPlaying(false);
+        midiMessages.clear();
+        {
+            const juce::ScopedLock lock(stateLock);
+            heldLeftHandNotes.clear();
+            currentChord = DetectedChord{};
+        }
+        leftHandStartRequest.store(false);
+        lastPressedMidiNote.store(-1);
+        for (auto& note : livePressedNotes) note.store(false);
+        pitchBendValue.store(8192);
+        modulationValue.store(0);
+        lastSentPitchBend = 8192;
+        lastSentModulation = 0;
+        // Reset sustain, voices, controllers and pitch on every MIDI channel of every hosted instrument.
+        for (auto& track : tracks) {
+            for (int channel = 1; channel <= 16; ++channel) {
+                track.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 64, 0), 0);
+                track.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 120, 0), 0);
+                track.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 123, 0), 0);
+                track.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 121, 0), 0);
+                track.pendingMidi.addEvent(juce::MidiMessage::pitchWheel(channel, 8192), 0);
+            }
+        }
+    }
+    if (flushStyleNotesRequested.exchange(false)) {
+        scheduledStyleNoteOffs.clear();
+        for (int trackIndex = 8; trackIndex < static_cast<int>(tracks.size()); ++trackIndex) {
+            for (int channel = 1; channel <= 16; ++channel) {
+                tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(
+                    juce::MidiMessage::controllerEvent(channel, 64, 0), 0);
+                tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(
+                    juce::MidiMessage::controllerEvent(channel, 120, 0), 0);
+                tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(
+                    juce::MidiMessage::controllerEvent(channel, 123, 0), 0);
+            }
+        }
+    }
+
+    const int split = splitPoint.load();
+    bool chordChanged = false;
+    bool leftHandNoteOn = leftHandStartRequest.exchange(false);
+    bool leftHandHeld = false;
+    {
+        const juce::ScopedLock lock(stateLock);
+        for (const auto metadata : midiMessages) {
+            const auto msg = metadata.getMessage();
+            if (msg.isNoteOn() && msg.getVelocity() > 0) {
+                if (msg.getNoteNumber() < split) {
+                    leftHandNoteOn = true;
+                    heldLeftHandNotes.insert(msg.getNoteNumber());
+                    chordChanged = true;
+                }
+            } else if (msg.isNoteOff() || (msg.isNoteOn() && msg.getVelocity() == 0)) {
+                if (msg.getNoteNumber() < split) {
+                    heldLeftHandNotes.erase(msg.getNoteNumber());
+                    chordChanged = true;
+                }
+            }
+        }
+        if (chordChanged) {
+            const auto mode = static_cast<ChordRecognitionMode>(chordMode.load());
+            if (!heldLeftHandNotes.empty()) {
+                currentChord = chordDetector.detect(heldLeftHandNotes, mode);
+            } else {
+                currentChord = DetectedChord{};
+            }
+        }
+        leftHandHeld = !heldLeftHandNotes.empty();
+    }
+
+    const auto startMode = static_cast<ArrangerStartMode>(arrangerStartMode.load());
+    if (startMode == ArrangerStartMode::HoldToPlay) {
+        // HOLD is strictly left-hand only. Right-hand melody notes never keep the arranger running.
+        const bool shouldPlay = leftHandHeld;
+        if (shouldPlay != isPlaying.load())
+            setPlaying(shouldPlay);
+    } else if ((startMode == ArrangerStartMode::SyncStart ||
+                startMode == ArrangerStartMode::PlayUntilStop) && leftHandNoteOn) {
+        // Sync Start / Play Until Stop latch playback on the first left-hand key.
+        if (!isPlaying.load())
+            setPlaying(true);
+    }
+
+    bool anySolo = false;
+    for (const auto& t : tracks) {
+        if (t.solo.load()) { anySolo = true; break; }
+    }
+
+    const double bpm = juce::jlimit(40.0, 260.0, tempoBPM.load());
+    const double beatsPerSample = (bpm / 60.0) / currentSampleRate;
+    const double blockSeconds = static_cast<double>(numSamples) / currentSampleRate;
+    bool stopAfterThisBlock = false;
+
+    if (isPlaying.load()) {
+        const double beatsPerBar = juce::jmax(1.0, static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
+        const double prevBeat = currentBeat;
+        const double deltaBeats = juce::jmax(0.0, beatsPerSample * numSamples);
+        currentBeat += deltaBeats;
+
+        const int prevBar = static_cast<int>(std::floor(prevBeat / beatsPerBar));
+        const int currBar = static_cast<int>(std::floor(currentBeat / beatsPerBar));
+        if (currBar > prevBar)
+            advanceSectionAtBarBoundary();
+
+        const auto& sec = styleParser.sections[static_cast<size_t>(currentSection)];
+        const int effectiveBars = juce::jmax(1, sec.lengthBars);
+        const double loopBeats = static_cast<double>(effectiveBars * beatsPerBar);
+
+        auto queueDueStyleNoteOffs = [&](double throughBeat) {
+            auto it = scheduledStyleNoteOffs.begin();
+            while (it != scheduledStyleNoteOffs.end()) {
+                if (it->beat <= throughBeat + 1.0e-9) {
+                    const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
+                        static_cast<int>((it->beat - prevBeat) / juce::jmax(1.0e-9, beatsPerSample)));
+                    tracks[static_cast<size_t>(it->trackIndex)].pendingMidi.addEvent(
+                        juce::MidiMessage::noteOff(it->channel, it->note), sampleOffset);
+                    it = scheduledStyleNoteOffs.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        };
+        queueDueStyleNoteOffs(prevBeat);
+
+        auto dispatchSlice = [&](double sliceStart, double sliceEnd, double sliceOffsetBeats) {
+            if (sliceEnd <= sliceStart) return;
+            for (const auto& ev : sec.events) {
+                const double evBeat = std::fmod(ev.beatOffset, loopBeats);
+                const double normEv = evBeat < 0.0 ? (evBeat + loopBeats) : evBeat;
+                if (normEv >= sliceStart && normEv < sliceEnd) {
+                    const int styleChannel = juce::jlimit(0, 15, ev.midiChannel - 1);
+                    const int trk = 8 + styleChannel;
+                    const int note = transposeNoteSTT(ev.noteNumber, ev.midiChannel, trk);
+                    const double offsetBeats = sliceOffsetBeats + (normEv - sliceStart);
+                    const double eventBeat = prevBeat + offsetBeats;
+                    queueDueStyleNoteOffs(eventBeat);
+                    const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
+                        static_cast<int>(offsetBeats / juce::jmax(1e-9, beatsPerSample)));
+
+                    // Send NoteOff before re-triggering same note on 1-bar or multi-bar repeats
+                    // Retrigger cleanly and give internal voices the same note lifecycle as hosted instruments.
+                    auto noteOffMsg = juce::MidiMessage::noteOff(ev.midiChannel, note);
+                    tracks[trk].pendingMidi.addEvent(noteOffMsg, sampleOffset);
+                    const auto velByte = static_cast<juce::uint8>(juce::jlimit(1, 127, ev.velocity));
+                    auto noteOnMsg = juce::MidiMessage::noteOn(ev.midiChannel, note, velByte);
+                    tracks[trk].pendingMidi.addEvent(noteOnMsg, sampleOffset);
+                    scheduledStyleNoteOffs.push_back({
+                        eventBeat + juce::jmax(0.05, ev.durationBeats), trk, ev.midiChannel, note
+                    });
+                }
+            }
+        };
+
+        double pos = prevBeat;
+        double remaining = deltaBeats;
+        double accOffset = 0.0;
+        while (remaining > 0.0) {
+            const double modPos = std::fmod(pos, loopBeats);
+            const double curInLoop = modPos < 0.0 ? (modPos + loopBeats) : modPos;
+            const double toWrap = loopBeats - curInLoop;
+            const double step = juce::jmin(remaining, toWrap);
+            dispatchSlice(curInLoop, curInLoop + step, accOffset);
+            pos += step;
+            remaining -= step;
+            accOffset += step;
+        }
+        queueDueStyleNoteOffs(currentBeat);
+
+        // INTRO sections play once and then enter the previously selected MAIN variation.
+        const int sectionIndex = static_cast<int>(currentSection);
+        const bool isIntro = sectionIndex >= static_cast<int>(SectionType::Intro1)
+                          && sectionIndex <= static_cast<int>(SectionType::Intro3);
+        const bool isEnding = sectionIndex >= static_cast<int>(SectionType::Outro1)
+                           && sectionIndex <= static_cast<int>(SectionType::Outro4);
+        if (isIntro && (currentBeat - currentSectionStartBeat) >= loopBeats) {
+            auto mainSection = static_cast<SectionType>(preferredMainVariation.load());
+            if (!styleParser.hasSection(mainSection)) {
+                mainSection = SectionType::MainA;
+                for (int i = 0; i < 4; ++i) {
+                    const auto candidate = static_cast<SectionType>(static_cast<int>(SectionType::MainA) + i);
+                    if (styleParser.hasSection(candidate)) { mainSection = candidate; break; }
+                }
+            }
+            currentSection = mainSection;
+            currentSectionStartBeat = currentBeat;
+        }
+        // ENDING sections are one-shot; stop after their final audio block has rendered.
+        if (isEnding && (currentBeat - currentSectionStartBeat) >= loopBeats)
+            stopAfterThisBlock = true;
+    }
+
+    // Split live MIDI into Left (chords < split) and 3 Solo zones (Main / Instrument 2 / Instrument 3)
+    const int solo1 = juce::jmax(split + 1, soloSplitPoint1.load());
+    const int solo2 = juce::jmax(solo1 + 1, soloSplitPoint2.load());
+    juce::MidiBuffer zoneMidi[3];
+    const int zoneTrack[3] = {
+        juce::jlimit(0, 7, soloZoneTrack[0].load()),
+        juce::jlimit(0, 7, soloZoneTrack[1].load()),
+        juce::jlimit(0, 7, soloZoneTrack[2].load())
+    };
+    for (const auto metadata : midiMessages) {
+        auto msg = metadata.getMessage();
+        const int pos = metadata.samplePosition;
+        if (msg.isNoteOnOrOff()) {
+            const int n = juce::jlimit(0, 127, msg.getNoteNumber());
+            const bool isOn = msg.isNoteOn() && msg.getVelocity() > 0;
+            livePressedNotes[static_cast<size_t>(n)].store(isOn);
+            if (isOn)
+                lastPressedMidiNote.store(n);
+            if (n < split) {
+                // Left hand ONLY drives style chords/arrangement; never sent to solo layers
+                continue;
+            }
+            int z = -1;
+            if (n >= split && n < solo1) z = 0;
+            else if (n >= solo1 && n < solo2) z = 1;
+            else z = 2;
+            if (soloLayerEnabled[static_cast<size_t>(z)].load()) {
+                auto m = msg;
+                m.setChannel(juce::jlimit(1, 16, zoneTrack[z] + 1));
+                zoneMidi[z].addEvent(m, pos);
+            }
+        } else {
+            // Reflect incoming hardware/DAW performance-wheel messages in the on-screen controls.
+            // Pitch Wheel is a 14-bit message (0..16383); CC1 is the 7-bit modulation wheel.
+            if (msg.isPitchWheel()) {
+                const int incomingPitch = juce::jlimit(0, 16383, msg.getPitchWheelValue());
+                pitchBendValue.store(incomingPitch);
+                lastSentPitchBend = incomingPitch;
+            }
+            if (msg.isController() && msg.getControllerNumber() == 1)
+                modulationValue.store(juce::jlimit(0, 127, msg.getControllerValue()));
+
+            for (int z = 0; z < 3; ++z) {
+                if (!soloLayerEnabled[static_cast<size_t>(z)].load())
+                    continue;
+
+                auto forwarded = msg;
+                // Each live layer may listen on its own configured MIDI channel.
+                if (forwarded.isPitchWheel())
+                    forwarded.setChannel(juce::jlimit(1, 16, zoneTrack[z] + 1));
+                zoneMidi[z].addEvent(forwarded, pos);
+            }
+        }
+    }
+
+    // Send GUI performance-wheel changes to the three live keyboard layers only.
+    // Pitch bend is 14-bit MIDI; modulation is standard MIDI CC1.
+    const int currentPitchBend = juce::jlimit(0, 16383, pitchBendValue.load());
+    const int currentModulation = juce::jlimit(0, 127, modulationValue.load());
+    if (currentPitchBend != lastSentPitchBend || currentModulation != lastSentModulation) {
+        for (int z = 0; z < 3; ++z) {
+            if (!soloLayerEnabled[static_cast<size_t>(z)].load()) continue;
+            const int channel = juce::jlimit(1, 16, zoneTrack[z] + 1);
+            if (currentPitchBend != lastSentPitchBend)
+                zoneMidi[z].addEvent(juce::MidiMessage::pitchWheel(channel, currentPitchBend), 0);
+            if (currentModulation != lastSentModulation)
+                zoneMidi[z].addEvent(juce::MidiMessage::controllerEvent(channel, 1, currentModulation), 0);
+        }
+        lastSentPitchBend = currentPitchBend;
+        lastSentModulation = currentModulation;
+    }
+
+    // Record armed live MIDI (including 3 solo tracks: 16=Main, 17=Instrument 2, 18=Instrument 3)
+    const int liveIdx = juce::jlimit(0, 23, liveInputTrack.load());
+    auto recordIntoTrack = [&](int trkIdx, const juce::MidiBuffer& srcBuf) {
+        if (!tracks[trkIdx].recordArmed.load()) return;
+        const juce::ScopedLock lock(stateLock);
+        if (tracks[trkIdx].recordedMidiOriginSeconds < 0.0)
+            tracks[trkIdx].recordedMidiOriginSeconds = recordingTimeSeconds;
+        for (const auto metadata : srcBuf) {
+            auto msg = metadata.getMessage();
+            if (msg.isNoteOnOrOff()) {
+                const double t = (recordingTimeSeconds - tracks[trkIdx].recordedMidiOriginSeconds)
+                                 + (static_cast<double>(metadata.samplePosition) / currentSampleRate);
+                msg.setTimeStamp(t);
+                tracks[trkIdx].recordedMidi.addEvent(msg);
+            }
+        }
+    };
+    recordIntoTrack(liveIdx, midiMessages);
+    for (int z = 0; z < 3; ++z) {
+        const int soloTrk = zoneTrack[z];
+        if (soloTrk != liveIdx)
+            recordIntoTrack(soloTrk, zoneMidi[z]);
+    }
+    recordingTimeSeconds += blockSeconds;
+
+    // Render internal synth voices & hosted plugins
+    juce::AudioBuffer<float> trackBuf(2, numSamples);
+    for (int i = 0; i < 24; ++i) {
+        trackBuf.clear();
+        const bool audible = (!tracks[i].muted.load()) && (!anySolo || tracks[i].solo.load());
+        const float vol = tracks[i].volume.load() * masterVolume.load();
+        const float pan = juce::jlimit(-1.0f, 1.0f, tracks[i].pan.load());
+        const float leftPanGain = pan > 0.0f ? (1.0f - pan) : 1.0f;
+        const float rightPanGain = pan < 0.0f ? (1.0f + pan) : 1.0f;
+
+        {
+            const juce::ScopedLock lock(pluginInstanceLock);
+            if (tracks[i].pluginInstance != nullptr) {
+                juce::MidiBuffer slotMidi;
+                for (const auto metadata : tracks[i].pendingMidi) {
+                    const auto msg = metadata.getMessage();
+                    const int pos = metadata.samplePosition;
+                    slotMidi.addEvent(msg, pos);
+                    if (msg.isNoteOnOrOff() && msg.getChannel() != 1) {
+                        auto ch1Msg = msg;
+                        ch1Msg.setChannel(1);
+                        slotMidi.addEvent(ch1Msg, pos);
+                    }
+                }
+                tracks[i].pendingMidi.clear();
+                for (int z = 0; z < 3; ++z) {
+                    if (i == zoneTrack[z])
+                        slotMidi.addEvents(zoneMidi[z], 0, numSamples, 0);
+                }
+
+                // Apply queued style Program Change messages on channel 1 of each
+                // hosted instrument. Each arranger slot owns its own plugin instance,
+                // and style notes are also mirrored to channel 1 for channel-agnostic VSTi.
+                if (tracks[i].pendingProgramChange.exchange(false)) {
+                    const int bankMsb = juce::jlimit(0, 127, tracks[i].pendingProgramBankMsb.load());
+                    const int bankLsb = juce::jlimit(0, 127, tracks[i].pendingProgramBankLsb.load());
+                    const int program = juce::jlimit(0, 127, tracks[i].pendingProgramNumber.load());
+                    slotMidi.addEvent(juce::MidiMessage::controllerEvent(1, 0, bankMsb), 0);
+                    slotMidi.addEvent(juce::MidiMessage::controllerEvent(1, 32, bankLsb), 0);
+                    slotMidi.addEvent(juce::MidiMessage::programChange(1, program), 0);
+                }
+
+                auto* inst = tracks[i].pluginInstance.get();
+                const int totalCh = juce::jmax(inst->getTotalNumOutputChannels(), 2);
+                if (trackBuf.getNumChannels() < totalCh)
+                    trackBuf.setSize(totalCh, numSamples, true, true, false);
+                inst->processBlock(trackBuf, slotMidi);
+            } else {
+                // The built-in fallback synth must also receive live keyboard MIDI, not only style events.
+                for (const auto metadata : tracks[i].pendingMidi) {
+                    const auto msg = metadata.getMessage();
+                    if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
+                    else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
+                }
+                tracks[i].pendingMidi.clear();
+                for (int z = 0; z < 3; ++z) {
+                    if (i != zoneTrack[z]) continue;
+                    for (const auto metadata : zoneMidi[z]) {
+                        const auto msg = metadata.getMessage();
+                        if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
+                        else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
+                    }
+                }
+                for (auto& v : voices) {
+                    if (!v.active || v.trackIndex != i) continue;
+                    const double baseFreq = 440.0 * std::pow(2.0, (v.note - 69) / 12.0);
+                    const double bendSemitones = ((static_cast<double>(pitchBendValue.load()) - 8192.0) / 8192.0) * 2.0;
+                    const double bendRatio = std::pow(2.0, bendSemitones / 12.0);
+                    const double modulationDepth = static_cast<double>(modulationValue.load()) / 127.0;
+                    for (int s = 0; s < numSamples; ++s) {
+                        const double vibrato = 1.0 + modulationDepth * 0.004 * std::sin(v.phase * 0.07);
+                        const double inc = juce::MathConstants<double>::twoPi * baseFreq * bendRatio * vibrato / currentSampleRate;
+                        const float sample = static_cast<float>(std::sin(v.phase) * 0.12 * v.velocity * v.env);
+                        trackBuf.addSample(0, s, sample);
+                        if (trackBuf.getNumChannels() > 1)
+                            trackBuf.addSample(1, s, sample);
+                        v.phase += inc;
+                        v.env *= 0.99997f;
+                    }
+                }
+            }
+        }
+
+        float peak = 0.0f;
+        for (int ch = 0; ch < juce::jmin(2, buffer.getNumChannels()); ++ch) {
+            const float* src = trackBuf.getReadPointer(ch);
+            float* dst = buffer.getWritePointer(ch);
+            for (int s = 0; s < numSamples; ++s) {
+                const float channelPan = (ch == 0 ? leftPanGain : rightPanGain);
+                const float outSample = audible ? (src[s] * vol * channelPan) : 0.0f;
+                dst[s] += outSample;
+                peak = juce::jmax(peak, std::abs(outSample));
+            }
+        }
+        tracks[i].outputLevel.store(peak);
+    }
+
+    if (stopAfterThisBlock)
+        setPlaying(false);
+
+    juce::ignoreUnused(clockTickCounter);
+}
+
+juce::AudioProcessorEditor* TyrosArrangerProcessor::createEditor() {
+    return new TyrosArrangerEditor(*this);
+}
+
+void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
+    juce::XmlElement state("UniversalArrangerState");
+    state.setAttribute("stateVersion", 1);
+    state.setAttribute("tempo", tempoBPM.load());
+    state.setAttribute("arrangerStartMode", arrangerStartMode.load());
+    state.setAttribute("chordMode", chordMode.load());
+    state.setAttribute("splitPoint", splitPoint.load());
+    state.setAttribute("soloSplitPoint1", soloSplitPoint1.load());
+    state.setAttribute("soloSplitPoint2", soloSplitPoint2.load());
+    state.setAttribute("soloZoneTrack0", soloZoneTrack[0].load());
+    state.setAttribute("soloZoneTrack1", soloZoneTrack[1].load());
+    state.setAttribute("soloZoneTrack2", soloZoneTrack[2].load());
+    state.setAttribute("soloLayerEnabled0", soloLayerEnabled[0].load() ? 1 : 0);
+    state.setAttribute("soloLayerEnabled1", soloLayerEnabled[1].load() ? 1 : 0);
+    state.setAttribute("soloLayerEnabled2", soloLayerEnabled[2].load() ? 1 : 0);
+    state.setAttribute("liveInputTrack", liveInputTrack.load());
+    state.setAttribute("autoFillIn", autoFillIn.load() ? 1 : 0);
+    state.setAttribute("dawSync", dawSync.load() ? 1 : 0);
+    state.setAttribute("preferredMainVariation", preferredMainVariation.load());
+    state.setAttribute("masterTranspose", masterTranspose.load());
+    state.setAttribute("pitchBendValue", pitchBendValue.load());
+    state.setAttribute("modulationValue", modulationValue.load());
+    state.setAttribute("masterVolume", masterVolume.load());
+    state.setAttribute("windowTransparencyPercent", juce::jlimit(0, 50, windowTransparencyPercent.load()));
+    state.setAttribute("stylePath", loadedStylePath);
+    for (int i = 0; i < 24; ++i) {
+        auto* t = state.createNewChildElement("Track");
+        t->setAttribute("index", i);
+        t->setAttribute("muted", tracks[i].muted.load() ? 1 : 0);
+        t->setAttribute("solo", tracks[i].solo.load() ? 1 : 0);
+        t->setAttribute("volume", tracks[i].volume.load());
+        t->setAttribute("pan", tracks[i].pan.load());
+        t->setAttribute("transposeOctaves", juce::jlimit(-2, 2, tracks[i].octaveTranspose.load()));
+        t->setAttribute("pluginName", tracks[i].hostedPluginName);
+    }
+    copyXmlToBinary(state, destData);
+}
+
+void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    auto state = getXmlFromBinary(data, sizeInBytes);
+    if (state == nullptr) return;
+    tempoBPM.store(state->getDoubleAttribute("tempo", 120.0));
+    arrangerStartMode.store(juce::jlimit(0, 3, state->getIntAttribute("arrangerStartMode", 1)));
+    chordMode.store(juce::jlimit(0, 4, state->getIntAttribute("chordMode", 0)));
+    splitPoint.store(state->getIntAttribute("splitPoint", 60));
+    soloSplitPoint1.store(state->getIntAttribute("soloSplitPoint1", 72));
+    soloSplitPoint2.store(state->getIntAttribute("soloSplitPoint2", 84));
+    soloZoneTrack[0].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack0", 0)));
+    soloZoneTrack[1].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack1", 1)));
+    soloZoneTrack[2].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack2", 2)));
+    soloLayerEnabled[0].store(state->getIntAttribute("soloLayerEnabled0", 1) != 0);
+    soloLayerEnabled[1].store(state->getIntAttribute("soloLayerEnabled1", 1) != 0);
+    soloLayerEnabled[2].store(state->getIntAttribute("soloLayerEnabled2", 1) != 0);
+    liveInputTrack.store(state->getIntAttribute("liveInputTrack", 0));
+    autoFillIn.store(state->getIntAttribute("autoFillIn", 1) != 0);
+    dawSync.store(state->getIntAttribute("dawSync", 0) != 0);
+    preferredMainVariation.store(juce::jlimit(static_cast<int>(SectionType::MainA), static_cast<int>(SectionType::MainD), state->getIntAttribute("preferredMainVariation", static_cast<int>(SectionType::MainA))));
+    masterTranspose.store(state->getIntAttribute("masterTranspose", 0));
+    pitchBendValue.store(juce::jlimit(0, 16383, state->getIntAttribute("pitchBendValue", 8192)));
+    modulationValue.store(juce::jlimit(0, 127, state->getIntAttribute("modulationValue", 0)));
+    masterVolume.store(static_cast<float>(state->getDoubleAttribute("masterVolume", 0.9)));
+    const int savedTransparency = state->getIntAttribute("windowTransparencyPercent", 0);
+    const bool legacyDefaultTransparency =
+        !state->hasAttribute("stateVersion") && savedTransparency == 30;
+    windowTransparencyPercent.store(juce::jlimit(
+        0, 50, legacyDefaultTransparency ? 0 : savedTransparency));
+    const auto stylePath = state->getStringAttribute("stylePath");
+    if (stylePath.isNotEmpty()) {
+        juce::File f(stylePath);
+        if (f.existsAsFile() && styleParser.loadFromFile(f)) {
+            loadedStyleName = f.getFileName();
+            loadedStylePath = f.getFullPathName();
+            resetSectionSelectionToFirstAvailable();
+        }
+    }
+    for (auto* t : state->getChildIterator()) {
+        if (!t->hasTagName("Track")) continue;
+        const int idx = t->getIntAttribute("index", -1);
+        if (idx < 0 || idx >= 24) continue;
+        tracks[idx].muted.store(t->getIntAttribute("muted", 0) != 0);
+        tracks[idx].solo.store(t->getIntAttribute("solo", 0) != 0);
+        tracks[idx].volume.store(static_cast<float>(t->getDoubleAttribute("volume", 0.75)));
+        tracks[idx].pan.store(static_cast<float>(t->getDoubleAttribute("pan", 0.0)));
+        const int octaves = t->hasAttribute("transposeOctaves")
+            ? t->getIntAttribute("transposeOctaves", 0)
+            : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
+        tracks[idx].octaveTranspose.store(juce::jlimit(-2, 2, octaves));
+    }
+}

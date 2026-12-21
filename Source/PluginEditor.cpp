@@ -1,0 +1,2308 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+namespace {
+int gArrangerSkin = 0;
+
+struct EditorPalette {
+    juce::Colour accent;
+    juce::Colour chassisTop, chassisBottom, chassisEdge;
+    juce::Colour panelTop, panelBottom, panelHeader, panelEdge;
+    juce::Colour cardTop, cardBottom, cardEdge;
+    juce::Colour primaryText, secondaryText, mutedText;
+    juce::Colour styleTrack, soloTrack;
+    juce::Colour parameterTag, parameterAccent;
+    juce::Colour wheelTop, wheelBottom, wheelInset;
+    juce::Colour controlTop, controlBottom, controlEdge;
+};
+
+const EditorPalette& themePalette() {
+    static const EditorPalette dark{
+        juce::Colour(0xff22b8ff),
+        juce::Colour(0xff343a43), juce::Colour(0xff11151b), juce::Colour(0xff68717d),
+        juce::Colour(0xff202832), juce::Colour(0xff090d13), juce::Colour(0xff21130f), juce::Colour(0xff758392),
+        juce::Colour(0xff25140f), juce::Colour(0xff090d12), juce::Colour(0xff593323),
+        juce::Colour(0xfff1f5f9), juce::Colour(0xffcbd5e1), juce::Colour(0xff8491a0),
+        juce::Colour(0xff0c1624), juce::Colour(0xff101c2a),
+        juce::Colour(0xff111820), juce::Colour(0xffffbd83),
+        juce::Colour(0xff242b34), juce::Colour(0xff080b10), juce::Colour(0xff070a0e),
+        juce::Colour(0xff65798a), juce::Colour(0xff101923), juce::Colour(0xff8797a6)
+    };
+    static const EditorPalette light{
+        juce::Colour(0xff126cc5),
+        juce::Colour(0xfff6f8fa), juce::Colour(0xffcbd5df), juce::Colour(0xff7c8b99),
+        juce::Colour(0xfff4f7f9), juce::Colour(0xffdfe6ec), juce::Colour(0xffd6e0e8), juce::Colour(0xff9aa9b7),
+        juce::Colour(0xffe7edf2), juce::Colour(0xffd5dee6), juce::Colour(0xff94a4b2),
+        juce::Colour(0xff172b3d), juce::Colour(0xff334a5e), juce::Colour(0xff687c8e),
+        juce::Colour(0xffe8eef3), juce::Colour(0xffdce5ec),
+        juce::Colour(0xffe5ebf0), juce::Colour(0xff245b91),
+        juce::Colour(0xffeef2f5), juce::Colour(0xffd7e0e7), juce::Colour(0xffd1dbe3),
+        juce::Colour(0xfff2f5f8), juce::Colour(0xffd8e1e8), juce::Colour(0xff8797a6)
+    };
+    return gArrangerSkin == 0 ? dark : light;
+}
+
+juce::Colour skinAccent() {
+    return themePalette().accent;
+}
+
+juce::Image panelTexture() {
+    return gArrangerSkin == 0
+        ? juce::ImageCache::getFromMemory(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)
+        : juce::ImageCache::getFromMemory(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize);
+}
+
+std::atomic<int> arrangerDisplayBeat{1};
+std::atomic<int> arrangerDisplayBar{1};
+std::atomic<int> arrangerDisplayBeatsPerBar{4};
+
+juce::String gmProgramName(int program) {
+    static const char* names[128] = {
+        "Acoustic Grand Piano","Bright Piano","Electric Grand Piano","Honky-tonk Piano","Electric Piano 1","Electric Piano 2","Harpsichord","Clavinet",
+        "Celesta","Glockenspiel","Music Box","Vibraphone","Marimba","Xylophone","Tubular Bells","Dulcimer",
+        "Drawbar Organ","Percussive Organ","Rock Organ","Church Organ","Reed Organ","Accordion","Harmonica","Tango Accordion",
+        "Acoustic Guitar (nylon)","Acoustic Guitar (steel)","Electric Guitar (jazz)","Electric Guitar (clean)","Electric Guitar (muted)","Overdriven Guitar","Distortion Guitar","Guitar Harmonics",
+        "Acoustic Bass","Finger Bass","Picked Bass","Fretless Bass","Slap Bass 1","Slap Bass 2","Synth Bass 1","Synth Bass 2",
+        "Violin","Viola","Cello","Contrabass","Tremolo Strings","Pizzicato Strings","Orchestral Harp","Timpani",
+        "String Ensemble 1","String Ensemble 2","Synth Strings 1","Synth Strings 2","Choir Aahs","Voice Oohs","Synth Voice","Orchestra Hit",
+        "Trumpet","Trombone","Tuba","Muted Trumpet","French Horn","Brass Section","Synth Brass 1","Synth Brass 2",
+        "Soprano Sax","Alto Sax","Tenor Sax","Baritone Sax","Oboe","English Horn","Bassoon","Clarinet",
+        "Piccolo","Flute","Recorder","Pan Flute","Blown Bottle","Shakuhachi","Whistle","Ocarina",
+        "Lead 1 Square","Lead 2 Sawtooth","Lead 3 Calliope","Lead 4 Chiff","Lead 5 Charang","Lead 6 Voice","Lead 7 Fifths","Lead 8 Bass + Lead",
+        "Pad 1 New Age","Pad 2 Warm","Pad 3 Polysynth","Pad 4 Choir","Pad 5 Bowed","Pad 6 Metallic","Pad 7 Halo","Pad 8 Sweep",
+        "FX 1 Rain","FX 2 Soundtrack","FX 3 Crystal","FX 4 Atmosphere","FX 5 Brightness","FX 6 Goblins","FX 7 Echoes","FX 8 Sci-fi",
+        "Sitar","Banjo","Shamisen","Koto","Kalimba","Bag Pipe","Fiddle","Shanai",
+        "Tinkle Bell","Agogo","Steel Drums","Woodblock","Taiko Drum","Melodic Tom","Synth Drum","Reverse Cymbal",
+        "Guitar Fret Noise","Breath Noise","Seashore","Bird Tweet","Telephone Ring","Helicopter","Applause","Gunshot"
+    };
+    return (program >= 0 && program < 128) ? juce::String(names[program]) : juce::String("Tone not specified");
+}
+
+juce::String gmDrumKitName(int program) {
+    switch (program) {
+        case 0: return "Standard Kit";
+        case 8: return "Room Kit";
+        case 16: return "Power Kit";
+        case 24: return "Electronic Kit";
+        case 25: return "TR-808 Kit";
+        case 32: return "Jazz Kit";
+        case 40: return "Brush Kit";
+        case 48: return "Orchestra Kit";
+        case 56: return "Sound FX Kit";
+        default: return "Drum Kit";
+    }
+}
+
+std::unique_ptr<juce::Drawable> createSynthIconDrawable(juce::Colour colour) {
+    juce::DrawablePath dp;
+    juce::Path p;
+    p.addRoundedRectangle(2.0f, 3.0f, 20.0f, 18.0f, 2.5f);
+    p.addLineSegment(juce::Line<float>(5.0f, 8.0f, 19.0f, 8.0f), 1.6f);
+    p.addLineSegment(juce::Line<float>(8.0f, 13.0f, 8.0f, 20.0f), 1.3f);
+    p.addLineSegment(juce::Line<float>(12.0f, 13.0f, 12.0f, 20.0f), 1.3f);
+    p.addLineSegment(juce::Line<float>(16.0f, 13.0f, 16.0f, 20.0f), 1.3f);
+    dp.setPath(p);
+    dp.setFill(juce::FillType(juce::Colours::transparentBlack));
+    dp.setStrokeFill(juce::FillType(colour));
+    dp.setStrokeThickness(1.6f);
+    return std::make_unique<juce::DrawablePath>(dp);
+}
+
+juce::Image getHardwareButtonImage() {
+    static const auto image = juce::ImageCache::getFromMemory(
+        BinaryData::hardware_button_user_png, BinaryData::hardware_button_user_pngSize);
+    return image;
+}
+
+juce::Rectangle<float> fitImageToBounds(const juce::Image& image, juce::Rectangle<float> bounds) {
+    if (!image.isValid())
+        return {};
+
+    const float scale = juce::jmin(bounds.getWidth() / static_cast<float>(image.getWidth()),
+                                   bounds.getHeight() / static_cast<float>(image.getHeight()));
+    const float width = image.getWidth() * scale;
+    const float height = image.getHeight() * scale;
+    return { bounds.getCentreX() - width * 0.5f, bounds.getCentreY() - height * 0.5f, width, height };
+}
+
+float getButtonCaptionBandHeight(const juce::TextButton& button) {
+    if (button.getButtonText().isEmpty())
+        return 0.0f;
+    const float height = static_cast<float>(button.getHeight());
+    return juce::jmin(12.0f, height * 0.4f, juce::jmax(0.0f, height - 6.0f));
+}
+}
+
+juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
+    const float fontHeight = juce::jlimit(7.0f, 10.5f, static_cast<float>(buttonHeight) * 0.36f);
+    return juce::Font(juce::FontOptions(fontHeight).withStyle("Bold"));
+}
+
+void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
+                                       float sliderPosProportional, float rotaryStartAngle,
+                                       float rotaryEndAngle, juce::Slider&) {
+    static const auto knob = juce::ImageCache::getFromMemory(
+        BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize);
+    if (knob.isValid()) {
+        const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
+        const auto bounds = juce::Rectangle<float>(x + (width-side)*0.5f, y + (height-side)*0.5f, side, side);
+        const float angle = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle-rotaryStartAngle);
+        const float rotation = angle - juce::MathConstants<float>::pi * 1.5f;
+        const float imageScale = side / static_cast<float>(knob.getWidth());
+        const float cosine = std::cos(rotation) * imageScale;
+        const float sine = std::sin(rotation) * imageScale;
+        const float sourceCentreX = knob.getWidth() * 0.5f;
+        const float sourceCentreY = knob.getHeight() * 0.5f;
+        const auto centre = bounds.getCentre();
+        const juce::AffineTransform knobTransform(
+            cosine, -sine, centre.x - cosine * sourceCentreX + sine * sourceCentreY,
+            sine, cosine, centre.y - sine * sourceCentreX - cosine * sourceCentreY);
+        g.drawImageTransformed(knob, knobTransform, false);
+    }
+}
+
+void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
+                                      float sliderPos, float, float,
+                                      const juce::Slider::SliderStyle style, juce::Slider& slider) {
+    const bool horizontal = style == juce::Slider::LinearHorizontal;
+    const auto& palette = themePalette();
+    static const auto verticalCapImage = juce::ImageCache::getFromMemory(
+        BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize);
+    static const auto horizontalCapImage = juce::ImageCache::getFromMemory(
+        BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize);
+    const auto capImage = horizontal ? horizontalCapImage : verticalCapImage;
+
+    // Always retain a clearly visible JUCE-drawn hardware cap as a fallback.
+    // This prevents a missing/undecodable embedded PNG from making the fader appear absent.
+    auto drawMetalCap = [&g](juce::Rectangle<float> r, bool pressed = false) {
+        r = r.reduced(0.5f);
+        g.setColour(juce::Colours::black.withAlpha(0.88f));
+        g.fillRoundedRectangle(r.translated(0.0f, pressed ? 1.0f : 2.5f), 5.0f);
+        g.setColour(juce::Colour(0xff9aa8b5));
+        g.fillRoundedRectangle(r, 5.0f);
+        auto face = r.reduced(1.5f);
+        juce::ColourGradient body(juce::Colour(0xffe1e7ec), face.getX(), face.getY(),
+                                  juce::Colour(0xff394653), face.getX(), face.getBottom(), false);
+        g.setGradientFill(body);
+        g.fillRoundedRectangle(face, 4.0f);
+        g.setColour(juce::Colour(0xfff8fbff).withAlpha(0.72f));
+        g.drawLine(face.getX() + 4.0f, face.getY() + 1.0f,
+                   face.getRight() - 4.0f, face.getY() + 1.0f, 1.0f);
+        g.setColour(juce::Colour(0xff1a2530).withAlpha(0.92f));
+        g.fillRoundedRectangle(face.reduced(face.getWidth() * 0.18f, face.getHeight() * 0.25f),
+                               2.5f);
+        g.setColour(juce::Colour(0xffdce5ec).withAlpha(0.72f));
+        g.drawLine(face.getX() + face.getWidth() * 0.25f, face.getCentreY(),
+                   face.getRight() - face.getWidth() * 0.25f, face.getCentreY(), 0.8f);
+    };
+
+    if (horizontal) {
+        const float left = x + 7.0f, right = x + width - 7.0f, cy = y + height * 0.5f;
+        const float px = juce::jlimit(left, right, sliderPos);
+        g.setColour(palette.secondaryText.withAlpha(0.82f));
+        for (int i = 0; i <= 10; ++i) {
+            const float tickX = left + (right - left) * static_cast<float>(i) / 10.0f;
+            const float tickTop = (i % 5 == 0) ? cy - 9.0f : cy - 7.0f;
+            g.drawLine(tickX, tickTop, tickX, cy - 4.5f, (i % 5 == 0) ? 1.0f : 0.7f);
+        }
+        g.setColour(palette.wheelInset);
+        g.fillRoundedRectangle(left, cy - 4.5f, right - left, 9.0f, 4.5f);
+        g.setColour(palette.controlEdge);
+        g.drawRoundedRectangle(left, cy - 4.5f, right - left, 9.0f, 4.5f, 1.0f);
+        g.setColour(palette.accent.withAlpha(0.92f));
+        g.fillRoundedRectangle(left + 2.0f, cy - 1.0f,
+                               juce::jmax(0.0f, px - left - 2.0f), 2.0f, 1.0f);
+        const float capHeight = height * 0.88f;
+        const float capAspect = capImage.isValid()
+            ? static_cast<float>(capImage.getWidth()) / static_cast<float>(capImage.getHeight())
+            : 44.0f / 26.0f;
+        const float capWidth = capHeight * capAspect;
+        const juce::Rectangle<float> cap(px - capWidth * 0.5f, cy - capHeight * 0.5f,
+                                         capWidth, capHeight);
+        g.setOpacity(1.0f);
+        if (capImage.isValid())
+            g.drawImageWithin(capImage, cap.getX(), cap.getY(), cap.getWidth(), cap.getHeight(),
+                              juce::RectanglePlacement::centred);
+        else
+            drawMetalCap(cap);
+        return;
+    }
+
+    const float cx = x + width * 0.5f;
+    const float top = y + 7.0f, bottom = y + height - 7.0f;
+    const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
+    const float trackW = pitch ? 12.0f : 10.0f;
+
+    g.setColour(palette.wheelInset);
+    g.fillRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
+    g.setColour(palette.controlEdge);
+    g.drawRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f, 1.0f);
+    g.setColour(palette.accent.withAlpha(0.78f));
+    g.fillRoundedRectangle(cx - 1.0f, top + 3.0f, 2.0f,
+                           juce::jmax(0.0f, sliderPos - top), 1.0f);
+
+    g.setColour(palette.secondaryText.withAlpha(0.78f));
+    const int ticks = pitch ? 9 : 11;
+    for (int i = 0; i <= ticks; ++i) {
+        const float ty = top + (bottom - top) * static_cast<float>(i) / static_cast<float>(ticks);
+        const float len = (i % 2 == 0) ? 5.0f : 3.0f;
+        g.drawLine(cx + trackW * 0.5f + 2.0f, ty,
+                   cx + trackW * 0.5f + 2.0f + len, ty, 0.9f);
+    }
+
+    const float capW = juce::jmin(static_cast<float>(width) * 0.72f,
+                                  static_cast<float>(height) * 0.32f);
+    const float capAspect = capImage.isValid()
+        ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
+        : 224.0f / 384.0f;
+    const float capH = capW * capAspect;
+    const float capPosition = juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, sliderPos);
+    const juce::Rectangle<float> cap(cx - capW * 0.5f, capPosition - capH * 0.5f, capW, capH);
+    g.setOpacity(1.0f);
+    if (capImage.isValid())
+        g.drawImageWithin(capImage, cap.getX(), cap.getY(), cap.getWidth(), cap.getHeight(),
+                          juce::RectanglePlacement::centred);
+    else
+        drawMetalCap(cap);
+}
+
+void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
+                                           const juce::Colour&, bool highlighted, bool down) {
+    auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
+
+    const auto& palette = themePalette();
+    const auto* textButton = dynamic_cast<const juce::TextButton*>(&button);
+    const float captionHeight = textButton != nullptr ? getButtonCaptionBandHeight(*textButton) : 0.0f;
+    const auto captionBounds = bounds.removeFromTop(captionHeight);
+    const auto r = bounds;
+    if (!captionBounds.isEmpty()) {
+        g.setColour(palette.panelHeader);
+        g.fillRect(captionBounds);
+        g.setColour(palette.panelEdge.withAlpha(0.62f));
+        g.drawLine(captionBounds.getX() + 2.0f, captionBounds.getBottom(),
+                   captionBounds.getRight() - 2.0f, captionBounds.getBottom(), 0.7f);
+    }
+
+    const auto buttonImage = getHardwareButtonImage();
+    const auto imageBounds = fitImageToBounds(buttonImage, r);
+    const auto faceBounds = imageBounds.isEmpty() ? r : imageBounds;
+    const float cornerRadius = faceBounds.getHeight() * 0.16f;
+    g.setColour(juce::Colours::black.withAlpha(0.82f));
+    g.fillRoundedRectangle(faceBounds.translated(0.0f, down ? 1.0f : 2.5f), cornerRadius);
+    if (buttonImage.isValid()) {
+        g.drawImage(buttonImage, imageBounds, juce::RectanglePlacement::centred);
+        if (down) {
+            g.setColour(juce::Colours::black.withAlpha(0.16f));
+            g.fillRoundedRectangle(imageBounds, cornerRadius);
+        }
+    } else {
+        const auto face = r.reduced(2.0f);
+        g.setColour(palette.controlEdge.withAlpha(0.92f));
+        g.fillRoundedRectangle(face, juce::jmin(4.5f, face.getHeight() * 0.25f));
+        auto inset = face.reduced(2.0f);
+        juce::ColourGradient metal(palette.controlTop, inset.getX(), inset.getY(),
+                                   palette.controlBottom, inset.getX(), inset.getBottom(), false);
+        g.setGradientFill(metal);
+        g.fillRoundedRectangle(inset, juce::jmin(3.2f, inset.getHeight() * 0.25f));
+    }
+
+    const bool red = static_cast<bool>(button.getProperties()["redPulse"])
+                  || static_cast<bool>(button.getProperties()["redOutline"]);
+    const bool green = static_cast<bool>(button.getProperties()["greenPulse"])
+                    || static_cast<bool>(button.getProperties()["activeSection"]);
+    if (red) {
+        g.setColour(juce::Colour(0xffff3030).withAlpha(
+            static_cast<bool>(button.getProperties()["redPulse"]) ? 0.9f : 0.75f));
+        g.drawRoundedRectangle(faceBounds.expanded(1.0f), cornerRadius, 2.5f);
+    }
+    if (green) {
+        g.setColour(juce::Colour(0xff32e58b).withAlpha(0.9f));
+        g.drawRoundedRectangle(faceBounds.expanded(1.0f), cornerRadius, 2.5f);
+    }
+    if (highlighted) {
+        g.setColour(juce::Colours::white.withAlpha(0.10f));
+        const float inset = faceBounds.getHeight() * 0.08f;
+        g.fillRoundedRectangle(faceBounds.reduced(inset), cornerRadius * 0.5f);
+    }
+}
+
+void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
+                                       bool highlighted, bool down) {
+    const float captionHeight = getButtonCaptionBandHeight(button);
+    if (captionHeight <= 0.0f)
+        return;
+
+    const auto bounds = juce::Rectangle<int>(
+        1, 1, juce::jmax(0, button.getWidth() - 2),
+        juce::roundToInt(captionHeight)).reduced(2, 0);
+    const int textColourId = button.getToggleState()
+        ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
+    auto textColour = button.findColour(textColourId);
+    if (highlighted)
+        textColour = textColour.brighter(0.12f);
+    if (down)
+        textColour = textColour.darker(0.1f);
+    if (!button.isEnabled())
+        textColour = textColour.withMultipliedAlpha(0.5f);
+    g.setColour(textColour);
+    g.setFont(juce::Font(juce::FontOptions(
+        juce::jlimit(6.0f, 9.0f, captionHeight * 0.95f)).withStyle("Bold")));
+    g.drawFittedText(button.getButtonText(), bounds, juce::Justification::centred, 1);
+}
+
+void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button,
+                                           bool shouldDrawButtonAsHighlighted,
+                                           bool shouldDrawButtonAsDown) {
+    const auto image = getHardwareButtonImage();
+    const auto imageBounds = fitImageToBounds(image, button.getLocalBounds().toFloat().reduced(1.0f));
+    if (!image.isValid() || imageBounds.isEmpty())
+        return;
+
+    const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
+    const auto activeColour = isMute ? juce::Colour(0xffff4545) : juce::Colour(0xff32d583);
+    g.drawImage(image, imageBounds, juce::RectanglePlacement::centred);
+    if (button.getToggleState()) {
+        g.setColour(activeColour.withAlpha(0.18f));
+        g.fillRoundedRectangle(imageBounds, imageBounds.getHeight() * 0.12f);
+        g.setColour(activeColour.withAlpha(0.9f));
+        g.drawRoundedRectangle(imageBounds.expanded(1.0f), imageBounds.getHeight() * 0.12f, 1.0f);
+    } else if (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown) {
+        g.setColour(activeColour.withAlpha(shouldDrawButtonAsDown ? 0.9f : 0.55f));
+        g.drawRoundedRectangle(imageBounds.expanded(1.0f), imageBounds.getHeight() * 0.12f, 1.0f);
+    }
+}
+
+void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
+    int rowNumber, juce::Graphics& g, int width, int height, bool rowIsSelected) {
+    if (rowNumber < 0 || rowNumber >= items.size()) return;
+    if (rowIsSelected) g.fillAll(skinAccent().withAlpha(0.22f));
+    else if (rowNumber % 2 == 1) g.fillAll(themePalette().panelTop);
+    g.setColour(themePalette().primaryText);
+    g.setFont(juce::Font(juce::FontOptions(12.0f)));
+    g.drawText(items[rowNumber], 8, 0, width - 16, height, juce::Justification::centredLeft, true);
+
+}
+
+ZoneRoutingWindow::ZoneRoutingWindow(TyrosArrangerProcessor& processor)
+    : juce::DocumentWindow("KEYBOARD ZONES", juce::Colour(0xff101923),
+                           juce::DocumentWindow::closeButton)
+{
+    auto* c = new Content(processor);
+    content = c;
+    setContentOwned(c, true);
+    setResizable(true, true);
+    setResizeLimits(360, 92, 1400, 360);
+    setUsingNativeTitleBar(true);
+    setAlwaysOnTop(false);
+    setSize(660, 116);
+    setVisible(false);
+}
+
+void ZoneRoutingWindow::closeButtonPressed() { setVisible(false); }
+void ZoneRoutingWindow::refresh() { if (content != nullptr) content->repaint(); }
+
+void ZoneRoutingWindow::Content::paint(juce::Graphics& g)
+{
+    g.fillAll(juce::Colour(0xff0b1119));
+    const juce::Colour zoneColours[3] = {
+        juce::Colour(0xfff59e0b), juce::Colour(0xff34d399), juce::Colour(0xffa78bfa)
+    };
+    const float gap = 8.0f;
+    const float w = (getWidth() - 4.0f * gap) / 3.0f;
+    for (int z = 0; z < 3; ++z) {
+        const int trk = juce::jlimit(0, 7, processor.soloZoneTrack[static_cast<size_t>(z)].load());
+        auto bounds = juce::Rectangle<float>(gap + z * (w + gap), gap, w, getHeight() - 2.0f * gap);
+        g.setColour(juce::Colour(0xff121e2b));
+        g.fillRoundedRectangle(bounds, 7.0f);
+        g.setColour(zoneColours[z]);
+        g.drawRoundedRectangle(bounds, 7.0f, 1.5f);
+        g.setColour(juce::Colour(0xfff8fafc));
+        g.setFont(juce::Font(juce::FontOptions(juce::jlimit(11.0f, 22.0f, getHeight() * 0.19f)).withStyle("Bold")));
+        g.drawText("ZONE " + juce::String(z + 1), bounds.removeFromTop(bounds.getHeight() * 0.42f).toNearestInt(),
+                   juce::Justification::centred);
+        g.setColour(juce::Colour(0xffcbd5e1));
+        g.setFont(juce::Font(juce::FontOptions(juce::jlimit(10.0f, 18.0f, getHeight() * 0.15f))));
+        g.drawText("T" + juce::String(trk + 1) + "  •  " + processor.tracks[trk].hostedPluginName,
+                   bounds.toNearestInt().reduced(3, 0), juce::Justification::centred, true);
+    }
+}
+
+VstPathsOptionsWindow::ContentComponent::ContentComponent(
+    TyrosArrangerProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested)
+    : processor(proc), ownerWindow(owner), scanCallback(std::move(onScanRequested))
+{
+    setSize(620, 510);
+    vst3ListBox.setModel(&vst3Model);
+    vst2ListBox.setModel(&vst2Model);
+    addAndMakeVisible(addVst3Btn); addAndMakeVisible(removeVst3Btn); addAndMakeVisible(vst3ListBox);
+    addAndMakeVisible(addVst2Btn); addAndMakeVisible(removeVst2Btn); addAndMakeVisible(vst2ListBox);
+#if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
+    addVst2Btn.setEnabled(true); removeVst2Btn.setEnabled(true); vst2ListBox.setEnabled(true);
+#else
+    addVst2Btn.setEnabled(false); removeVst2Btn.setEnabled(false); vst2ListBox.setEnabled(false);
+#endif
+
+    rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
+    rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
+    addAndMakeVisible(rememberPluginsBtn);
+    transparencyLabel.setColour(juce::Label::textColourId, juce::Colour(0xffcbd5e1));
+    transparencyLabel.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+    addAndMakeVisible(transparencyLabel);
+    transparencySlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 52, 22);
+    transparencySlider.setRange(0.0, 50.0, 1.0);
+    transparencySlider.setValue(processor.windowTransparencyPercent.load(), juce::dontSendNotification);
+    transparencySlider.setTextValueSuffix(" %");
+    transparencySlider.setTooltip("Requested editor-window transparency. The DAW host and operating system must support alpha-composited plug-in windows.");
+    transparencySlider.onValueChange = [this]() { processor.windowTransparencyPercent.store(juce::jlimit(0, 50, juce::roundToInt(transparencySlider.getValue()))); };
+    addAndMakeVisible(transparencySlider);
+    addAndMakeVisible(scanNowBtn);
+    addAndMakeVisible(scanNewBtn);
+    addAndMakeVisible(closeBtn);
+
+    addVst3Btn.onClick = [this]() { addFolder(true); };
+    addVst2Btn.onClick = [this]() { addFolder(false); };
+    removeVst3Btn.onClick = [this]() { const int s = vst3ListBox.getSelectedRow(); if (s >= 0) { processor.removeScanFolder(true, s); refreshLists(); } };
+    removeVst2Btn.onClick = [this]() { const int s = vst2ListBox.getSelectedRow(); if (s >= 0) { processor.removeScanFolder(false, s); refreshLists(); } };
+    scanNowBtn.onClick = [this]() { ownerWindow.setVisible(false); if (scanCallback) scanCallback(false); };
+    scanNewBtn.setTooltip("Scan only VST3 and VST2 instruments that are not already in the remembered plugin list.");
+    scanNewBtn.onClick = [this]() { ownerWindow.setVisible(false); if (scanCallback) scanCallback(true); };
+    closeBtn.onClick = [this]() { ownerWindow.setVisible(false); };
+    refreshLists();
+}
+
+void VstPathsOptionsWindow::ContentComponent::refreshLists() {
+    vst3ListBox.updateContent(); vst3ListBox.repaint();
+    vst2ListBox.updateContent(); vst2ListBox.repaint();
+}
+
+void VstPathsOptionsWindow::ContentComponent::addFolder(bool forVst3) {
+    const juce::String title = forVst3 ? "Select VST3 instruments folder" : "Select VST2 instruments folder (.dll)";
+    folderChooser = std::make_unique<juce::FileChooser>(title, juce::File{});
+    folderChooser->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [this, forVst3](const juce::FileChooser& fc) {
+            const auto folder = fc.getResult();
+            if (folder.isDirectory()) {
+                if (forVst3) processor.addVst3ScanFolder(folder);
+                else processor.addVst2ScanFolder(folder);
+                refreshLists();
+            }
+        });
+}
+
+void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
+    g.fillAll(themePalette().panelBottom);
+    g.setColour(skinAccent());
+    g.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
+    g.drawText("VST3 INSTRUMENT PATHS (.vst3)", 16, 12, 580, 20, juce::Justification::left);
+#if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
+    g.drawText("VST2 INSTRUMENT PATHS (.dll) — ACTIVE", 16, 198, 580, 20, juce::Justification::left);
+#else
+    g.drawText("VST2 DLL (requires SDKs/VST2_SDK)", 16, 198, 580, 20, juce::Justification::left);
+#endif
+    g.setColour(themePalette().panelEdge);
+    g.drawRect(16, 36, 588, 120);
+    g.drawRect(16, 222, 588, 120);
+    g.setColour(themePalette().mutedText);
+    g.drawText("0% = opaque   •   50% = maximum requested transparency", 16, 412, 588, 18, juce::Justification::left);
+}
+
+void VstPathsOptionsWindow::ContentComponent::resized() {
+    addVst3Btn.setBounds(16, 162, 195, 26); removeVst3Btn.setBounds(218, 162, 195, 26); vst3ListBox.setBounds(17, 37, 586, 118);
+    addVst2Btn.setBounds(16, 348, 215, 26); removeVst2Btn.setBounds(238, 348, 195, 26); vst2ListBox.setBounds(17, 223, 586, 118);
+    rememberPluginsBtn.setBounds(16, 382, 330, 26);
+    transparencyLabel.setBounds(16, 418, 180, 24);
+    transparencySlider.setBounds(198, 416, 406, 28);
+    scanNowBtn.setBounds(220, 466, 120, 30);
+    scanNewBtn.setBounds(348, 466, 150, 30);
+    closeBtn.setBounds(506, 466, 98, 30);
+}
+
+void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
+                                      int buttonX, int buttonY, int buttonW, int buttonH,
+                                      juce::ComboBox& comboBox) {
+    const auto bounds = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width),
+                                                static_cast<float>(height)).reduced(1.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.82f));
+    g.fillRoundedRectangle(bounds.translated(0.0f, 2.0f), 4.0f);
+    const auto& palette = themePalette();
+    juce::ColourGradient face(palette.controlTop, bounds.getX(), bounds.getY(),
+                              palette.controlBottom, bounds.getX(), bounds.getBottom(), false);
+    g.setGradientFill(face);
+    g.fillRoundedRectangle(bounds, 4.0f);
+    g.setColour(palette.primaryText.withAlpha(0.24f));
+    g.drawLine(bounds.getX() + 4.0f, bounds.getY() + 1.0f, bounds.getRight() - 4.0f,
+               bounds.getY() + 1.0f, 0.8f);
+    g.setColour(palette.controlEdge.withAlpha(0.75f));
+    g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+    const float cx = static_cast<float>(buttonX) + static_cast<float>(buttonW) * 0.5f;
+    const float cy = static_cast<float>(buttonY) + static_cast<float>(buttonH) * 0.5f;
+    juce::Path arrow;
+    arrow.startNewSubPath(cx - 3.5f, cy - 1.5f);
+    arrow.lineTo(cx, cy + 2.0f);
+    arrow.lineTo(cx + 3.5f, cy - 1.5f);
+    g.setColour(skinAccent().brighter(isButtonDown ? 0.6f : 0.2f));
+    g.strokePath(arrow, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
+    juce::ignoreUnused(comboBox);
+}
+
+juce::Font Pa1000LookAndFeel::getComboBoxFont(juce::ComboBox& comboBox) {
+    const float h = static_cast<float>(comboBox.getHeight());
+    return juce::Font(juce::FontOptions(juce::jlimit(7.0f, 9.5f, h * 0.36f)).withStyle("Bold"));
+}
+
+VstPathsOptionsWindow::VstPathsOptionsWindow(TyrosArrangerProcessor& proc,
+                                             Pa1000LookAndFeel& lookAndFeel,
+                                             std::function<void(bool)> onScanRequested)
+    : DocumentWindow("VST3 / VST2 Instrument Scan Options", themePalette().panelBottom, DocumentWindow::closeButton) {
+    setLookAndFeel(&lookAndFeel);
+    content = std::make_unique<ContentComponent>(proc, *this, std::move(onScanRequested));
+    setContentNonOwned(content.get(), true);
+    setResizable(true, true);
+    centreWithSize(getWidth(), getHeight());
+    setVisible(true);
+}
+void VstPathsOptionsWindow::closeButtonPressed() { setVisible(false); }
+
+HostedPluginEditorWindow::HostedPluginEditorWindow(juce::AudioPluginInstance& plugin, bool startPinned)
+    : DocumentWindow(plugin.getName(), juce::Colour(0xff141a22), DocumentWindow::allButtons) {
+    setUsingNativeTitleBar(false);
+    setResizable(true, true);
+    pluginEditor = plugin.createEditorIfNeeded();
+    if (pluginEditor != nullptr) {
+        setContentNonOwned(pluginEditor, true);
+        centreWithSize(juce::jlimit(420, 1600, pluginEditor->getWidth()), juce::jlimit(300, 1200, pluginEditor->getHeight()));
+        pinButton.setClickingTogglesState(true);
+        pinButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1e293b));
+        pinButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff0284c7));
+        pinButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffcbd5e1));
+        pinButton.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+        pinButton.onClick = [this]() { setPinned(pinButton.getToggleState()); };
+        addAndMakeVisible(pinButton);
+        setPinned(startPinned);
+        layoutPinButton();
+        setVisible(true);
+        toFront(true);
+    }
+}
+HostedPluginEditorWindow::~HostedPluginEditorWindow() { setContentNonOwned(nullptr, false); pluginEditor = nullptr; }
+void HostedPluginEditorWindow::closeButtonPressed() { setVisible(false); }
+void HostedPluginEditorWindow::setPinned(bool pinned) {
+    pinnedState = pinned;
+    pinButton.setToggleState(pinned, juce::dontSendNotification);
+    pinButton.setButtonText(pinned ? "PINNED" : "PIN");
+    setAlwaysOnTop(pinned);
+    if (pinned)
+        toFront(false);
+}
+void HostedPluginEditorWindow::layoutPinButton() {
+    const int titleH = getTitleBarHeight();
+    if (titleH > 0)
+        pinButton.setBounds(getWidth() - titleH * 3 - 86, 4, 76, juce::jmax(18, titleH - 8));
+}
+
+PanelResizeGrip::PanelResizeGrip(std::function<void(float, float)> dragCallback) : callback(std::move(dragCallback)) {
+    setMouseCursor(juce::MouseCursor::BottomRightCornerResizeCursor);
+}
+void PanelResizeGrip::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colour(0xff273241)); g.fillRoundedRectangle(r, 3.0f);
+    g.setColour(juce::Colour(0xff9fb0c3));
+    for (int i = 0; i < 3; ++i)
+        g.drawLine(r.getRight() - 4.0f - i * 3.0f, r.getBottom() - 3.0f, r.getRight() - 3.0f, r.getBottom() - 4.0f - i * 3.0f, 1.0f);
+}
+void PanelResizeGrip::mouseDown(const juce::MouseEvent& e) { lastPosition = e.position; }
+void PanelResizeGrip::mouseDrag(const juce::MouseEvent& e) { auto d = e.position - lastPosition; lastPosition = e.position; if (callback) callback(d.x, d.y); }
+
+PanelMoveGrip::PanelMoveGrip(std::function<void(float, float)> dragCallback) : callback(std::move(dragCallback)) {
+    setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    setInterceptsMouseClicks(true, false);
+}
+void PanelMoveGrip::paint(juce::Graphics& g) {
+    if (isMouseOverOrDragging()) {
+        g.setColour(skinAccent().withAlpha(0.10f));
+        g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 8.0f);
+    }
+}
+void PanelMoveGrip::mouseDown(const juce::MouseEvent& e) { lastPosition = e.position; }
+void PanelMoveGrip::mouseDrag(const juce::MouseEvent& e) { auto d = e.position - lastPosition; lastPosition = e.position; if (callback) callback(d.x, d.y); }
+
+SplitPointMarker::SplitPointMarker(std::function<void(int, int, int)> changed) : onChanged(std::move(changed)) {
+    setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+}
+void SplitPointMarker::setKeySpan(int firstMidiNoteIn, int whiteKeyCountIn) {
+    firstMidiNote = juce::jlimit(21, 60, firstMidiNoteIn);
+    whiteKeyCount = juce::jlimit(21, 64, whiteKeyCountIn);
+    repaint();
+}
+void SplitPointMarker::setSplitPoints(int chordSplit, int solo1, int solo2) {
+    chordSplitNote = juce::jlimit(firstMidiNote, 96, chordSplit);
+    solo1Note = juce::jlimit(chordSplitNote + 1, 102, solo1);
+    solo2Note = juce::jlimit(solo1Note + 1, 108, solo2);
+    repaint();
+}
+juce::String SplitPointMarker::noteName(int midiNote) {
+    static constexpr const char* names[12] = {
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+    };
+    const int n = juce::jlimit(0, 127, midiNote);
+    const int octave = (n / 12) - 1;
+    return juce::String(names[n % 12]) + juce::String(octave);
+}
+float SplitPointMarker::xForNote(int midiNote) const {
+    static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
+    const float whiteWidth = getWidth() / static_cast<float>(juce::jmax(1, whiteKeyCount));
+    const int relative = juce::jlimit(0, 127, midiNote - firstMidiNote);
+    const int octave = relative / 12, semitone = relative % 12;
+    for (int i = 0; i < 7; ++i) {
+        if (whiteSemitones[i] == semitone) return juce::jlimit(0.0f, static_cast<float>(getWidth()), (octave * 7 + i) * whiteWidth);
+        if (i < 6 && whiteSemitones[i] < semitone && semitone < whiteSemitones[i + 1]) return juce::jlimit(0.0f, static_cast<float>(getWidth()), (octave * 7 + i + 0.5f) * whiteWidth);
+    }
+    return juce::jlimit(0.0f, static_cast<float>(getWidth()), semitone == 11 ? (octave * 7 + 7) * whiteWidth : 0.0f);
+}
+int SplitPointMarker::noteFromX(float x) const {
+    static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
+    const float whiteWidth = getWidth() / static_cast<float>(juce::jmax(1, whiteKeyCount));
+    const float position = juce::jlimit(0.0f, static_cast<float>(whiteKeyCount), x / juce::jmax(1.0f, whiteWidth));
+    const int whiteBoundary = juce::jlimit(0, whiteKeyCount - 1, static_cast<int>(std::floor(position)));
+    const float fraction = position - whiteBoundary;
+    if (fraction >= 0.25f && fraction <= 0.75f && whiteBoundary < whiteKeyCount - 1) {
+        const int octave = whiteBoundary / 7, degree = whiteBoundary % 7;
+        if (degree != 2 && degree != 6) return firstMidiNote + octave * 12 + whiteSemitones[degree] + 1;
+    }
+    const int nearest = juce::jlimit(0, whiteKeyCount - 1, static_cast<int>(std::round(position)));
+    return juce::jlimit(firstMidiNote, 127, firstMidiNote + (nearest / 7) * 12 + whiteSemitones[nearest % 7]);
+}
+void SplitPointMarker::paint(juce::Graphics& g) {
+    const float w = static_cast<float>(getWidth());
+    const float h = static_cast<float>(getHeight());
+    const auto& palette = themePalette();
+    const float x0 = juce::jlimit(0.0f, w, xForNote(chordSplitNote));
+    const float x1 = juce::jlimit(x0, w, xForNote(solo1Note));
+    const float x2 = juce::jlimit(x1, w, xForNote(solo2Note));
+
+    struct Zone {
+        float x0, x1;
+        juce::Colour fill;
+        juce::Colour border;
+        juce::String label;
+    };
+    const Zone zones[4] = {
+        { 0.0f, x0, palette.accent, juce::Colour(0xff7dd3fc), "LEFT (CHORD)  C2-" + noteName(chordSplitNote - 1) },
+        { x0,   x1, juce::Colour(0xfff59e0b), juce::Colour(0xfffcd34d), "MAIN  " + noteName(chordSplitNote) + "-" + noteName(solo1Note - 1) },
+        { x1,   x2, juce::Colour(0xff34d399), juce::Colour(0xff6ee7b7), "INST 2  " + noteName(solo1Note) + "-" + noteName(solo2Note - 1) },
+        { x2,   w,  juce::Colour(0xffa78bfa), juce::Colour(0xffc4b5fd), "INST 3  " + noteName(solo2Note) + "-C8" }
+    };
+
+    for (const auto& z : zones) {
+        if (z.x1 - z.x0 <= 2.0f) continue;
+        juce::Rectangle<float> r(z.x0 + 1.0f, 2.0f, juce::jmax(1.0f, z.x1 - z.x0 - 2.0f), h - 4.0f);
+        g.setColour(z.fill.withAlpha(0.24f));
+        g.fillRoundedRectangle(r, 4.0f);
+        g.setColour(z.border.withAlpha(0.85f));
+        g.drawRoundedRectangle(r, 4.0f, 1.2f);
+        if (r.getWidth() > 48.0f) {
+            g.setColour(palette.primaryText.withAlpha(0.95f));
+            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.drawText(z.label, r.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
+        }
+    }
+
+    auto drawHandle = [&](float x, juce::Colour c, int handleId) {
+        const bool isActive = (activeHandle == handleId) && isMouseButtonDown();
+        g.setColour(c);
+        g.drawLine(x, 1.0f, x, h - 1.0f, isActive ? 3.0f : 2.0f);
+
+        juce::Rectangle<float> grip(x - 10.0f, 2.0f, 20.0f, h - 4.0f);
+        g.setColour(isActive ? c : c.withAlpha(0.92f));
+        g.fillRoundedRectangle(grip, 3.0f);
+        g.setColour(juce::Colour(0xff081018));
+        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        g.drawText("||", grip.toNearestInt(), juce::Justification::centred);
+    };
+
+    drawHandle(x0, skinAccent(), 0);
+    drawHandle(x1, juce::Colour(0xfff59e0b), 1);
+    drawHandle(x2, juce::Colour(0xff34d399), 2);
+}
+void SplitPointMarker::mouseDown(const juce::MouseEvent& e) {
+    const float x = e.position.x;
+    const float d0 = std::abs(x - xForNote(chordSplitNote));
+    const float d1 = std::abs(x - xForNote(solo1Note));
+    const float d2 = std::abs(x - xForNote(solo2Note));
+    activeHandle = (d0 <= d1 && d0 <= d2) ? 0 : (d1 <= d2 ? 1 : 2);
+    mouseDrag(e);
+}
+void SplitPointMarker::mouseDrag(const juce::MouseEvent& e) {
+    const int n = noteFromX(e.position.x);
+    if (activeHandle == 0) chordSplitNote = juce::jlimit(36, solo1Note - 1, n);
+    else if (activeHandle == 1) solo1Note = juce::jlimit(chordSplitNote + 1, solo2Note - 1, n);
+    else solo2Note = juce::jlimit(solo1Note + 1, 108, n);
+    if (onChanged) onChanged(chordSplitNote, solo1Note, solo2Note);
+    repaint();
+}
+void SplitPointMarker::mouseUp(const juce::MouseEvent&) {
+    repaint();
+}
+
+FiveOctaveKeyboard::FiveOctaveKeyboard(std::function<void(int, bool)> noteCallback) : callback(std::move(noteCallback)) {
+    setMouseCursor(juce::MouseCursor::PointingHandCursor);
+}
+void FiveOctaveKeyboard::setHighlightedPitchClasses(const std::array<bool, 12>& activePC, int splitNote) {
+    chordPitchClasses = activePC;
+    splitMidiNote = splitNote;
+    repaint();
+}
+void FiveOctaveKeyboard::setLivePressedNotes(const std::array<bool, 128>& pressed) {
+    livePressedNotes = pressed;
+    repaint();
+}
+void FiveOctaveKeyboard::setKeySpan(int firstMidiNote, int whiteKeyCount) {
+    firstNote = juce::jlimit(21, 60, firstMidiNote);
+    numWhiteKeys = juce::jlimit(21, 64, whiteKeyCount);
+    repaint();
+}
+void FiveOctaveKeyboard::setZoneSplits(int leftEnd, int mainEnd, int inst2End) {
+    leftZoneEnd = leftEnd;
+    mainZoneEnd = juce::jmax(leftEnd + 1, mainEnd);
+    inst2ZoneEnd = juce::jmax(mainZoneEnd + 1, inst2End);
+    repaint();
+}
+int FiveOctaveKeyboard::getNoteAt(juce::Point<float> pos) const {
+    auto area = getLocalBounds().toFloat();
+    if (!area.contains(pos) || area.getWidth() <= 0.0f || area.getHeight() <= 0.0f) return -1;
+    const int whiteKeyCount = juce::jmax(1, numWhiteKeys);
+    const float whiteWidth = area.getWidth() / whiteKeyCount, blackWidth = whiteWidth * 0.58f, blackHeight = area.getHeight() * 0.62f;
+    static constexpr bool hasBlackAfterWhite[7] = { true, true, false, true, true, true, false };
+    static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
+    const int column = juce::jlimit(0, whiteKeyCount - 1, static_cast<int>(pos.x / whiteWidth));
+    for (int cand = juce::jmax(0, column - 1); cand <= juce::jmin(whiteKeyCount - 2, column); ++cand) {
+        const int pc = cand % 7;
+        if (!hasBlackAfterWhite[pc]) continue;
+        const float keyStart = (cand + 1.0f) * whiteWidth - blackWidth * 0.5f;
+        if (juce::Rectangle<float>(keyStart, 0.0f, blackWidth, blackHeight).contains(pos)) {
+            const int blackOffset = pc == 0 ? 1 : pc == 1 ? 3 : pc == 3 ? 6 : pc == 4 ? 8 : 10;
+            return juce::jlimit(21, 108, firstNote + (cand / 7) * 12 + blackOffset);
+        }
+    }
+    return juce::jlimit(21, 108, firstNote + (column / 7) * 12 + whiteSemitones[column % 7]);
+}
+void FiveOctaveKeyboard::updateHeldNote(int newNote) {
+    if (newNote == heldNote) return;
+    if (heldNote >= 0 && callback) callback(heldNote, false);
+    heldNote = newNote;
+    if (heldNote >= 0 && callback) callback(heldNote, true);
+    repaint();
+}
+void FiveOctaveKeyboard::paint(juce::Graphics& g) {
+    auto area = getLocalBounds().toFloat();
+    const auto& palette = themePalette();
+    g.setColour(palette.wheelInset); g.fillRoundedRectangle(area, 5.0f);
+    const int whiteKeyCount = juce::jmax(1, numWhiteKeys);
+    const float whiteWidth = area.getWidth() / whiteKeyCount, blackWidth = whiteWidth * 0.58f, blackHeight = area.getHeight() * 0.62f;
+    static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
+    static constexpr bool hasBlackAfterWhite[7] = { true, true, false, true, true, true, false };
+    auto zoneColour = [this](int note) {
+        if (note < leftZoneEnd) return skinAccent(); // LEFT / chord input
+        if (note < mainZoneEnd) return juce::Colour(0xfff59e0b); // MAIN
+        if (note < inst2ZoneEnd) return juce::Colour(0xff34d399); // INST 2
+        return juce::Colour(0xffa78bfa); // INST 3
+    };
+
+    for (int i = 0; i < whiteKeyCount; ++i) {
+        const int note = juce::jlimit(21, 108, firstNote + (i / 7) * 12 + whiteSemitones[i % 7]);
+        juce::Rectangle<float> key(i * whiteWidth, 0.0f, whiteWidth, area.getHeight());
+        const bool pressed = livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, note))] || note == heldNote;
+        g.setColour(pressed ? juce::Colour(0xffffb35c) : juce::Colour(0xfff0f0eb));
+        g.fillRect(key.reduced(0.5f, 0.0f));
+        if (!pressed) {
+            g.setColour(zoneColour(note).withAlpha(0.48f));
+            g.fillRect(key.reduced(1.0f, 1.0f));
+            g.setColour(zoneColour(note).darker(0.12f));
+            g.fillRect(key.withY(key.getBottom() - 7.0f).withHeight(7.0f));
+            g.setColour(zoneColour(note).brighter(0.25f).withAlpha(0.95f));
+            g.drawRect(key.reduced(1.0f, 0.5f), 1.0f);
+        }
+        g.setColour(juce::Colour(0xff55585d)); g.drawRect(key, 0.7f);
+        if (i % 7 == 0) {
+            g.setColour(juce::Colour(0xff64748b));
+            g.setFont(juce::Font(juce::FontOptions(9.0f)));
+            g.drawText("C" + juce::String((note / 12) - 1), key.toNearestInt().withHeight(14).withY(getHeight() - 16), juce::Justification::centred);
+        }
+    }
+    for (int i = 0; i < whiteKeyCount; ++i) {
+        const int pc = i % 7;
+        if (!hasBlackAfterWhite[pc]) continue;
+        const int note = juce::jlimit(21, 108, firstNote + (i / 7) * 12 + (pc == 0 ? 1 : pc == 1 ? 3 : pc == 3 ? 6 : pc == 4 ? 8 : 10));
+        const float x = (i + 1.0f) * whiteWidth - blackWidth * 0.5f;
+        juce::Rectangle<float> key(x, 0.0f, blackWidth, blackHeight);
+        const bool pressed = livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, note))] || note == heldNote;
+        g.setColour(pressed ? skinAccent() : juce::Colour(0xff17191d));
+        g.fillRoundedRectangle(key, 2.0f);
+        if (!pressed) {
+            g.setColour(zoneColour(note).brighter(0.35f));
+            g.fillRoundedRectangle(key.withY(key.getBottom() - 7.0f).withHeight(7.0f), 1.5f);
+            g.setColour(zoneColour(note).withAlpha(0.95f));
+            g.drawRoundedRectangle(key, 1.8f, 1.0f);
+        }
+    }
+}
+void FiveOctaveKeyboard::mouseDown(const juce::MouseEvent& e) { updateHeldNote(getNoteAt(e.position)); }
+void FiveOctaveKeyboard::mouseDrag(const juce::MouseEvent& e) { updateHeldNote(getNoteAt(e.position)); }
+void FiveOctaveKeyboard::mouseUp(const juce::MouseEvent&) { updateHeldNote(-1); }
+void FiveOctaveKeyboard::mouseExit(const juce::MouseEvent&) { updateHeldNote(-1); }
+
+TyrosArrangerEditor::TyrosArrangerEditor(TyrosArrangerProcessor& p)
+    : AudioProcessorEditor(&p), processor(p),
+      pianoKeyboard([this](int note, bool isDown) { processor.handleVirtualKeyNote(note, isDown); }),
+      pluginOpenButtons{
+          juce::DrawableButton{"open0", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open1", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open2", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open3", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open4", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open5", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open6", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open7", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open8", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open9", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open10", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open11", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open12", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open13", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open14", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open15", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open16", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open17", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open18", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open19", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open20", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open21", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open22", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"open23", juce::DrawableButton::ImageFitted}
+      }
+{
+setResizable(true, true);
+    setResizeLimits(760, 334, 10000, 4400);
+
+    // Initial window is enlarged by a further 30% for a more readable first launch.
+    setSize(1482, 651);
+    setWantsKeyboardFocus(true);
+    addKeyListener(this);
+    setLookAndFeel(&paLookAndFeel);
+    skinButton.onClick = [this]() {
+        currentSkin = (currentSkin + 1) % 2;
+        applyTheme();
+    };
+    addAndMakeVisible(skinButton);
+    for (auto* selector : { &startModeSelector, &chordModeSelector }) {
+        selector->setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff111315));
+        selector->setColour(juce::ComboBox::textColourId, juce::Colours::white);
+        selector->setColour(juce::ComboBox::outlineColourId, juce::Colours::transparentBlack);
+        selector->setColour(juce::ComboBox::arrowColourId, skinAccent());
+    }
+
+    addAndMakeVisible(startStopBtn);
+    startStopBtn.onClick = [this]() { processor.setPlaying(!processor.isPlaying.load()); };
+
+
+    // Functional performance wheels. Their visual wells are painted in paint(),
+    // while these transparent vertical sliders provide mouse/touch interaction.
+    pitchWheelSlider.setSliderStyle(juce::Slider::LinearVertical);
+    pitchWheelSlider.setRange(-1.0, 1.0, 0.001);
+    pitchWheelSlider.setValue((processor.pitchBendValue.load() - 8192) / 8192.0, juce::dontSendNotification);
+    pitchWheelSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    pitchWheelSlider.setColour(juce::Slider::trackColourId, skinAccent());
+    pitchWheelSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff7dd3fc));
+    pitchWheelSlider.setTooltip("PITCH BEND: centre = neutral, up/down = bend");
+    pitchWheelSlider.onValueChange = [this]() {
+        const int bend = juce::jlimit(0, 16383, 8192 + juce::roundToInt(pitchWheelSlider.getValue() * 8191.0));
+        processor.pitchBendValue.store(bend);
+    };
+    addAndMakeVisible(pitchWheelSlider);
+
+    modulationWheelSlider.setSliderStyle(juce::Slider::LinearVertical);
+    modulationWheelSlider.setRange(0.0, 127.0, 1.0);
+    modulationWheelSlider.setValue(processor.modulationValue.load(), juce::dontSendNotification);
+    modulationWheelSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    modulationWheelSlider.setColour(juce::Slider::trackColourId, skinAccent());
+    modulationWheelSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff7dd3fc));
+    modulationWheelSlider.setTooltip("MODULATION: MIDI CC1, 0-127");
+    modulationWheelSlider.onValueChange = [this]() {
+        processor.modulationValue.store(juce::jlimit(0, 127, juce::roundToInt(modulationWheelSlider.getValue())));
+    };
+    addAndMakeVisible(modulationWheelSlider);
+
+    startModeSelector.addItem("START: BUTTON", 1);
+    startModeSelector.addItem("SYNC START (LEFT)", 2);
+    startModeSelector.addItem("HOLD TO PLAY (LEFT)", 3);
+    startModeSelector.addItem("PLAY UNTIL STOP", 4);
+    startModeSelector.setSelectedId(processor.arrangerStartMode.load() + 1, juce::dontSendNotification);
+    startModeSelector.onChange = [this]() { processor.arrangerStartMode.store(startModeSelector.getSelectedId() - 1); };
+    addAndMakeVisible(startModeSelector);
+    startModeSelector.setVisible(false);
+
+    startModeButton.onClick = [this]() {
+        juce::PopupMenu menu;
+        for (int id = 1; id <= startModeSelector.getNumItems(); ++id)
+            menu.addItem(id, startModeSelector.getItemText(id - 1), true, id == startModeSelector.getSelectedId());
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&startModeButton),
+            [this](int result) {
+                if (result > 0)
+                    startModeSelector.setSelectedId(result, juce::sendNotification);
+            });
+    };
+    addAndMakeVisible(startModeButton);
+
+    chordModeSelector.addItem("FINGERED", 1);
+    chordModeSelector.addItem("ONE FINGER", 2);
+    chordModeSelector.addItem("FULL KEYBOARD", 3);
+    chordModeSelector.addItem("MULTI FINGER", 4);
+    chordModeSelector.addItem("FINGERED BASS", 5);
+    chordModeSelector.setSelectedId(juce::jlimit(0, 4, processor.chordMode.load()) + 1, juce::dontSendNotification);
+    chordModeSelector.setTooltip("Chord recognition uses only the left-hand zone; Full Keyboard accepts full voicings in that zone.");
+    chordModeSelector.onChange = [this]() { processor.chordMode.store(chordModeSelector.getSelectedId() - 1); };
+    addAndMakeVisible(chordModeSelector);
+    chordModeSelector.setVisible(false);
+
+    chordModeButton.onClick = [this]() {
+        juce::PopupMenu menu;
+        for (int id = 1; id <= chordModeSelector.getNumItems(); ++id)
+            menu.addItem(id, chordModeSelector.getItemText(id - 1), true, id == chordModeSelector.getSelectedId());
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&chordModeButton),
+            [this](int result) {
+                if (result > 0)
+                    chordModeSelector.setSelectedId(result, juce::sendNotification);
+            });
+    };
+    addAndMakeVisible(chordModeButton);
+
+
+    tempoSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    tempoSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    tempoSlider.setRange(40.0, 260.0, 1.0);
+    tempoSlider.setValue(processor.tempoBPM.load(), juce::dontSendNotification);
+    tempoSlider.setName("TEMPO");
+    tempoSlider.setDoubleClickReturnValue(true, 120.0);
+    tempoSlider.setTooltip("Tempo: turn the knob to adjust BPM; current value is shown on the display");
+    tempoSlider.onValueChange = [this]() {
+        processor.tempoBPM.store(tempoSlider.getValue());
+        repaint();
+    };
+    addAndMakeVisible(tempoSlider);
+    tempoSlider.setVisible(false); // The slider remains the tempo value model; the LED display is painted separately.
+    tempoUpButton.setButtonText("");
+    tempoDownButton.setButtonText("");
+    tempoUpButton.setTooltip("Increase tempo by 1 BPM");
+    tempoDownButton.setTooltip("Decrease tempo by 1 BPM");
+    tempoUpButton.onClick = [this]() {
+        if (!processor.dawSync.load())
+            tempoSlider.setValue(juce::jmin(260.0, tempoSlider.getValue() + 1.0), juce::sendNotification);
+    };
+    tempoDownButton.onClick = [this]() {
+        if (!processor.dawSync.load())
+            tempoSlider.setValue(juce::jmax(40.0, tempoSlider.getValue() - 1.0), juce::sendNotification);
+    };
+    addAndMakeVisible(tempoUpButton);
+    addAndMakeVisible(tempoDownButton);
+
+    dawSyncButton.setClickingTogglesState(true);
+    dawSyncButton.setToggleState(processor.dawSync.load(), juce::dontSendNotification);
+    dawSyncButton.setTooltip("Follow tempo reported by the host DAW");
+    dawSyncButton.onClick = [this]() {
+        processor.dawSync.store(dawSyncButton.getToggleState());
+        tempoSlider.setEnabled(!processor.dawSync.load());
+        tempoUpButton.setEnabled(!processor.dawSync.load());
+        tempoDownButton.setEnabled(!processor.dawSync.load());
+    };
+    tempoSlider.setEnabled(!processor.dawSync.load());
+    addAndMakeVisible(dawSyncButton);
+
+    splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    pianoKeyboard.setZoneSplits(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    if (dawSyncButton.getToggleState() != processor.dawSync.load())
+        dawSyncButton.setToggleState(processor.dawSync.load(), juce::dontSendNotification);
+    tempoSlider.setEnabled(!processor.dawSync.load());
+    tempoUpButton.setEnabled(!processor.dawSync.load());
+    tempoDownButton.setEnabled(!processor.dawSync.load());
+    addAndMakeVisible(splitPointMarker);
+    loadStyBtn.onClick = [this]() {
+        fileChooser = std::make_unique<juce::FileChooser>("Select style (.sty / .prs / .pat / .mid)", juce::File{}, "*.sty;*.prs;*.bcs;*.sst;*.pat;*.mid;*.kar;*.STY;*.PRS;*.BCS;*.SST;*.PAT");
+        fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this](const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (file.existsAsFile()) {
+                    if (processor.styParser.loadFromFile(file)) {
+                        processor.loadedStyleName = file.getFileName();
+                        processor.loadedStylePath = file.getFullPathName();
+                        // Initialize each arranger channel from the style's MIDI CC7 value.
+                        // Channels without CC7 keep the user's existing mixer setting.
+                        for (int channel = 0; channel < 16; ++channel) {
+                            const int styleVolume = processor.styleParser.channelVolumes[static_cast<size_t>(channel)];
+                            if (styleVolume >= 0)
+                                processor.tracks[8 + channel].volume.store(static_cast<float>(styleVolume) / 127.0f);
+                        }
+                        processor.resetSectionSelectionToFirstAvailable();
+                        nextFillIndex = 0;
+                        refreshStyleTrackLabels();
+                        resized();
+                        repaint();
+                    } else {
+                        processor.loadedStyleName = "Style load error";
+                        if (file.getFileExtension().equalsIgnoreCase(".pat")) {
+                            juce::AlertWindow::showMessageBoxAsync(
+                                juce::MessageBoxIconType::WarningIcon,
+                                "Ketron PAT — wymagany eksport MIDI",
+                                "Ten plik jest natywnym plikiem Ketron KPAT. Format nie jest publicznie opisany, "
+                                "więc plugin nie może obecnie bezpiecznie odczytać go bezpośrednio.\n\n"
+                                "Aby go zaimportować: otwórz Audya Style Compiler, wybierz „Source from Audya Style”, "
+                                "wskaż ten plik PAT i otwórz go. Program utworzy plik MIDI w tym samym folderze. "
+                                "Następnie wróć tutaj i wybierz wygenerowany plik .MID przyciskiem SELECT STYLE.");
+                        } else {
+                            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Blad importu stylu",
+                                "Failed to load style: " + file.getFileName() + "\nReason: " + processor.styParser.lastDiagnostic);
+                        }
+                    }
+                }
+            });
+    };
+    addAndMakeVisible(loadStyBtn);
+    loadStyBtn.getProperties().set("redPulse", true);
+
+    panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
+    panicBtn.getProperties().set("redOutline", true);
+    panicBtn.onClick = [this]() { processor.requestMidiPanic(); };
+    addAndMakeVisible(panicBtn);
+
+    scanPluginsBtn.onClick = [this]() {
+        if (processor.isScanningPlugins.load()) {
+            processor.requestStopPluginScan();
+            scanPluginsBtn.setButtonText("STOPPING...");
+            scanPluginsBtn.setEnabled(false);
+        } else {
+            triggerAsyncScan();
+        }
+    };
+    scanPluginsBtn.setVisible(false);
+    vstOptionsBtn.onClick = [this]() { openVstOptionsDialog(); };
+    addAndMakeVisible(vstOptionsBtn);
+    loadSelectedVstiBtn.onClick = [this]() { openPluginBatchSelectionMenu(false); };
+    loadSelectedVstiBtn.setTooltip("Choose one scanned VST instrument and load it on every non-percussion style track");
+    addAndMakeVisible(loadSelectedVstiBtn);
+    loadDrumsVstiBtn.onClick = [this]() { openPluginBatchSelectionMenu(true); };
+    loadDrumsVstiBtn.setTooltip("Choose one scanned VST instrument and load it on percussion style tracks");
+    addAndMakeVisible(loadDrumsVstiBtn);
+
+    scanStatusLabel.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    scanStatusLabel.setColour(juce::Label::textColourId, skinAccent());
+    scanStatusLabel.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(scanStatusLabel);
+    arrangerMixerBtn.setVisible(false);
+    soloSoundsBtn.setVisible(false);
+    addAndMakeVisible(pianoKeyboard);
+    pianoKeyboard.setVisible(true);
+    splitPointMarker.setVisible(true);
+
+    static const char* secNames[kStyleSectionCount] = {"INTRO 1","INTRO 2","INTRO 3","VAR 1","VAR 2","VAR 3","VAR 4","FILL 1","FILL 2","FILL 3","FILL 4","ENDING 1","ENDING 2","ENDING 3","ENDING 4","BREAK"};
+    for (int i = 0; i < kStyleSectionCount; ++i) {
+        sectionButtons[i].setButtonText(secNames[i]);
+        sectionButtons[i].onClick = [this, i]() { processor.requestSection(static_cast<SectionType>(i)); };
+        addAndMakeVisible(sectionButtons[i]);
+    }
+
+    static const char* trackNames[24] = {"T1","T2","T3","T4","T5","T6","T7","T8","MIDI 1","MIDI 2","MIDI 3","MIDI 4","MIDI 5","MIDI 6","MIDI 7","MIDI 8","MIDI 9","MIDI 10","MIDI 11","MIDI 12","MIDI 13","MIDI 14","MIDI 15","MIDI 16"};
+    for (int i = 0; i < 24; ++i) {
+        trackNameLabels[i].setText(trackNames[i], juce::dontSendNotification);
+        trackNameLabels[i].setJustificationType(juce::Justification::centred);
+        trackNameLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        trackNameLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffdce8f5));
+        trackNameLabels[i].setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(trackNameLabels[i]);
+
+        trackToneLabels[i].setJustificationType(juce::Justification::centred);
+        trackToneLabels[i].setFont(juce::Font(juce::FontOptions(7.5f)));
+        trackToneLabels[i].setColour(juce::Label::textColourId, skinAccent().brighter(0.35f));
+        addAndMakeVisible(trackToneLabels[i]);
+
+        soloButtons[i].setButtonText("");
+        soloButtons[i].setTooltip("Solo this track (S)");
+        soloButtons[i].setToggleState(processor.tracks[i].solo.load(), juce::dontSendNotification);
+        soloButtons[i].onClick = [this, i]() {
+            const int trk = getBoundTrackForSlot(i);
+            processor.tracks[trk].solo.store(soloButtons[i].getToggleState());
+        };
+        addAndMakeVisible(soloButtons[i]);
+
+        muteButtons[i].setButtonText("");
+        muteButtons[i].setTooltip("Mute this track (M)");
+        muteButtons[i].setToggleState(processor.tracks[i].muted.load(), juce::dontSendNotification);
+        muteButtons[i].onClick = [this, i]() {
+            const int trk = getBoundTrackForSlot(i);
+            processor.tracks[trk].muted.store(muteButtons[i].getToggleState());
+        };
+        addAndMakeVisible(muteButtons[i]);
+
+        soloButtonLabels[i].setText("S", juce::dontSendNotification);
+        soloButtonLabels[i].setJustificationType(juce::Justification::centred);
+        soloButtonLabels[i].setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+        soloButtonLabels[i].setColour(juce::Label::textColourId, skinAccent().brighter(0.25f));
+        addAndMakeVisible(soloButtonLabels[i]);
+
+        muteButtonLabels[i].setText("M", juce::dontSendNotification);
+        muteButtonLabels[i].setJustificationType(juce::Justification::centred);
+        muteButtonLabels[i].setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+        muteButtonLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffef4545));
+        addAndMakeVisible(muteButtonLabels[i]);
+
+        volSliders[i].setSliderStyle(juce::Slider::LinearVertical);
+        volSliders[i].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        volSliders[i].setRange(0.0, 1.0, 1.0 / 127.0);
+        volSliders[i].setValue(processor.tracks[i].volume.load());
+        volumeValueLabels[i].setJustificationType(juce::Justification::centred);
+        volumeValueLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        volumeValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffdce8f5));
+        volumeValueLabels[i].setText(juce::String(juce::roundToInt(volSliders[i].getValue() * 127.0)), juce::dontSendNotification);
+        addAndMakeVisible(volumeValueLabels[i]);
+        volSliders[i].onValueChange = [this, i]() {
+            const int trk = getBoundTrackForSlot(i);
+            const double val = volSliders[i].getValue();
+            processor.tracks[trk].volume.store(static_cast<float>(val));
+            volumeValueLabels[i].setText(juce::String(juce::roundToInt(val * 127.0)), juce::dontSendNotification);
+            repaint();
+        };
+        addAndMakeVisible(volSliders[i]);
+
+        panSliders[i].setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        panSliders[i].setRotaryParameters(juce::MathConstants<float>::pi * 0.75f,
+                                          juce::MathConstants<float>::pi * 2.25f, true);
+        panSliders[i].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        panSliders[i].setRange(-1.0, 1.0, 0.01);
+        panSliders[i].setValue(processor.tracks[i].pan.load(), juce::dontSendNotification);
+        panSliders[i].setDoubleClickReturnValue(true, 0.0);
+        panSliders[i].setTextValueSuffix("");
+        panSliders[i].setTooltip("Pan: L / Centre / R. Double-click to centre.");
+        panValueLabels[i].setJustificationType(juce::Justification::centred);
+        panValueLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        panValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffffbd83));
+        panValueLabels[i].setInterceptsMouseClicks(false, false);
+        panSliders[i].onValueChange = [this, i]() {
+            const int trk = getBoundTrackForSlot(i);
+            const float pan = static_cast<float>(panSliders[i].getValue());
+            processor.tracks[trk].pan.store(pan);
+            const int amount = juce::roundToInt(std::abs(pan) * 100.0f);
+            const juce::String position = amount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(amount);
+            panValueLabels[i].setText(position, juce::dontSendNotification);
+            repaint();
+        };
+        addAndMakeVisible(panSliders[i]);
+        addAndMakeVisible(panValueLabels[i]);
+
+        for (int octaves = -2; octaves <= 2; ++octaves) {
+            const int itemId = octaves + 3;
+            octaveTransposeSelectors[i].addItem(octaves > 0 ? "+" + juce::String(octaves) : juce::String(octaves), itemId);
+        }
+        octaveTransposeSelectors[i].setSelectedId(
+            juce::jlimit(-2, 2, processor.tracks[i].octaveTranspose.load()) + 3, juce::dontSendNotification);
+        octaveTransposeSelectors[i].setTooltip("TRACK TRANSPOSE: -2 to +2 octaves; rhythm tracks locked");
+        octaveTransposeSelectors[i].onChange = [this, i]() {
+            const int trk = getBoundTrackForSlot(i);
+            if (i < getActiveStyleTrackCount()) {
+                const int channel = styleTrackIndices[static_cast<size_t>(i)] - 8 + 1;
+                if (processor.styleParser.isPercussionChannel(channel)) return;
+            }
+            processor.tracks[trk].octaveTranspose.store(
+                juce::jlimit(-2, 2, octaveTransposeSelectors[i].getSelectedId() - 3));
+        };
+        addAndMakeVisible(octaveTransposeSelectors[i]);
+
+        pluginSelectButtons[i].setButtonText(processor.tracks[i].hostedPluginName);
+        pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i)); };
+        addAndMakeVisible(pluginSelectButtons[i]);
+
+        auto normalImg = createSynthIconDrawable(juce::Colour(0xff9fb0c3));
+        auto overImg   = createSynthIconDrawable(skinAccent());
+        auto downImg   = createSynthIconDrawable(juce::Colour(0xff34d399));
+        pluginOpenButtons[i].setImages(normalImg.get(), overImg.get(), downImg.get());
+        pluginOpenButtons[i].setTooltip("Open VST plugin window on this track");
+        pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
+        addAndMakeVisible(pluginOpenButtons[i]);
+    }
+
+    refreshStyleTrackLabels();
+    // Establish the initial control bounds immediately so mixer channel headers
+    // are visible as soon as the plugin window opens, without requiring a resize.
+    applyTheme();
+    resized();
+    repaint();
+    startTimerHz(15);
+}
+
+TyrosArrangerEditor::~TyrosArrangerEditor() {
+    for (auto& window : pluginEditorWindows) window.reset();
+    optionsWindow.reset();
+    setLookAndFeel(nullptr);
+    removeKeyListener(this);
+}
+
+void TyrosArrangerEditor::applyTheme() {
+    gArrangerSkin = currentSkin;
+    paLookAndFeel.setSkin(currentSkin);
+    const auto& palette = themePalette();
+
+    paLookAndFeel.setColour(juce::TextButton::textColourOffId, palette.primaryText);
+    paLookAndFeel.setColour(juce::TextButton::textColourOnId, palette.primaryText);
+    paLookAndFeel.setColour(juce::ToggleButton::textColourId, palette.primaryText);
+    paLookAndFeel.setColour(juce::ComboBox::textColourId, palette.primaryText);
+    paLookAndFeel.setColour(juce::Label::textColourId, palette.primaryText);
+    paLookAndFeel.setColour(juce::PopupMenu::textColourId, palette.primaryText);
+    paLookAndFeel.setColour(juce::PopupMenu::backgroundColourId, palette.panelBottom);
+
+    skinButton.setButtonText(currentSkin == 0 ? "DARK THEME" : "LIGHT THEME");
+    skinButton.setTooltip(currentSkin == 0 ? "Current appearance: Dark. Click to switch to Light."
+                                           : "Current appearance: Light. Click to switch to Dark.");
+    for (auto* selector : { &startModeSelector, &chordModeSelector }) {
+        selector->setColour(juce::ComboBox::backgroundColourId, palette.controlBottom);
+        selector->setColour(juce::ComboBox::textColourId, palette.primaryText);
+        selector->setColour(juce::ComboBox::outlineColourId, palette.controlEdge);
+        selector->setColour(juce::ComboBox::arrowColourId, palette.accent);
+    }
+
+    pitchWheelSlider.setColour(juce::Slider::trackColourId, palette.accent);
+    pitchWheelSlider.setColour(juce::Slider::thumbColourId, palette.controlEdge);
+    modulationWheelSlider.setColour(juce::Slider::trackColourId, palette.accent);
+    modulationWheelSlider.setColour(juce::Slider::thumbColourId, palette.controlEdge);
+
+    scanStatusLabel.setColour(juce::Label::textColourId, palette.accent);
+    for (int i = 0; i < 24; ++i) {
+        trackNameLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
+        trackToneLabels[i].setColour(juce::Label::textColourId, palette.accent.brighter(0.2f));
+        soloButtonLabels[i].setColour(juce::Label::textColourId, palette.accent);
+        muteButtonLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffef4545));
+        volumeValueLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
+        panValueLabels[i].setColour(juce::Label::textColourId, palette.parameterAccent);
+
+        auto normalImage = createSynthIconDrawable(palette.mutedText);
+        auto overImage = createSynthIconDrawable(palette.accent);
+        auto downImage = createSynthIconDrawable(juce::Colour(0xff34d399));
+        pluginOpenButtons[i].setImages(normalImage.get(), overImage.get(), downImage.get());
+    }
+
+    for (int i = 0; i < getNumChildComponents(); ++i)
+        getChildComponent(i)->repaint();
+    repaint();
+}
+
+void TyrosArrangerEditor::triggerAsyncScan(bool onlyNew) {
+    scanPluginsBtn.setEnabled(true);
+    scanPluginsBtn.setButtonText("STOP SCAN");
+    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+    juce::Thread::launch([safeThis, onlyNew]() {
+        if (safeThis == nullptr) return;
+        safeThis->processor.scanDefaultVst3Plugins(onlyNew);
+        juce::MessageManager::callAsync([safeThis]() {
+            if (safeThis == nullptr) return;
+            safeThis->scanPluginsBtn.setEnabled(true); safeThis->scanPluginsBtn.setButtonText("SCAN VSTi");
+            safeThis->scanPluginsBtn.setTooltip(safeThis->processor.lastPluginError);
+            if (safeThis->processor.scanFailureDetails.isNotEmpty()) {
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::MessageBoxIconType::WarningIcon,
+                    "VST plugin scan halted",
+                    "The scan was stopped because this plugin caused an error.\n\n"
+                        + safeThis->processor.scanFailureDetails
+                        + "\n\nThe arranger has not been closed. You can remove or disable this plugin and scan again.");
+            }
+        });
+    });
+}
+
+void TyrosArrangerEditor::openVstOptionsDialog() {
+    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+    optionsWindow = std::make_unique<VstPathsOptionsWindow>(processor, paLookAndFeel, [safeThis](bool onlyNew) {
+        if (safeThis != nullptr) safeThis->triggerAsyncScan(onlyNew);
+    });
+}
+
+void TyrosArrangerEditor::openPluginEditorForTrack(int trackIndex) {
+    if (trackIndex < 0 || trackIndex >= 24) return;
+    auto* plugin = processor.tracks[trackIndex].pluginInstance.get();
+    if (plugin == nullptr) return;
+    if (pluginEditorWindows[trackIndex] == nullptr)
+        pluginEditorWindows[trackIndex] = std::make_unique<HostedPluginEditorWindow>(*plugin, true);
+    auto& window = pluginEditorWindows[trackIndex];
+    if (!window->hasPluginEditor()) { window.reset(); return; }
+    window->setPinned(true);
+    window->setVisible(true);
+    window->toFront(true);
+}
+
+void TyrosArrangerEditor::openPluginBatchSelectionMenu(bool drums) {
+    if (processor.isScanningPlugins.load()) {
+        scanStatusLabel.setText("Wait for the VSTi scan to finish before selecting an instrument.", juce::dontSendNotification);
+        return;
+    }
+
+    std::vector<juce::PluginDescription> descriptions;
+    for (const auto& desc : processor.knownPlugins.getTypes()) {
+        if (TyrosArrangerProcessor::isInstrumentPlugin(desc))
+            descriptions.push_back(desc);
+    }
+    std::stable_sort(descriptions.begin(), descriptions.end(), [](const auto& a, const auto& b) {
+        const int byName = a.name.compareIgnoreCase(b.name);
+        return byName == 0 ? a.pluginFormatName.compareIgnoreCase(b.pluginFormatName) < 0 : byName < 0;
+    });
+
+    if (descriptions.empty()) {
+        scanStatusLabel.setText("No VST instruments found. Run SCAN VSTi first.", juce::dontSendNotification);
+        return;
+    }
+
+    juce::PopupMenu menu;
+    for (size_t index = 0; index < descriptions.size(); ++index) {
+        const auto& desc = descriptions[index];
+        menu.addItem(100 + static_cast<int>(index), desc.name + " [" + desc.pluginFormatName + "]");
+    }
+
+    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+    auto& targetButton = drums ? loadDrumsVstiBtn : loadSelectedVstiBtn;
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&targetButton),
+        [safeThis, descriptions = std::move(descriptions), drums](int result) {
+            if (safeThis == nullptr || result < 100
+                || result - 100 >= static_cast<int>(descriptions.size()))
+                return;
+            safeThis->applyPluginToInstrumentTracks(descriptions[static_cast<size_t>(result - 100)], drums);
+        });
+}
+
+void TyrosArrangerEditor::applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums) {
+    if (processor.isScanningPlugins.load()) {
+        scanStatusLabel.setText("Wait for the VSTi scan to finish before loading the instrument.", juce::dontSendNotification);
+        return;
+    }
+
+    struct TargetTrack { int trackIndex; juce::String hint; };
+    std::vector<TargetTrack> targets;
+    const int arrangerCount = getActiveStyleTrackCount();
+    for (int slot = 0; slot < arrangerCount; ++slot) {
+        const int mappedTrack = getBoundTrackForSlot(slot);
+        const int sourceIndex = styleTrackIndices[static_cast<size_t>(slot)];
+        bool percussion = false;
+        if (sourceIndex >= 8 && sourceIndex <= 23) {
+            const int midiChannel = sourceIndex - 8 + 1;
+            percussion = processor.styleParser.isPercussionChannel(midiChannel);
+        } else {
+            // Before a style is loaded, the first two default arranger slots are RHY1/RHY2.
+            percussion = slot < 2;
+        }
+        if (percussion != drums) continue;
+
+        juce::String hint;
+        if (slot < static_cast<int>(styleTrackLabels.size()))
+            hint = styleTrackLabels[static_cast<size_t>(slot)].fromFirstOccurrenceOf("\n", false, false)
+                       .upToFirstOccurrenceOf("  VOL", false, false)
+                       .upToFirstOccurrenceOf("  B", false, false).trim();
+        if (hint.isEmpty() || hint == "Program not set")
+            hint = styleTrackLabels[static_cast<size_t>(slot)].upToFirstOccurrenceOf("\n", false, false);
+        targets.push_back({mappedTrack, hint});
+    }
+
+    if (targets.empty()) {
+        scanStatusLabel.setText(drums ? "No percussion style tracks are available." : "No instrumental style tracks are available.", juce::dontSendNotification);
+        return;
+    }
+
+    auto& activeLoadButton = drums ? loadDrumsVstiBtn : loadSelectedVstiBtn;
+    activeLoadButton.setEnabled(false);
+    activeLoadButton.setButtonText("LOADING...");
+    scanStatusLabel.setText("Loading " + selectedDescription.name + " on "
+                            + juce::String(static_cast<int>(targets.size()))
+                            + (drums ? " percussion tracks..." : " instrumental tracks..."), juce::dontSendNotification);
+    auto completed = std::make_shared<int>(0);
+    auto loaded = std::make_shared<int>(0);
+    auto presetMatched = std::make_shared<int>(0);
+    const int total = static_cast<int>(targets.size());
+    const juce::String selectedName = selectedDescription.name;
+    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+
+    for (const auto& target : targets) {
+        processor.loadPluginForTrack(target.trackIndex, selectedDescription,
+            [safeThis, target, completed, loaded, presetMatched, total, selectedName, drums](bool ok, juce::String error) {
+                if (safeThis == nullptr) return;
+                if (ok) {
+                    ++(*loaded);
+                    if (safeThis->processor.selectFirstMatchingProgramForTrack(target.trackIndex, target.hint))
+                        ++(*presetMatched);
+                    safeThis->pluginSelectButtons[target.trackIndex].setButtonText(selectedName);
+                } else {
+                    if (error.isNotEmpty())
+                        safeThis->scanStatusLabel.setTooltip(error);
+                }
+                ++(*completed);
+                if (*completed == total) {
+                    auto& completedButton = drums ? safeThis->loadDrumsVstiBtn : safeThis->loadSelectedVstiBtn;
+                    completedButton.setEnabled(true);
+                    completedButton.setButtonText(drums ? "LOAD VSTi DRUMS" : "LOAD VSTi INSTRUMENTS");
+                    safeThis->scanStatusLabel.setText(
+                        selectedName + " loaded: " + juce::String(*loaded) + "/" + juce::String(total)
+                        + (drums ? " percussion tracks; matching presets selected: " : " instrumental tracks; matching presets selected: ") + juce::String(*presetMatched) + ".",
+                        juce::dontSendNotification);
+                }
+            });
+    }
+}
+
+void TyrosArrangerEditor::openPluginMenuForTrack(int trackIndex) {
+    if (trackIndex < 0 || trackIndex >= 24) return;
+    juce::PopupMenu menu;
+    const bool hasPlugin = processor.tracks[trackIndex].pluginInstance != nullptr;
+    menu.addItem(1, "Built-in sound (INT)", true, !hasPlugin);
+    menu.addItem(3, "Open instrument window", hasPlugin);
+    menu.addSeparator();
+    std::vector<juce::PluginDescription> descs;
+    for (const auto& desc : processor.knownPlugins.getTypes()) {
+        if (!TyrosArrangerProcessor::isInstrumentPlugin(desc)) continue;
+        descs.push_back(desc);
+    }
+    std::stable_sort(descs.begin(), descs.end(), [](const auto& a, const auto& b) {
+        const int byName = a.name.compareIgnoreCase(b.name);
+        return byName == 0 ? a.pluginFormatName.compareIgnoreCase(b.pluginFormatName) < 0 : byName < 0;
+    });
+    for (size_t index = 0; index < descs.size(); ++index) {
+        const auto& desc = descs[index];
+        const int id = 100 + static_cast<int>(index);
+        menu.addItem(id, desc.name + " [" + desc.pluginFormatName + "]", true, processor.tracks[trackIndex].hostedPluginName == desc.name && hasPlugin);
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pluginSelectButtons[trackIndex]),
+        [this, trackIndex, descs = std::move(descs)](int result) {
+            if (result == 1) { pluginEditorWindows[trackIndex].reset(); processor.clearPluginForTrack(trackIndex); pluginSelectButtons[trackIndex].setButtonText("INT"); return; }
+            if (result == 3) { openPluginEditorForTrack(trackIndex); return; }
+            if (result >= 100 && result - 100 < static_cast<int>(descs.size())) {
+                const auto desc = descs[static_cast<size_t>(result - 100)];
+                pluginEditorWindows[trackIndex].reset();
+                pluginSelectButtons[trackIndex].setButtonText("...");
+                juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+                processor.loadPluginForTrack(trackIndex, desc, [safeThis, trackIndex, desc](bool ok, juce::String) {
+                    if (safeThis != nullptr) {
+                        safeThis->pluginSelectButtons[trackIndex].setButtonText(ok ? desc.name : "INT");
+                        if (ok)
+                            safeThis->openPluginEditorForTrack(trackIndex);
+                    }
+                });
+            }
+        });
+}
+
+juce::String TyrosArrangerEditor::getSectionName(SectionType s) const {
+    switch (s) {
+        case SectionType::Intro1: return "INTRO A"; case SectionType::Intro2: return "INTRO B"; case SectionType::Intro3: return "INTRO C";
+        case SectionType::MainA:  return "MAIN A";  case SectionType::MainB:  return "MAIN B";
+        case SectionType::MainC:  return "MAIN C";  case SectionType::MainD:  return "MAIN D";
+        case SectionType::FillA:  return "FILL AA"; case SectionType::FillB:  return "FILL BB";
+        case SectionType::FillC:  return "FILL CC"; case SectionType::FillD:  return "FILL DD";
+        case SectionType::Outro1: return "ENDING 1"; case SectionType::Outro2: return "ENDING 2";
+        case SectionType::Outro3: return "ENDING 3"; case SectionType::Outro4: return "ENDING 4"; case SectionType::Break: return "BREAK";
+        default: return "-";
+    }
+}
+
+int TyrosArrangerEditor::mapComputerKeyToNote(int keyCode) const {
+    switch (juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(keyCode))) {
+        case 'z': return 48; case 's': return 49; case 'x': return 50; case 'd': return 51;
+        case 'c': return 52; case 'v': return 53; case 'g': return 54; case 'b': return 55;
+        case 'h': return 56; case 'n': return 57; case 'j': return 58; case 'm': return 59;
+        default: return -1;
+    }
+}
+
+bool TyrosArrangerEditor::keyPressed(const juce::KeyPress& key, juce::Component*) {
+    int note = mapComputerKeyToNote(key.getKeyCode());
+    if (note >= 0 && pressedKeys.find(note) == pressedKeys.end()) { pressedKeys.insert(note); processor.handleVirtualKeyNote(note, true); return true; }
+    return false;
+}
+bool TyrosArrangerEditor::keyStateChanged(bool, juce::Component*) {
+    static const char* keys = "zsxdcvgbhnjm";
+    for (int i = 0; keys[i] != 0; ++i) {
+        int note = 48 + i;
+        bool down = juce::KeyPress::isKeyCurrentlyDown(keys[i]) || juce::KeyPress::isKeyCurrentlyDown(juce::CharacterFunctions::toUpperCase(keys[i]));
+        if (!down && pressedKeys.find(note) != pressedKeys.end()) { pressedKeys.erase(note); processor.handleVirtualKeyNote(note, false); }
+    }
+    return false;
+}
+int TyrosArrangerEditor::getActiveStyleTrackCount() const {
+    std::array<bool, 16> seen{};
+    for (const auto& sec : processor.styleParser.sections) {
+        for (const auto& ev : sec.events) {
+            const int channel = juce::jlimit(0, 15, ev.midiChannel - 1);
+            seen[static_cast<size_t>(channel)] = true;
+        }
+    }
+    const int detected = static_cast<int>(std::count(seen.begin(), seen.end(), true));
+    // Keep the eight standard arranger channels visible before a style is loaded.
+    return detected == 0 ? 8 : detected;
+}
+
+void TyrosArrangerEditor::refreshStyleTrackLabels() {
+     std::array<bool, 16> seen{};
+    for (const auto& sec : processor.styleParser.sections) {
+        for (const auto& ev : sec.events) {
+            const int channel = juce::jlimit(0, 15, ev.midiChannel - 1);
+            seen[static_cast<size_t>(channel)] = true;
+        }
+    }
+
+    int slot = 0;
+    for (int channel = 0; channel < 16; ++channel) {
+        if (!seen[static_cast<size_t>(channel)]) continue;
+        styleTrackIndices[static_cast<size_t>(slot)] = 8 + channel;
+        const int program = processor.styleParser.channelPrograms[static_cast<size_t>(channel)];
+        const int bankMsb = processor.styleParser.channelBankMsb[static_cast<size_t>(channel)];
+        const int bankLsb = processor.styleParser.channelBankLsb[static_cast<size_t>(channel)];
+        const int volume = processor.styleParser.channelVolumes[static_cast<size_t>(channel)];
+        const bool percussion = processor.styleParser.isPercussionChannel(channel + 1);
+        juce::String programText = percussion
+            ? juce::String("DRUM KIT") + (program >= 0 ? " " + juce::String(program + 1) : juce::String())
+            : (program >= 0 ? gmProgramName(program) : juce::String("Program not set"));
+        if (bankMsb != 0 || bankLsb != 0)
+            programText += "  B" + juce::String(bankMsb) + ":" + juce::String(bankLsb);
+        const juce::String volumeText = volume >= 0 ? ("VOL " + juce::String(volume)) : juce::String("VOL --");
+        styleTrackLabels[static_cast<size_t>(slot)] = "CH " + juce::String(channel + 1)
+            + "\n" + programText + "  " + volumeText;
+        ++slot;
+    }
+    for (; slot < 16; ++slot) {
+        styleTrackIndices[static_cast<size_t>(slot)] = -1;
+        styleTrackLabels[static_cast<size_t>(slot)].clear();
+    }
+}
+
+int TyrosArrangerEditor::getBoundTrackForSlot(int slotIndex) const {
+    const int arrangerCount = getActiveStyleTrackCount();
+    if (slotIndex < arrangerCount) {
+        const int slot = juce::jlimit(0, 15, slotIndex);
+        const int mappedTrack = styleTrackIndices[static_cast<size_t>(slot)];
+        return mappedTrack >= 8 && mappedTrack <= 23 ? mappedTrack : juce::jlimit(8, 23, 8 + slotIndex);
+    }
+    const int layer = juce::jlimit(0, 2, slotIndex - arrangerCount);
+    return juce::jlimit(0, 7, processor.soloZoneTrack[static_cast<size_t>(layer)].load());
+}
+
+void TyrosArrangerEditor::timerCallback() {
+    const int transparency = juce::jlimit(0, 50, processor.windowTransparencyPercent.load());
+    setAlpha(1.0f - static_cast<float>(transparency) / 100.0f);
+    // Tempo-following beat display for the rhythm/transition monitor.
+    static double beatClockMs = 0.0;
+    static int beatCount = 1;
+    static int barCount = 1;
+    static int lastSectionIndex = -1;
+    const int sectionIndexNow = static_cast<int>(processor.currentSection);
+    const int beatsPerBar = juce::jlimit(1, 8, juce::roundToInt(
+        static_cast<double>(processor.styleParser.timeSigNum) * 4.0
+        / juce::jmax(1, processor.styleParser.timeSigDen)));
+    arrangerDisplayBeatsPerBar.store(beatsPerBar);
+    if (!processor.isPlaying.load()) {
+        beatClockMs = 0.0;
+        beatCount = 1;
+        barCount = 1;
+        lastSectionIndex = sectionIndexNow;
+    } else {
+        const double nowMs = juce::Time::getMillisecondCounterHiRes();
+        const double beatIntervalMs = 60000.0 / juce::jlimit(40.0, 260.0, processor.tempoBPM.load());
+        if (lastSectionIndex != sectionIndexNow) {
+            beatCount = 1;
+            barCount = 1;
+            beatClockMs = nowMs;
+            lastSectionIndex = sectionIndexNow;
+        }
+        if (beatClockMs <= 0.0)
+            beatClockMs = nowMs;
+        int advancedBeats = 0;
+        while (nowMs - beatClockMs >= beatIntervalMs && advancedBeats < 8) {
+            beatClockMs += beatIntervalMs;
+            if (++beatCount > beatsPerBar) {
+                beatCount = 1;
+                ++barCount;
+            }
+            ++advancedBeats;
+        }
+    }
+    arrangerDisplayBeat.store(beatCount);
+    arrangerDisplayBar.store(barCount);
+     bool melodyReady = processor.loadedStylePath.isNotEmpty();
+    bool drumsReady = melodyReady;
+    const int guidedCount = getActiveStyleTrackCount();
+    bool hasDrumTracks = false;
+    for (int slot = 0; slot < guidedCount; ++slot) {
+        const int sourceIndex = styleTrackIndices[static_cast<size_t>(slot)];
+        const bool percussion = sourceIndex >= 8 && sourceIndex <= 23
+            ? processor.styleParser.isPercussionChannel(sourceIndex - 8 + 1) : slot < 2;
+        const int track = getBoundTrackForSlot(slot);
+        if (percussion) { hasDrumTracks = true; if (processor.tracks[track].pluginInstance == nullptr) drumsReady = false; }
+        else if (processor.tracks[track].pluginInstance == nullptr) melodyReady = false;
+    }
+    drumsReady = drumsReady && hasDrumTracks;
+    const bool styleReady = processor.loadedStylePath.isNotEmpty();
+    // Keep opacity steady; the red border alone indicates the next required setup action.
+    loadStyBtn.setAlpha(1.0f);
+    loadSelectedVstiBtn.setAlpha(1.0f);
+    loadDrumsVstiBtn.setAlpha(1.0f);
+    if (!tempoSlider.isMouseButtonDown()
+        && std::abs(tempoSlider.getValue() - processor.tempoBPM.load()) > 0.5)
+        tempoSlider.setValue(processor.tempoBPM.load(), juce::dontSendNotification);
+    if (++blinkCounter >= 5) { blinkCounter = 0; blinkPhase = !blinkPhase; }
+    const bool styleReadyNow = processor.loadedStylePath.isNotEmpty();
+    loadStyBtn.getProperties().set("redPulse", !styleReadyNow && blinkPhase);
+    loadSelectedVstiBtn.getProperties().set("redPulse", styleReadyNow && !melodyReady && blinkPhase);
+    loadDrumsVstiBtn.getProperties().set("redPulse", styleReadyNow && melodyReady && hasDrumTracks && !drumsReady && blinkPhase);
+    // Child components need their own repaint after changing pulse properties.
+    loadStyBtn.repaint();
+    loadSelectedVstiBtn.repaint();
+    loadDrumsVstiBtn.repaint();
+    for (int i = 0; i < kStyleSectionCount; ++i) {
+        const bool active = static_cast<int>(processor.currentSection) == i;
+        auto& sectionButton = sectionButtons[static_cast<size_t>(i)];
+        sectionButton.getProperties().set("greenPulse", active && blinkPhase);
+        sectionButton.repaint();
+    }
+    const int activeCount = getActiveStyleTrackCount() + 3;
+    for (int i = 0; i < activeCount; ++i) {
+        const int trk = getBoundTrackForSlot(i);
+        const bool hasPlugin = processor.tracks[trk].pluginInstance != nullptr;
+        pluginOpenButtons[i].setEnabled(hasPlugin);
+        pluginOpenButtons[i].setAlpha(hasPlugin ? 1.0f : 0.35f);
+
+        if (pluginSelectButtons[i].getButtonText() != processor.tracks[trk].hostedPluginName)
+            pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
+        const int arrangerCount = getActiveStyleTrackCount();
+        const bool isArranger = i < arrangerCount;
+        const juce::String trackTitle = isArranger
+            ? styleTrackLabels[static_cast<size_t>(i)].upToFirstOccurrenceOf("\n", false, false)
+            : juce::String("L") + juce::String(i - arrangerCount + 1);
+        const juce::String toneTitle = isArranger
+            ? styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false)
+            : ((processor.tracks[trk].hostedPluginName != "INT")
+                ? processor.tracks[trk].hostedPluginName : juce::String("Internal Synth"));
+        if (trackNameLabels[i].getText() != trackTitle)
+            trackNameLabels[i].setText(trackTitle, juce::dontSendNotification);
+        if (trackToneLabels[i].getText() != toneTitle)
+            trackToneLabels[i].setText(toneTitle, juce::dontSendNotification);
+        if (muteButtons[i].getToggleState() != processor.tracks[trk].muted.load())
+            muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
+        if (soloButtons[i].getToggleState() != processor.tracks[trk].solo.load())
+            soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
+        if (!volSliders[i].isMouseButtonDown() && std::abs(volSliders[i].getValue() - processor.tracks[trk].volume.load()) > 0.001)
+            volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
+        const int volumeValue = juce::jlimit(0, 127, juce::roundToInt(volSliders[i].getValue() * 127.0));
+        if (volumeValueLabels[i].getText() != juce::String(volumeValue))
+            volumeValueLabels[i].setText(juce::String(volumeValue), juce::dontSendNotification);
+        if (!panSliders[i].isMouseButtonDown() && std::abs(panSliders[i].getValue() - processor.tracks[trk].pan.load()) > 0.005)
+            panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
+        const float pan = static_cast<float>(panSliders[i].getValue());
+        const int panAmount = juce::roundToInt(std::abs(pan) * 100.0f);
+        const juce::String panText = panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount);
+        if (panValueLabels[i].getText() != panText)
+            panValueLabels[i].setText(panText, juce::dontSendNotification);
+        const double incomingPitch = (static_cast<double>(processor.pitchBendValue.load()) - 8192.0) / 8191.0;
+        if (!pitchWheelSlider.isMouseButtonDown()
+            && std::abs(pitchWheelSlider.getValue() - incomingPitch) > 0.001)
+            pitchWheelSlider.setValue(juce::jlimit(-1.0, 1.0, incomingPitch), juce::dontSendNotification);
+        if (!modulationWheelSlider.isMouseButtonDown()
+            && std::abs(modulationWheelSlider.getValue() - processor.modulationValue.load()) > 0.5)
+            modulationWheelSlider.setValue(processor.modulationValue.load(), juce::dontSendNotification);
+        const int shift = juce::jlimit(-2, 2, processor.tracks[trk].octaveTranspose.load());
+        const int id = shift + 3;
+        if (octaveTransposeSelectors[i].getSelectedId() != id)
+            octaveTransposeSelectors[i].setSelectedId(id, juce::dontSendNotification);
+        const bool percussion = isArranger
+            && processor.styleParser.isPercussionChannel(styleTrackIndices[static_cast<size_t>(i)] - 8 + 1);
+        octaveTransposeSelectors[i].setEnabled(!percussion);
+        if (percussion) processor.tracks[trk].octaveTranspose.store(0);
+
+        const float amp = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
+        const float db = amp > 0.000001f ? 20.0f * std::log10(amp) : -72.0f;
+        const float level = juce::jlimit(0.0f, 1.0f, (db + 54.0f) / 54.0f);
+        meterPeakHold[static_cast<size_t>(trk)] = juce::jmax(level, meterPeakHold[static_cast<size_t>(trk)] - 0.045f);
+    }
+
+    std::array<bool, 128> pressedNotes{};
+    for (int n = 0; n < 128; ++n)
+        pressedNotes[static_cast<size_t>(n)] = processor.livePressedNotes[static_cast<size_t>(n)].load();
+    pianoKeyboard.setLivePressedNotes(pressedNotes);
+
+    const int curStartMode = processor.arrangerStartMode.load();
+    if (startModeSelector.getSelectedId() != curStartMode + 1)
+        startModeSelector.setSelectedId(curStartMode + 1, juce::dontSendNotification);
+    const int currentChordMode = juce::jlimit(0, 4, processor.chordMode.load());
+    if (chordModeSelector.getSelectedId() != currentChordMode + 1)
+        chordModeSelector.setSelectedId(currentChordMode + 1, juce::dontSendNotification);
+    splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    pianoKeyboard.setZoneSplits(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    if (dawSyncButton.getToggleState() != processor.dawSync.load())
+        dawSyncButton.setToggleState(processor.dawSync.load(), juce::dontSendNotification);
+    tempoSlider.setEnabled(!processor.dawSync.load());
+    tempoUpButton.setEnabled(!processor.dawSync.load());
+    tempoDownButton.setEnabled(!processor.dawSync.load());
+    repaint();
+    for (int i = 0; i < kStyleSectionCount; ++i)
+        sectionButtons[i].getProperties().set("activeSection", static_cast<int>(processor.currentSection) == i);
+    if (processor.isScanningPlugins.load()) {
+        const auto cur = processor.getCurrentScanningPlugin();
+        scanStatusLabel.setText(cur.isNotEmpty() ? ("SCAN: " + cur) : "SCANNING...", juce::dontSendNotification);
+        scanStatusLabel.setColour(juce::Label::textColourId, juce::Colour(0xfff59e0b));
+    } else if (processor.lastPluginError.isNotEmpty()) {
+        scanStatusLabel.setText(processor.lastPluginError, juce::dontSendNotification);
+        scanStatusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34d399));
+    } else {
+        scanStatusLabel.setText("", juce::dontSendNotification);
+    }
+    startStopBtn.getProperties().set("activeSection", processor.isPlaying.load());
+    // Refresh the painted arranger-section tiles after a style is loaded or changed.
+    rebuildVisibleSectionTiles();
+    repaint();
+}
+
+void TyrosArrangerEditor::paint(juce::Graphics& g) {
+    const auto& palette = themePalette();
+    const float virtH = 704.0f;
+    const float scaleX = getWidth() / 1600.0f;
+    const float scaleY = getHeight() / virtH;
+    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f, oy = (getHeight() - virtH * scaleY) * 0.5f;
+    g.addTransform(juce::AffineTransform(scaleX, 0.0f, ox, 0.0f, scaleY, oy));
+
+    // Unified machined-aluminium chassis. All interactive controls are painted live by JUCE.
+    g.fillAll(palette.chassisBottom);
+    juce::ColourGradient chassis(palette.chassisTop, 0.0f, 0.0f,
+                                 palette.chassisBottom, 0.0f, 704.0f, false);
+    g.setGradientFill(chassis);
+    g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);
+    const auto texture = panelTexture();
+    if (texture.isValid()) {
+        g.setTiledImageFill(texture, 0, 0, 0.92f);
+        g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);
+    }
+    g.setColour(palette.chassisEdge.withAlpha(0.72f));
+    g.drawRoundedRectangle(3.5f, 3.5f, 1593.0f, 697.0f, 13.0f, 1.2f);
+    g.setColour(juce::Colours::black.withAlpha(0.72f));
+    g.drawRoundedRectangle(8.0f, 8.0f, 1584.0f, 688.0f, 10.0f, 2.0f);
+    for (int y = 14; y < 704; y += 6) {
+        g.setColour(juce::Colours::white.withAlpha((y % 12 == 2) ? 0.012f : 0.006f));
+        g.drawHorizontalLine(y, 12.0f, 1588.0f);
+    }
+
+    // Compact product wordmark.
+    g.setColour(palette.primaryText);
+    g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
+    g.drawText("Galaxy Hunter's Arranger", 104, 24, 360, 28, juce::Justification::left);
+    g.setColour(skinAccent());
+
+    g.drawLine(76.0f, 39.0f, 92.0f, 39.0f, 1.8f);
+
+    // SCREEN 1 (Display only: Style / Part / Variation matrix, expanded to fill left side cleanly)
+    const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 330.0f);
+    juce::ColourGradient displayWell(palette.panelTop, scr1.getX(), scr1.getY(),
+                                     palette.panelBottom, scr1.getRight(), scr1.getBottom(), false);
+    g.setGradientFill(displayWell);
+    g.fillRoundedRectangle(scr1, 7.0f);
+    if (texture.isValid()) {
+        g.setTiledImageFill(texture, 0, 0, 0.88f);
+        g.fillRoundedRectangle(scr1, 7.0f);
+    }
+    g.setColour(palette.panelEdge.withAlpha(0.65f));
+    g.drawRoundedRectangle(scr1.reduced(2.0f), 6.0f, 1.0f);
+    g.setColour(skinAccent().withAlpha(0.72f));
+    g.drawRoundedRectangle(scr1, 7.0f, 1.0f);
+
+    // Top bar inside Screen 1
+    g.setColour(palette.panelHeader);
+    g.fillRoundedRectangle(scr1.getX() + 4.0f, scr1.getY() + 4.0f, scr1.getWidth() - 8.0f, 26.0f, 5.0f);
+    g.setColour(skinAccent());
+    g.fillRoundedRectangle(scr1.getX() + 10.0f, scr1.getY() + 8.0f, 20.0f, 18.0f, 3.0f);
+    g.setColour(palette.primaryText);
+    g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+    g.drawText("Style: " + processor.loadedStyleName, static_cast<int>(scr1.getX() + 36.0f), static_cast<int>(scr1.getY() + 7.0f), 260, 20, juce::Justification::left, true);
+    // Tempo is displayed only in the dedicated LED readout.
+
+    // ARRANGER STATUS: current style section, rhythmic pulse and upcoming transition.
+    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 36.0f, scr1.getWidth() - 20.0f, 104.0f);
+    juce::ColourGradient heroGrad(palette.cardTop, heroCard.getX(), heroCard.getY(),
+                                  palette.cardBottom, heroCard.getRight(), heroCard.getBottom(), false);
+    g.setGradientFill(heroGrad);
+    g.fillRoundedRectangle(heroCard, 6.0f);
+    g.setColour(palette.cardEdge);
+    g.drawRoundedRectangle(heroCard, 6.0f, 1.0f);
+
+    const int sectionIndex = static_cast<int>(processor.currentSection);
+    const int sectionGroup = sectionIndex <= 2 ? 0 : sectionIndex <= 6 ? 1
+        : sectionIndex <= 10 ? 2 : sectionIndex == 15 ? 3 : 4;
+    const juce::String sectionName = getSectionName(processor.currentSection).toUpperCase();
+    const bool playing = processor.isPlaying.load();
+    g.setColour(palette.secondaryText);
+    g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+    g.drawText("ARRANGER STATUS", heroCard.getX() + 12.0f, heroCard.getY() + 7.0f, 130.0f, 13.0f,
+               juce::Justification::left);
+    g.setColour(playing ? juce::Colour(0xff32d583) : juce::Colour(0xff788391));
+    g.fillRoundedRectangle(heroCard.getRight() - 63.0f, heroCard.getY() + 7.0f, 51.0f, 14.0f, 3.0f);
+    g.setColour(juce::Colour(0xff07110d));
+    g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+    g.drawText(playing ? "PLAYING" : "STOPPED", heroCard.getRight() - 62.0f, heroCard.getY() + 7.0f, 49.0f, 14.0f,
+               juce::Justification::centred);
+
+    g.setColour(skinAccent().brighter(0.35f));
+    g.setFont(juce::Font(juce::FontOptions(21.0f).withStyle("Bold")));
+    g.drawText(sectionName, heroCard.getX() + 12.0f, heroCard.getY() + 23.0f, 145.0f, 27.0f,
+               juce::Justification::left, true);
+    g.setColour(palette.secondaryText);
+    g.setFont(juce::Font(juce::FontOptions(9.0f)));
+    g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  —",
+               heroCard.getX() + 160.0f, heroCard.getY() + 30.0f, 130.0f, 16.0f,
+               juce::Justification::right, true);
+
+    const char* groupNames[5] = {"INTRO", "MAIN", "FILL", "BREAK", "ENDING"};
+    const float groupGap = 4.0f;
+    const float groupY = heroCard.getY() + 53.0f;
+    const float groupW = (heroCard.getWidth() - 24.0f - groupGap * 4.0f) / 5.0f;
+    for (int i = 0; i < 5; ++i) {
+        const float gx = heroCard.getX() + 12.0f + i * (groupW + groupGap);
+        const bool active = i == sectionGroup;
+        g.setColour(active ? palette.accent.darker(0.55f) : palette.panelTop);
+        g.fillRoundedRectangle(gx, groupY, groupW, 16.0f, 3.0f);
+        g.setColour(active ? palette.accent.brighter(0.35f) : palette.mutedText);
+        g.drawRoundedRectangle(gx, groupY, groupW, 16.0f, 3.0f, active ? 1.2f : 0.6f);
+        g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        g.drawText(groupNames[i], static_cast<int>(gx), static_cast<int>(groupY), static_cast<int>(groupW), 16,
+                   juce::Justification::centred);
+    }
+
+    const int beatsPerBar = juce::jlimit(1, 8, arrangerDisplayBeatsPerBar.load());
+    const int activeBeat = juce::jlimit(1, beatsPerBar, arrangerDisplayBeat.load());
+    const int barNumber = juce::jmax(1, arrangerDisplayBar.load());
+    const float beatStartX = heroCard.getX() + 13.0f;
+    const float beatY = heroCard.getY() + 82.0f;
+    for (int beat = 1; beat <= beatsPerBar; ++beat) {
+        const float bx = beatStartX + (beat - 1) * 17.0f;
+        const bool lit = playing && beat == activeBeat;
+        g.setColour(lit ? juce::Colour(0xffff613f) : juce::Colour(0xff35404d));
+        g.fillEllipse(bx, beatY, 10.0f, 10.0f);
+        g.setColour(lit ? juce::Colour(0xffffd0b8) : juce::Colour(0xff8491a0));
+        g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
+        g.drawText(juce::String(beat), static_cast<int>(bx), static_cast<int>(beatY + 11.0f), 10, 9,
+                   juce::Justification::centred);
+    }
+    g.setColour(palette.secondaryText);
+    g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+    g.drawText("BAR " + juce::String(barNumber), static_cast<int>(heroCard.getX() + 91.0f),
+               static_cast<int>(heroCard.getY() + 82.0f), 48, 12, juce::Justification::left);
+
+    juce::String nextText = "AUTO FILL " + juce::String(processor.autoFillIn.load() ? "ON" : "OFF");
+    if (processor.sectionChangePending || processor.playingFillBeforeNext) {
+        const auto nextSection = processor.sectionChangePending ? processor.pendingSection : processor.postFillSection;
+        nextText = "NEXT  " + getSectionName(nextSection).toUpperCase();
+    }
+    g.setColour(skinAccent().brighter(0.35f));
+    g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+    g.drawText(nextText, static_cast<int>(heroCard.getX() + 145.0f), static_cast<int>(heroCard.getY() + 82.0f),
+               static_cast<int>(heroCard.getWidth() - 157.0f), 13, juce::Justification::right, true);
+
+    // Arranger section controls are real JUCE buttons on the transport strip.
+
+    // SCREEN 2 (combined arranger + solo mixer)
+    const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 326.0f);
+    juce::ColourGradient mixerWell(palette.panelTop, scr2.getX(), scr2.getY(),
+                                   palette.panelBottom, scr2.getRight(), scr2.getBottom(), false);
+    g.setGradientFill(mixerWell);
+    g.fillRoundedRectangle(scr2, 7.0f);
+    if (texture.isValid()) {
+        g.setTiledImageFill(texture, 0, 0, 0.88f);
+        g.fillRoundedRectangle(scr2, 7.0f);
+    }
+    g.setColour(palette.panelEdge.withAlpha(0.62f));
+    g.drawRoundedRectangle(scr2.reduced(2.0f), 6.0f, 1.0f);
+    g.setColour(skinAccent().withAlpha(0.72f));
+    g.drawRoundedRectangle(scr2, 7.0f, 1.0f);
+
+    g.setColour(palette.panelHeader);
+    g.fillRoundedRectangle(scr2.getX() + 4.0f, scr2.getY() + 4.0f, scr2.getWidth() - 8.0f, 28.0f, 5.0f);
+
+    {
+        const int arrangerCount = getActiveStyleTrackCount();
+        const int slotCount = arrangerCount + 3;
+        const float trackStartX = scr2.getX() + 94.0f;
+        const float trackAreaWidth = scr2.getRight() - 12.0f - trackStartX;
+        const float colW = trackAreaWidth / static_cast<float>(juce::jmax(1, slotCount));
+        const float arrangerWidth = colW * static_cast<float>(arrangerCount);
+        const int labelX = static_cast<int>(scr2.getX() + 9.0f);
+        const int labelW = 78;
+        auto drawParameterTag = [&](const juce::String& caption, int y, int h = 16) {
+            const juce::Rectangle<float> tag(static_cast<float>(labelX), static_cast<float>(y),
+                                              static_cast<float>(labelW), static_cast<float>(h));
+            g.setColour(palette.parameterTag);
+            g.fillRoundedRectangle(tag, 4.0f);
+            g.setColour(palette.panelEdge);
+
+            g.setColour(palette.parameterAccent);
+            g.setFont(juce::Font(juce::FontOptions(7.2f).withStyle("Bold")));
+            g.drawText(caption, tag.toNearestInt().reduced(3, 0), juce::Justification::centredLeft);
+        };
+        drawParameterTag("CHANNEL", 112);
+        drawParameterTag("PATCH", 130);
+        drawParameterTag("SOLO / MUTE", 150, 19);
+        drawParameterTag("LEVEL", 178);
+        drawParameterTag("PANORAMA", 294);
+        drawParameterTag("TRANSPOSE", 324);
+        drawParameterTag("INSTRUMENT", 354);
+        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        g.setColour(palette.primaryText);
+        g.drawText("ARRANGER TRACKS", static_cast<int>(trackStartX), 74, static_cast<int>(arrangerWidth), 20, juce::Justification::left);
+        g.drawText("SOLO SOUNDS", static_cast<int>(trackStartX + arrangerWidth), 74,
+                   static_cast<int>(colW * 3.0f), 20, juce::Justification::centred);
+        if (arrangerCount > 0) {
+            g.setColour(skinAccent());
+            g.drawVerticalLine(static_cast<int>(trackStartX + arrangerWidth), scr2.getY() + 35.0f, scr2.getBottom() - 8.0f);
+        }
+        for (int i = 0; i < slotCount; ++i) {
+            const int trk = getBoundTrackForSlot(i);
+            const float cx = trackStartX + i * colW;
+            const juce::Rectangle<float> slot(cx + 2.0f, scr2.getY() + 40.0f, colW - 4.0f, scr2.getHeight() - 52.0f);
+            g.setColour(i >= arrangerCount ? palette.soloTrack : palette.styleTrack);
+            g.fillRoundedRectangle(slot, 5.0f);
+            g.setColour(i == arrangerCount ? skinAccent() : skinAccent().darker(0.45f));
+
+            // The segmented green/yellow/red LED ladder is the single audio meter.
+
+            // 16-segment audio peak meter: driven by the track's measured post-fader audio signal.
+            const float ledX = slot.getRight() - 9.0f;
+            const float ledTop = slot.getY() + 84.0f;
+            const float ledHeight = 88.0f;
+            constexpr int ledCount = 16;
+            constexpr float ledGap = 1.5f;
+            const float ledSegmentHeight = (ledHeight - ledGap * (ledCount - 1)) / ledCount;
+            const float signalLevel = meterPeakHold[static_cast<size_t>(trk)];
+            const int litSegments = signalLevel > 0.0f
+                ? juce::jlimit(1, ledCount, static_cast<int>(std::ceil(signalLevel * ledCount)))
+                : 0;
+            for (int led = 0; led < ledCount; ++led) {
+                const float y = ledTop + ledHeight - (led + 1) * (ledSegmentHeight + ledGap) + ledGap;
+                const juce::Colour ledColour = led >= 14 ? juce::Colour(0xffef4444)
+                    : (led >= 10 ? juce::Colour(0xffeab308) : juce::Colour(0xff22c55e));
+                g.setColour(led < litSegments ? ledColour : ledColour.withAlpha(0.16f));
+                g.fillRoundedRectangle(ledX, y, 4.5f, ledSegmentHeight, 1.0f);
+            }
+        }
+    }
+
+    // Hardware transport & section bar above keyboard
+    const juce::Rectangle<float> barRect(54.0f, 412.0f, 1492.0f, 64.0f);
+    g.setColour(juce::Colour(0xff475569).withAlpha(0.32f));
+
+
+    // The redundant Fill, arrow and bracket transport mini-buttons were removed.
+    // Main START / STOP button remains the single transport control.
+
+    // Left pitch & mod wheels beside keyboard
+    const juce::Rectangle<float> wheelBay(10.0f, 510.0f, 128.0f, 194.0f);
+    juce::ColourGradient wheelWell(palette.wheelTop, wheelBay.getX(), wheelBay.getY(),
+                                   palette.wheelBottom, wheelBay.getRight(), wheelBay.getBottom(), false);
+    g.setGradientFill(wheelWell);
+    g.fillRoundedRectangle(wheelBay, 8.0f);
+    g.setColour(palette.panelEdge.withAlpha(0.35f));
+    g.drawRoundedRectangle(wheelBay, 8.0f, 0.8f);
+    for (int w = 0; w < 2; ++w) {
+        const float wx = 20.0f + w * 54.0f;
+        g.setColour(palette.wheelInset);
+        g.fillRoundedRectangle(wx, 534.0f, 36.0f, 154.0f, 5.0f);
+        // The moving wheel thumb is drawn by the slider LookAndFeel above this recessed well.
+        g.setColour(juce::Colour(0xff64748b).withAlpha(0.45f));
+        g.drawLine(wx + 18.0f, 540.0f, wx + 18.0f, 682.0f, 0.7f);
+        g.setColour(palette.secondaryText);
+        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        g.drawText(w == 0 ? "PITCH BEND" : "MODULATION", static_cast<int>(wx - 7), 514, 50, 14, juce::Justification::centred);
+    }
+
+    // Live zone routing remains internal; the obsolete floating zone window is not shown.
+
+
+}
+
+void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
+    const auto& palette = themePalette();
+    const float scaleX = getWidth() / 1600.0f;
+    const float scaleY = getHeight() / 704.0f;
+    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f;
+    const float oy = (getHeight() - 704.0f * scaleY) * 0.5f;
+    g.addTransform(juce::AffineTransform(scaleX, 0.0f, ox, 0.0f, scaleY, oy));
+    // Dedicated caption sits above the physical TEMPO SYNC switch.
+    g.setColour(palette.secondaryText.withAlpha(0.96f));
+    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    g.drawText("TEMPO SYNC", 1320, 410, 110, 14, juce::Justification::centred);
+    g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
+    g.fillEllipse(1433.0f, 413.0f, 6.0f, 6.0f);
+
+    g.setColour(palette.accent.withAlpha(0.92f));
+    for (const float y : { 129.0f, 149.0f, 175.0f, 291.0f, 323.0f, 353.0f })
+        g.drawLine(478.0f, y, 1530.0f, y, 1.15f);
+    // Three-digit red 7-segment LED tempo display, with dark inactive segments.
+    {
+        const int bpm = juce::jlimit(40, 260, juce::roundToInt(processor.tempoBPM.load()));
+        const int digits[3] = { bpm / 100, (bpm / 10) % 10, bpm % 10 };
+        static constexpr bool segments[10][7] = {
+            {true,true,true,true,true,true,false}, {false,true,true,false,false,false,false},
+            {true,true,false,true,true,false,true}, {true,true,true,true,false,false,true},
+            {false,true,true,false,false,true,true}, {true,false,true,true,false,true,true},
+            {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
+            {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
+        };
+        const float dx = 1440.0f, dy = 425.0f, digitW = 17.0f, digitH = 30.0f, gap = 3.0f;
+        const juce::Rectangle<float> display(dx - 5.0f, dy - 4.0f, 63.0f, 38.0f);
+        g.setColour(juce::Colour(0xff08090a));
+        g.fillRoundedRectangle(display, 4.0f);
+        g.setColour(juce::Colour(0xff4a1717));
+        g.drawRoundedRectangle(display, 4.0f, 1.2f);
+        for (int d = 0; d < 3; ++d) {
+            const float x = dx + d * (digitW + gap);
+            const juce::Rectangle<float> segs[7] = {
+                {x+3.0f,dy,11.0f,3.0f}, {x+13.0f,dy+2.0f,3.0f,10.0f},
+                {x+13.0f,dy+17.0f,3.0f,10.0f}, {x+3.0f,dy+27.0f,11.0f,3.0f},
+                {x,dy+17.0f,3.0f,10.0f}, {x,dy+2.0f,3.0f,10.0f},
+                {x+3.0f,dy+13.5f,11.0f,3.0f}
+            };
+            for (int s = 0; s < 7; ++s) {
+                g.setColour(segments[digits[d]][s] ? juce::Colour(0xffff2929) : juce::Colour(0xff351313));
+                g.fillRoundedRectangle(segs[s], 1.5f);
+                if (segments[digits[d]][s]) {
+                    g.setColour(juce::Colour(0xffff5555).withAlpha(0.28f));
+                    g.drawRoundedRectangle(segs[s].expanded(1.0f), 2.0f, 1.0f);
+                }
+            }
+        }
+        g.setColour(juce::Colour(0xffff5555));
+        g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        g.drawText("BPM", 1500, 438, 34, 11, juce::Justification::centred);
+    }
+    {
+        const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
+            juce::Path p;
+            if (up) { p.startNewSubPath(r.getCentreX(), r.getY()); p.lineTo(r.getRight(), r.getBottom()); p.lineTo(r.getX(), r.getBottom()); }
+            else { p.startNewSubPath(r.getX(), r.getY()); p.lineTo(r.getRight(), r.getY()); p.lineTo(r.getCentreX(), r.getBottom()); }
+            p.closeSubPath();
+            g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
+        };
+        triangle({1520.0f, 416.0f, 10.0f, 7.0f}, true);
+        triangle({1520.0f, 460.0f, 10.0f, 7.0f}, false);
+    }
+    if (tempoSlider.isMouseButtonDown()) {
+        const auto popup = juce::Rectangle<float>(1438.0f, 390.0f, 72.0f, 20.0f);
+        g.setColour(juce::Colour(0xff080b10));
+        g.fillRoundedRectangle(popup, 4.0f);
+        g.setColour(juce::Colour(0xffff3030));
+        g.drawRoundedRectangle(popup, 4.0f, 1.6f);
+        g.setColour(juce::Colours::white);
+        g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+        g.drawText(juce::String(juce::roundToInt(tempoSlider.getValue())), popup.toNearestInt(), juce::Justification::centred);
+    }
+}
+
+void TyrosArrangerEditor::mouseDown(const juce::MouseEvent& e) {
+    const float virtH = 704.0f;
+    const float scaleX = getWidth() / 1600.0f;
+    const float scaleY = getHeight() / virtH;
+    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f, oy = (getHeight() - virtH * scaleY) * 0.5f;
+    const juce::Point<float> p((e.position.x - ox) / juce::jmax(0.01f, scaleX),
+                               (e.position.y - oy) / juce::jmax(0.01f, scaleY));
+
+    for (int i = 0; i < visibleSectionCount; ++i) {
+        if (partTiles[static_cast<size_t>(i)].contains(p)) {
+            processor.requestSection(visibleSectionTypes[static_cast<size_t>(i)]);
+            repaint();
+            return;
+        }
+    }
+
+}
+
+void TyrosArrangerEditor::rebuildVisibleSectionTiles() {
+    for (auto& tile : partTiles) tile = {};
+
+    // Keep the complete arranger control set visible at all times.
+    // Sections unavailable in the loaded style remain visible but are ignored by requestSection().
+    visibleSectionCount = kStyleSectionCount;
+    for (int i = 0; i < kStyleSectionCount; ++i)
+        visibleSectionTypes[static_cast<size_t>(i)] = static_cast<SectionType>(i);
+
+    // All 16 arranger sections share the transport bar with the playback controls.
+    constexpr float x = 68.0f;
+    constexpr float y = 428.0f;
+    constexpr float totalWidth = 645.0f;
+    constexpr float gapX = 3.0f;
+    constexpr float tileWidth = (totalWidth - (kStyleSectionCount - 1) * gapX) / kStyleSectionCount;
+    constexpr float tileHeight = 36.0f;
+
+    for (int i = 0; i < visibleSectionCount; ++i)
+        partTiles[static_cast<size_t>(i)] = { x + i * (tileWidth + gapX), y, tileWidth, tileHeight };
+}
+
+void TyrosArrangerEditor::resized() {
+    const float virtH = 704.0f;
+    const float scaleX = getWidth() / 1600.0f;
+    const float scaleY = getHeight() / virtH;
+    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f, oy = (getHeight() - virtH * scaleY) * 0.5f;
+    auto toScreen = [&](float px, float py, float pw, float ph) {
+        return juce::Rectangle<int>(juce::roundToInt(ox + px * scaleX), juce::roundToInt(oy + py * scaleY),
+                                    juce::jmax(1, juce::roundToInt(pw * scaleX)), juce::jmax(1, juce::roundToInt(ph * scaleY)));
+    };
+
+    for (int i = 0; i < 24; ++i) {
+        trackNameLabels[i].setVisible(false);
+        trackToneLabels[i].setVisible(false);
+        soloButtons[i].setVisible(false);
+        muteButtons[i].setVisible(false);
+        soloButtonLabels[i].setVisible(false);
+        muteButtonLabels[i].setVisible(false);
+        volSliders[i].setVisible(false);
+        volumeValueLabels[i].setVisible(false);
+        panSliders[i].setVisible(false);
+        panValueLabels[i].setVisible(false);
+        octaveTransposeSelectors[i].setVisible(false);
+        pluginSelectButtons[i].setVisible(false);
+        pluginOpenButtons[i].setVisible(false);
+    }
+
+    // Screen 1 section tiles are rebuilt from the currently loaded style.
+    rebuildVisibleSectionTiles();
+
+    // Full arranger section set on the same transport strip as START / STOP.
+    constexpr float sectionX = 68.0f;
+    constexpr float sectionY = 428.0f;
+    constexpr float sectionW = 42.0f;
+    constexpr float sectionGap = 2.0f;
+    constexpr float sectionH = 36.0f;
+    for (int i = 0; i < kStyleSectionCount; ++i) {
+        sectionButtons[static_cast<size_t>(i)].setVisible(true);
+        sectionButtons[static_cast<size_t>(i)].setBounds(
+            toScreen(sectionX + i * (sectionW + sectionGap), sectionY, sectionW, sectionH));
+        sectionButtons[static_cast<size_t>(i)].getProperties().set(
+            "activeSection", static_cast<int>(processor.currentSection) == i);
+    }
+
+    breakBtnRect = {};
+    chordModeButton.setBounds(toScreen(960.0f, 430.0f, 108.0f, 30.0f));
+    startModeButton.setBounds(toScreen(1072.0f, 430.0f, 116.0f, 30.0f));
+    startStopBtn.setBounds(toScreen(790.0f, 427.0f, 90.0f, 38.0f));
+    panicBtn.setBounds(toScreen(884.0f, 428.0f, 68.0f, 36.0f));
+    transportPlayRect = {};
+    transportStopRect = {};
+    dawSyncButton.setButtonText("");
+    dawSyncButton.setBounds(toScreen(1340.0f, 430.0f, 90.0f, 32.0f));
+    tempoSlider.setBounds(toScreen(1400.0f, 422.0f, 1.0f, 1.0f));
+    tempoUpButton.setBounds(toScreen(1514.0f, 411.0f, 22.0f, 20.0f));
+    tempoDownButton.setBounds(toScreen(1514.0f, 455.0f, 22.0f, 20.0f));
+
+    // Keep the interactive controls aligned with the two painted wheel wells.
+    pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
+    modulationWheelSlider.setBounds(toScreen(77.0f, 534.0f, 30.0f, 154.0f));
+
+    // SELECT STYLE belongs inside the ARRANGER ENGINE card.
+    loadStyBtn.setBounds(toScreen(290.0f, 102.0f, 90.0f, 32.0f));
+    // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
+    const float topY = 18.0f, topH = 32.0f;
+    loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
+    loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
+    loadSelectedVstiBtn.setBounds(toScreen(1190.0f, topY, 90.0f, topH));
+    loadDrumsVstiBtn.setBounds(toScreen(1288.0f, topY, 90.0f, topH));
+    vstOptionsBtn.setBounds(toScreen(1386.0f, topY, 90.0f, topH));
+    skinButton.setBounds(toScreen(1500.0f, topY, 88.0f, 18.0f));
+    scanPluginsBtn.setVisible(false);
+    scanStatusLabel.setBounds(toScreen(1190.0f, 52.0f, 398.0f, 14.0f));
+
+    // Single combined mixer; the former bank-switch buttons are no longer displayed.
+    arrangerMixerBtn.setVisible(false);
+    soloSoundsBtn.setVisible(false);
+
+    // Obsolete L1/L2/L3 enable, VST and track-routing controls were removed from the GUI.
+
+    // Combined mixer with a fixed left-hand label rail.
+    const int activeCount = getActiveStyleTrackCount() + 3;
+    const float mixX = 564.0f, mixY = 112.0f, mixW = 962.0f, mixH = 276.0f;
+    const float colW = mixW / static_cast<float>(juce::jmax(1, activeCount));
+    for (int i = 0; i < activeCount; ++i) {
+        const int trk = getBoundTrackForSlot(i);
+        const float tx = mixX + i * colW;
+        trackNameLabels[i].setVisible(true);
+        trackToneLabels[i].setVisible(true);
+        const int arrangerCount = getActiveStyleTrackCount();
+        const bool isArranger = i < arrangerCount;
+        const juce::String lbl = isArranger
+            ? styleTrackLabels[static_cast<size_t>(i)].upToFirstOccurrenceOf("\n", false, false)
+            : juce::String("L") + juce::String(i - arrangerCount + 1);
+        const juce::String toneName = isArranger
+            ? styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false)
+            : ((processor.tracks[trk].hostedPluginName != "INT")
+                ? processor.tracks[trk].hostedPluginName : juce::String("Internal Synth"));
+        trackNameLabels[i].setText(lbl, juce::dontSendNotification);
+        trackToneLabels[i].setText(toneName, juce::dontSendNotification);
+        trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
+        trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
+        const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
+        const float toggleSize = 12.0f;
+        const float soloX = tx + 4.0f + (buttonHalfWidth - toggleSize) * 0.5f;
+        const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleSize) * 0.5f;
+        soloButtons[i].setVisible(true);
+        soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
+        soloButtons[i].setBounds(toScreen(soloX, mixY + 38.0f, toggleSize, toggleSize));
+        soloButtonLabels[i].setVisible(true);
+        soloButtonLabels[i].setBounds(toScreen(soloX - 1.0f, mixY + 52.0f, toggleSize + 2.0f, 11.0f));
+        muteButtons[i].setVisible(true);
+        muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
+        muteButtons[i].setBounds(toScreen(muteX, mixY + 38.0f, toggleSize, toggleSize));
+        muteButtonLabels[i].setVisible(true);
+        muteButtonLabels[i].setBounds(toScreen(muteX - 1.0f, mixY + 52.0f, toggleSize + 2.0f, 11.0f));
+        volSliders[i].setVisible(true);
+        volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
+        volumeValueLabels[i].setVisible(true);
+        volumeValueLabels[i].setText(juce::String(juce::roundToInt(volSliders[i].getValue() * 127.0)), juce::dontSendNotification);
+        volumeValueLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 171.0f, colW - 4.0f, 11.0f));
+        if (isArranger) {
+            const int channel = trk - 8;
+            const int program = processor.styleParser.channelPrograms[static_cast<size_t>(channel)];
+            const int styleVolume = processor.styleParser.channelVolumes[static_cast<size_t>(channel)];
+            volSliders[i].setTooltip("MIDI CH " + juce::String(channel + 1)
+                + " | Program Change: " + (program >= 0 ? gmProgramName(program) : juce::String("not set"))
+                + " | Style CC7 Volume: " + (styleVolume >= 0 ? juce::String(styleVolume) : juce::String("not set")));
+        } else {
+            volSliders[i].setTooltip("Solo layer volume");
+        }
+        // Match the visible volume track to the LED meter, excluding the fader cap.
+        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 102.0f));
+        panSliders[i].setVisible(true);
+        panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
+        const float pan = static_cast<float>(panSliders[i].getValue());
+        const int panAmount = juce::roundToInt(std::abs(pan) * 100.0f);
+        panValueLabels[i].setText(panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount),
+                                  juce::dontSendNotification);
+        panValueLabels[i].setVisible(true);
+        panSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 184.0f, colW - 10.0f, 20.0f));
+        panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 204.0f, colW - 6.0f, 12.0f));
+        octaveTransposeSelectors[i].setVisible(true);
+        octaveTransposeSelectors[i].setSelectedId(
+            juce::jlimit(-2, 2, processor.tracks[trk].octaveTranspose.load()) + 3,
+            juce::dontSendNotification);
+        octaveTransposeSelectors[i].setBounds(toScreen(tx + 5.0f, mixY + 216.0f, colW - 10.0f, 18.0f));
+        pluginSelectButtons[i].setVisible(true);
+        pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
+        pluginSelectButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 239.0f, colW - 6.0f, 20.0f));
+        pluginOpenButtons[i].setVisible(true);
+        pluginOpenButtons[i].setBounds(toScreen(tx + (colW - 22.0f) * 0.5f, mixY + 256.0f, 22.0f, 20.0f));
+    }
+
+    // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
+    // increases key width instead of extending past MIDI 108 and duplicating notes.
+    pianoKeyboard.setKeySpan(36, 42);
+    splitPointMarker.setKeySpan(36, 42);
+    pianoKeyboard.setZoneSplits(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    const auto kbRect = toScreen(148.0f, 520.0f, 1404.0f, 184.0f);
+    pianoKeyboard.setVisible(true);
+    splitPointMarker.setVisible(true);
+    pianoKeyboard.setBounds(kbRect);
+    splitPointMarker.setBounds(kbRect.getX(), kbRect.getY() - juce::roundToInt(25.0f * scaleY),
+                                kbRect.getWidth(), juce::roundToInt(23.0f * scaleY));
+    splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+}
