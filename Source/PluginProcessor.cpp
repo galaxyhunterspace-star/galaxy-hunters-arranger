@@ -1022,23 +1022,17 @@ void TyrosArrangerProcessor::triggerInternalVoice(int trackIndex, int channel, i
 int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
     if (styleParser.isPercussionChannel(channel)) return note; // Preserve rhythm parts identified in the loaded style
     const int idx = juce::jlimit(0, 23, trackIndex);
-    int sourceRoot = styleParser.sourceChordRootDetected ? styleParser.sourceChordRoot : 0;
     int chordShift = 0;
     ChordQuality chordQuality = ChordQuality::Major;
-    bool hasDetectedChord = false;
     {
         const juce::ScopedLock lock(stateLock);
         if (currentChord.valid) {
-            hasDetectedChord = true;
-            chordShift = currentChord.root - sourceRoot;
+            chordShift = currentChord.root;
             chordQuality = currentChord.quality;
-            while (chordShift > 6) chordShift -= 12;
-            while (chordShift < -6) chordShift += 12;
+            if (chordShift > 6) chordShift -= 12;
         }
     }
-    const int qualityShift = hasDetectedChord
-        ? ChordDetector::qualityAdjustmentForNote(note, sourceRoot, chordQuality)
-        : 0;
+    const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
     return juce::jlimit(0, 127, note + chordShift + qualityShift + masterTranspose.load()
         + juce::jlimit(-2, 2, tracks[idx].octaveTranspose.load()) * 12);
 }

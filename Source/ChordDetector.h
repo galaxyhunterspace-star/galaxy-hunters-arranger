@@ -34,8 +34,8 @@ struct DetectedChord {
 
 class ChordDetector {
 public:
-    static int qualityAdjustmentForNote(int midiNote, int sourceRoot, ChordQuality quality) {
-        const int interval = ((midiNote - sourceRoot) % 12 + 12) % 12;
+    static int qualityAdjustmentForNote(int midiNote, ChordQuality quality) {
+        const int interval = ((midiNote % 12) + 12) % 12;
         switch (quality) {
             case ChordQuality::Minor:
                 if (interval == 4) return -1;
@@ -54,7 +54,6 @@ public:
                 if (interval == 11) return -1;
                 break;
             case ChordQuality::Augmented:
-                if (interval == 3) return 1;
                 if (interval == 7) return 1;
                 break;
             case ChordQuality::Sus2:

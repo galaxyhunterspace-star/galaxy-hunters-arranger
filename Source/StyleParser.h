@@ -1,5 +1,4 @@
 #pragma once
-#include "ChordDetector.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 #include <array>
@@ -8,9 +7,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <map>
-#include <numeric>
-#include <set>
 
 enum class StyleVendor { Auto = 0, Yamaha, Korg, Roland, Ketron, SMF };
 
@@ -52,8 +48,6 @@ public:
     std::array<int, 16> channelBankLsb{};
     std::array<int, 16> channelVolumes{};  // MIDI CC7 volume, 0-127; -1 when absent
     std::array<bool, 16> channelIsPercussion{};
-    int sourceChordRoot = 0;
-    bool sourceChordRootDetected = false;
  
     bool isPercussionChannel(int midiChannel) const {
         return channelIsPercussion[static_cast<size_t>(juce::jlimit(0, 15, midiChannel - 1))];
@@ -135,80 +129,7 @@ private:
         channelBankLsb.fill(0);
         channelVolumes.fill(-1);
         channelIsPercussion.fill(false);
-        sourceChordRoot = 0;
-        sourceChordRootDetected = false;
-        lastDiagnostic.clear();
-    }
-
-    void detectSourceChordRoot() {
-        std::array<int, 12> rootVotes{};
-        ChordDetector detector;
-
-        const auto collectSection = [&](int sectionIndex) {
-            const auto& events = sections[static_cast<size_t>(sectionIndex)].events;
-            // A style chord may be voiced across several MIDI channels/instruments.
-            // Group simultaneous note-ons by onset across the whole section, not per channel.
-            std::map<double, std::set<int>> chordNotes;
-            for (const auto& event : events) {
-                if (isPercussionChannel(event.midiChannel)) continue;
-                chordNotes[event.beatOffset].insert(event.noteNumber);
-            }
-
-            for (const auto& entry : chordNotes) {
-                std::array<bool, 12> pitchClasses{};
-                int uniquePitchClasses = 0;
-                for (const int note : entry.second) {
-                    const int pitchClass = ((note % 12) + 12) % 12;
-                    if (!pitchClasses[static_cast<size_t>(pitchClass)]) {
-                        pitchClasses[static_cast<size_t>(pitchClass)] = true;
-                        ++uniquePitchClasses;
-                    }
-                }
-                if (uniquePitchClasses < 3) continue;
-
-                const auto chord = detector.detect(entry.second);
-                if (!chord.valid) continue;
-
-                std::array<int, 4> intervals{};
-                int intervalCount = 3;
-                switch (chord.quality) {
-                    case ChordQuality::Minor: intervals = { 0, 3, 7, 0 }; break;
-                    case ChordQuality::Dominant7: intervals = { 0, 4, 7, 10 }; intervalCount = 4; break;
-                    case ChordQuality::Major7: intervals = { 0, 4, 7, 11 }; intervalCount = 4; break;
-                    case ChordQuality::Minor7: intervals = { 0, 3, 7, 10 }; intervalCount = 4; break;
-                    case ChordQuality::HalfDiminished: intervals = { 0, 3, 6, 10 }; intervalCount = 4; break;
-                    case ChordQuality::Diminished: intervals = { 0, 3, 6, 0 }; break;
-                    case ChordQuality::Augmented: intervals = { 0, 4, 8, 0 }; break;
-                    case ChordQuality::Sus2: intervals = { 0, 2, 7, 0 }; break;
-                    case ChordQuality::Sus4: intervals = { 0, 5, 7, 0 }; break;
-                    case ChordQuality::Major: intervals = { 0, 4, 7, 0 }; break;
-                }
-
-                int matchedTones = 0;
-                for (int i = 0; i < intervalCount; ++i) {
-                    const int pitchClass = (chord.root + intervals[static_cast<size_t>(i)]) % 12;
-                    if (pitchClasses[static_cast<size_t>(pitchClass)]) ++matchedTones;
-                }
-                if (matchedTones >= 3)
-                    ++rootVotes[static_cast<size_t>(chord.root)];
-            }
-        };
-
-        for (int i = static_cast<int>(SectionType::MainA); i <= static_cast<int>(SectionType::MainD); ++i)
-            collectSection(i);
-
-        const int mainSectionVotes = std::accumulate(rootVotes.begin(), rootVotes.end(), 0);
-        if (mainSectionVotes == 0) {
-            for (int i = 0; i < kStyleSectionCount; ++i)
-                collectSection(i);
-        }
-
-        for (int root = 0; root < 12; ++root) {
-            if (rootVotes[static_cast<size_t>(root)] > rootVotes[static_cast<size_t>(sourceChordRoot)]) {
-                sourceChordRoot = root;
-            }
-        }
-        sourceChordRootDetected = std::accumulate(rootVotes.begin(), rootVotes.end(), 0) > 0;
+         lastDiagnostic.clear();
     }
 
     static StyleVendor detectVendor(const juce::String& ext, const juce::MemoryBlock& raw) {
@@ -515,8 +436,6 @@ private:
             channelIsPercussion[8] = true;
             channelIsPercussion[9] = true;
         }
-
-        detectSourceChordRoot();
 
         if (noteCount == 0) {
             lastDiagnostic = "No playable NoteOn events were found inside recognized style sections.";
