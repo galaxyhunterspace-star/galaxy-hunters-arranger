@@ -34,8 +34,8 @@ struct DetectedChord {
 
 class ChordDetector {
 public:
-    static int qualityAdjustmentForNote(int midiNote, ChordQuality quality) {
-        const int interval = ((midiNote % 12) + 12) % 12;
+    static int qualityAdjustmentForNote(int midiNote, int referenceRoot, ChordQuality quality) {
+        const int interval = (((midiNote - referenceRoot) % 12) + 12) % 12;
         switch (quality) {
             case ChordQuality::Minor:
                 if (interval == 4) return -1;
@@ -75,6 +75,10 @@ public:
         return 0;
     }
 
+    static int qualityAdjustmentForNote(int midiNote, ChordQuality quality) {
+        return qualityAdjustmentForNote(midiNote, 0, quality);
+    }
+
     DetectedChord detect(const std::set<int>& notes, ChordRecognitionMode mode = ChordRecognitionMode::Fingered) const {
         DetectedChord out;
         if (notes.empty()) return out;
@@ -88,10 +92,16 @@ public:
         out.valid = true;
 
         std::array<bool, 12> pc{};
-        for (int n : notes)
-            pc[static_cast<size_t>(((n % 12) + 12) % 12)] = true;
+        int uniquePcCount = 0;
+        for (int n : notes) {
+            const size_t p = static_cast<size_t>(((n % 12) + 12) % 12);
+            if (!pc[p]) {
+                pc[p] = true;
+                ++uniquePcCount;
+            }
+        }
 
-        if (notes.size() == 1) {
+        if (uniquePcCount == 1) {
             out.root = out.bass;
             out.name = names[out.root];
             out.quality = ChordQuality::Major;
@@ -115,32 +125,37 @@ public:
             int score = 0;
             juce::String suffix;
 
+            const bool M2 = hasInterval(r, 2);
             const bool m3 = hasInterval(r, 3);
             const bool M3 = hasInterval(r, 4);
             const bool P4 = hasInterval(r, 5);
             const bool d5 = hasInterval(r, 6);
             const bool P5 = hasInterval(r, 7);
             const bool A5 = hasInterval(r, 8);
+            const bool M6 = hasInterval(r, 9);
             const bool m7 = hasInterval(r, 10);
             const bool M7 = hasInterval(r, 11);
 
             ChordQuality quality = ChordQuality::Major;
-            if (M3 && P5 && M7)      { score = 100; suffix = "maj7"; quality = ChordQuality::Major7; }
-            else if (M3 && P5 && m7) { score = 95;  suffix = "7"; quality = ChordQuality::Dominant7; }
-            else if (m3 && P5 && m7) { score = 95;  suffix = "m7"; quality = ChordQuality::Minor7; }
-            else if (m3 && d5 && m7) { score = 90;  suffix = "m7b5"; quality = ChordQuality::HalfDiminished; }
-            else if (M3 && M7)       { score = 90;  suffix = "maj7"; quality = ChordQuality::Major7; }
-            else if (M3 && m7)       { score = 88;  suffix = "7"; quality = ChordQuality::Dominant7; }
-            else if (m3 && m7)       { score = 88;  suffix = "m7"; quality = ChordQuality::Minor7; }
-            else if (m3 && P5)       { score = 80;  suffix = "m"; quality = ChordQuality::Minor; }
-            else if (M3 && P5)       { score = 80;  suffix = ""; quality = ChordQuality::Major; }
-            else if (m3 && d5)       { score = 75;  suffix = "dim"; quality = ChordQuality::Diminished; }
-            else if (M3 && A5)       { score = 75;  suffix = "aug"; quality = ChordQuality::Augmented; }
-            else if (P4 && P5)       { score = 60;  suffix = "sus4"; quality = ChordQuality::Sus4; }
-            else if (hasInterval(r, 2) && P5) { score = 60; suffix = "sus2"; quality = ChordQuality::Sus2; }
-            else if (M3)             { score = 50;  suffix = ""; quality = ChordQuality::Major; }
-            else if (m3)             { score = 50;  suffix = "m"; quality = ChordQuality::Minor; }
-            else                     { score = 10;  suffix = ""; }
+            if (M3 && P5 && M7)           { score = 100; suffix = "maj7"; quality = ChordQuality::Major7; }
+            else if (M3 && P5 && m7)      { score = 95;  suffix = "7";    quality = ChordQuality::Dominant7; }
+            else if (m3 && P5 && m7)      { score = 95;  suffix = "m7";   quality = ChordQuality::Minor7; }
+            else if (m3 && d5 && M6)      { score = 92;  suffix = "dim7"; quality = ChordQuality::Diminished; }
+            else if (m3 && d5 && m7)      { score = 90;  suffix = "m7b5"; quality = ChordQuality::HalfDiminished; }
+            else if (M3 && M7)            { score = 90;  suffix = "maj7"; quality = ChordQuality::Major7; }
+            else if (M3 && m7)            { score = 88;  suffix = "7";    quality = ChordQuality::Dominant7; }
+            else if (m3 && m7)            { score = 88;  suffix = "m7";   quality = ChordQuality::Minor7; }
+            else if (M3 && P5 && M6)      { score = 85;  suffix = "6";    quality = ChordQuality::Major; }
+            else if (m3 && P5 && M6)      { score = 85;  suffix = "m6";   quality = ChordQuality::Minor; }
+            else if (M3 && P5)            { score = 82;  suffix = "";     quality = ChordQuality::Major; }
+            else if (m3 && P5)            { score = 82;  suffix = "m";    quality = ChordQuality::Minor; }
+            else if (m3 && d5)            { score = 75;  suffix = "dim";  quality = ChordQuality::Diminished; }
+            else if (M3 && A5)            { score = 75;  suffix = "aug";  quality = ChordQuality::Augmented; }
+            else if (P4 && P5)            { score = 60;  suffix = "sus4"; quality = ChordQuality::Sus4; }
+            else if (M2 && P5)            { score = 60;  suffix = "sus2"; quality = ChordQuality::Sus2; }
+            else if (M3)                  { score = 50;  suffix = "";     quality = ChordQuality::Major; }
+            else if (m3)                  { score = 50;  suffix = "m";    quality = ChordQuality::Minor; }
+            else                          { score = 10;  suffix = "";     quality = ChordQuality::Major; }
 
             if (r == out.bass) score += 15;
             if (score > best.score) {
@@ -154,8 +169,6 @@ public:
         out.root = best.root;
         out.quality = best.quality;
         out.name = juce::String(names[out.root]) + best.suffix;
-        // Fingered On Bass explicitly preserves the lowest held note as the slash bass.
-        // Fingered/MultiFinger also display inversions when a non-root bass is detected.
         if ((mode == ChordRecognitionMode::FingeredOnBass || out.bass != out.root) &&
             out.bass != out.root && best.score >= 50)
             out.name += "/" + juce::String(names[out.bass]);
