@@ -24,6 +24,9 @@ struct HostedTrackSlot {
     std::atomic<int> octaveTranspose{0};
     std::atomic<float> outputLevel{0.0f};
     juce::String hostedPluginName{"INT"};
+    juce::String hostedPluginIdentifier;
+    juce::String pendingPluginStateIdentifier;
+    juce::String pendingPluginStateBase64;
     std::unique_ptr<juce::AudioPluginInstance> pluginInstance;
     juce::MidiBuffer pendingMidi;
     std::atomic<int> pendingProgramBankMsb{0};
@@ -61,6 +64,7 @@ public:
 
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
+    void notifyStateChanged() { updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true)); }
 
     juce::AudioPluginFormatManager pluginFormatManager;
     juce::KnownPluginList knownPlugins;

@@ -569,8 +569,20 @@ bool TyrosArrangerProcessor::loadPluginForTrack(int trackIndex, const juce::Plug
             instance->prepareToPlay(currentSampleRate, currentBlockSize);
             {
                 const juce::ScopedLock lock(pluginInstanceLock);
-                tracks[trackIndex].pluginInstance = std::move(instance);
-                tracks[trackIndex].hostedPluginName = desc.name;
+                auto& slot = tracks[static_cast<size_t>(trackIndex)];
+                const auto identifier = desc.createIdentifierString();
+                if (slot.pendingPluginStateBase64.isNotEmpty()
+                    && (slot.pendingPluginStateIdentifier.isEmpty()
+                        || slot.pendingPluginStateIdentifier == identifier)) {
+                    juce::MemoryOutputStream decoded;
+                    if (juce::Base64::convertFromBase64(decoded, slot.pendingPluginStateBase64)) {
+                        instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
+                        slot.pendingPluginStateBase64.clear();
+                    }
+                }
+                slot.pluginInstance = std::move(instance);
+                slot.hostedPluginName = desc.name;
+                slot.hostedPluginIdentifier = identifier;
             }
             ok = true;
         }
@@ -1544,7 +1556,7 @@ juce::AudioProcessorEditor* TyrosArrangerProcessor::createEditor() {
 
 void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::XmlElement state("UniversalArrangerState");
-    state.setAttribute("stateVersion", 1);
+    state.setAttribute("stateVersion", 2);
     state.setAttribute("tempo", tempoBPM.load());
     state.setAttribute("arrangerStartMode", arrangerStartMode.load());
     state.setAttribute("chordMode", chordMode.load());
@@ -1567,6 +1579,32 @@ void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
     state.setAttribute("masterVolume", masterVolume.load());
     state.setAttribute("windowTransparencyPercent", juce::jlimit(0, 50, windowTransparencyPercent.load()));
     state.setAttribute("stylePath", loadedStylePath);
+    for (int channel = 0; channel < 16; ++channel) {
+        auto* ch = state.createNewChildElement("StyleChannel");
+        ch->setAttribute("index", channel);
+        ch->setAttribute("program", styleParser.channelPrograms[static_cast<size_t>(channel)]);
+        ch->setAttribute("bankMsb", styleParser.channelBankMsb[static_cast<size_t>(channel)]);
+        ch->setAttribute("bankLsb", styleParser.channelBankLsb[static_cast<size_t>(channel)]);
+        ch->setAttribute("volume", styleParser.channelVolumes[static_cast<size_t>(channel)]);
+        ch->setAttribute("percussion", styleParser.channelIsPercussion[static_cast<size_t>(channel)] ? 1 : 0);
+    }
+    for (int sectionIndex = 0; sectionIndex < kStyleSectionCount; ++sectionIndex) {
+        const auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
+        auto* sectionNode = state.createNewChildElement("StyleSection");
+        sectionNode->setAttribute("index", sectionIndex);
+        sectionNode->setAttribute("lengthBars", section.lengthBars);
+        sectionNode->setAttribute("present", section.present ? 1 : 0);
+        for (const auto& event : section.events) {
+            auto* note = sectionNode->createNewChildElement("Note");
+            note->setAttribute("beatOffset", event.beatOffset);
+            note->setAttribute("durationBeats", event.durationBeats);
+            note->setAttribute("trackIndex", event.trackIndex);
+            note->setAttribute("midiChannel", event.midiChannel);
+            note->setAttribute("noteNumber", event.noteNumber);
+            note->setAttribute("velocity", event.velocity);
+        }
+    }
+    const juce::ScopedLock pluginLock(pluginInstanceLock);
     for (int i = 0; i < 24; ++i) {
         auto* t = state.createNewChildElement("Track");
         t->setAttribute("index", i);
@@ -1576,6 +1614,14 @@ void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
         t->setAttribute("pan", tracks[i].pan.load());
         t->setAttribute("transposeOctaves",tracks[i].octaveTranspose.load());
         t->setAttribute("pluginName", tracks[i].hostedPluginName);
+        t->setAttribute("pluginIdentifier", tracks[i].hostedPluginIdentifier);
+        juce::String pluginState = tracks[i].pendingPluginStateBase64;
+        if (tracks[i].pluginInstance != nullptr) {
+            juce::MemoryBlock pluginData;
+            tracks[i].pluginInstance->getStateInformation(pluginData);
+            juce::Base64::toBase64(pluginState, pluginData.getData(), pluginData.getSize());
+        }
+        t->setAttribute("pluginStateBase64", pluginState);
     }
     copyXmlToBinary(state, destData);
 }
@@ -1612,6 +1658,13 @@ void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInByt
         !state->hasAttribute("stateVersion") && savedTransparency == 30;
     windowTransparencyPercent.store(juce::jlimit(
         0, 50, legacyDefaultTransparency ? 0 : savedTransparency));
+    for (int channel = 0; channel < 16; ++channel) {
+        styleParser.channelPrograms[static_cast<size_t>(channel)] = -1;
+        styleParser.channelBankMsb[static_cast<size_t>(channel)] = 0;
+        styleParser.channelBankLsb[static_cast<size_t>(channel)] = 0;
+        styleParser.channelVolumes[static_cast<size_t>(channel)] = -1;
+        styleParser.channelIsPercussion[static_cast<size_t>(channel)] = false;
+    }
     const auto stylePath = state->getStringAttribute("stylePath");
     if (stylePath.isNotEmpty()) {
         juce::File f(stylePath);
@@ -1619,6 +1672,40 @@ void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInByt
             loadedStyleName = f.getFileName();
             loadedStylePath = f.getFullPathName();
             resetSectionSelectionToFirstAvailable();
+        }
+    }
+    for (auto* child : state->getChildIterator()) {
+        if (child->hasTagName("StyleChannel")) {
+            const int channel = child->getIntAttribute("index", -1);
+            if (channel >= 0 && channel < 16) {
+                styleParser.channelPrograms[static_cast<size_t>(channel)] = child->getIntAttribute("program", -1);
+                styleParser.channelBankMsb[static_cast<size_t>(channel)] = child->getIntAttribute("bankMsb", 0);
+                styleParser.channelBankLsb[static_cast<size_t>(channel)] = child->getIntAttribute("bankLsb", 0);
+                styleParser.channelVolumes[static_cast<size_t>(channel)] = child->getIntAttribute("volume", -1);
+                styleParser.channelIsPercussion[static_cast<size_t>(channel)] = child->getIntAttribute("percussion", 0) != 0;
+            }
+        } else if (child->hasTagName("StyleSection")) {
+            const int sectionIndex = child->getIntAttribute("index", -1);
+            if (sectionIndex >= 0 && sectionIndex < kStyleSectionCount) {
+                auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
+                section.lengthBars = juce::jlimit(1, 255, child->getIntAttribute("lengthBars", 1));
+                section.present = child->getIntAttribute("present", 0) != 0;
+                section.events.clear();
+                for (auto* note = child->getFirstChildElement(); note != nullptr; note = note->getNextElement()) {
+                    if (!note->hasTagName("Note")) continue;
+                    StyleEvent event;
+                    event.beatOffset = juce::jmax(0.0, note->getDoubleAttribute("beatOffset", 0.0));
+                    event.durationBeats = juce::jmax(0.0625, note->getDoubleAttribute("durationBeats", 0.25));
+                    event.trackIndex = juce::jlimit(0, 15, note->getIntAttribute("trackIndex", 0));
+                    event.midiChannel = juce::jlimit(1, 16, note->getIntAttribute("midiChannel", 1));
+                    event.noteNumber = juce::jlimit(0, 127, note->getIntAttribute("noteNumber", 60));
+                    event.velocity = juce::jlimit(1, 127, note->getIntAttribute("velocity", 90));
+                    const double sectionBeats = section.lengthBars * 4.0;
+                    event.durationBeats = juce::jmin(event.durationBeats, sectionBeats);
+                    event.beatOffset = juce::jmin(event.beatOffset, juce::jmax(0.0, sectionBeats - event.durationBeats));
+                    section.events.push_back(event);
+                }
+            }
         }
     }
     for (auto* t : state->getChildIterator()) {
@@ -1633,5 +1720,25 @@ void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInByt
             ? t->getIntAttribute("transposeOctaves", 0)
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
         tracks[idx].octaveTranspose.store(octaves);
+        tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", "INT");
+        tracks[idx].pendingPluginStateIdentifier = t->getStringAttribute("pluginIdentifier");
+        tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
     }
+    {
+        const juce::ScopedLock pluginLock(pluginInstanceLock);
+        for (int i = 0; i < 24; ++i) {
+            auto& track = tracks[static_cast<size_t>(i)];
+            if (track.pluginInstance == nullptr || track.pendingPluginStateBase64.isEmpty()) continue;
+            const auto currentIdentifier = track.hostedPluginIdentifier;
+            if (track.pendingPluginStateIdentifier.isNotEmpty()
+                && currentIdentifier.isNotEmpty()
+                && track.pendingPluginStateIdentifier != currentIdentifier) continue;
+            juce::MemoryOutputStream decoded;
+            if (juce::Base64::convertFromBase64(decoded, track.pendingPluginStateBase64)) {
+                track.pluginInstance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
+                track.pendingPluginStateBase64.clear();
+            }
+        }
+    }
+    notifyStateChanged();
 }

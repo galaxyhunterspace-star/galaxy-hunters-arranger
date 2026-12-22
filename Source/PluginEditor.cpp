@@ -860,12 +860,12 @@ void FiveOctaveKeyboard::mouseExit(const juce::MouseEvent&) { updateHeldNote(-1)
 namespace {
 class StyleEditorWindow final : public juce::DocumentWindow {
 public:
-    StyleEditorWindow(TyrosArrangerProcessor& processor, std::function<void()> onChanged)
+    StyleEditorWindow(TyrosArrangerProcessor& processor, int initialChannel, int initialSection, std::function<void()> onChanged)
         : juce::DocumentWindow("YAMAHA STYLE EDITOR", juce::Colour(0xff111820),
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(true);
         setResizable(true, true);
-        setContentOwned(new Content(proc, std::move(onChanged)), true);
+        setContentOwned(new Content(proc, initialChannel, initialSection, std::move(onChanged)), true);
         centreWithSize(1080, 690);
         setVisible(true);
     }
@@ -880,7 +880,7 @@ private:
         using SelectionCallback=std::function<void(int)>;
         using ChangeCallback=std::function<void()>;
         void setCallbacks(EventsProvider e,ChannelProvider c,SelectionCallback s,ChangeCallback ch){getEvents=std::move(e);getChannel=std::move(c);onSelection=std::move(s);onChanged=std::move(ch);}
-        void setSectionBars(int bars){setSize(keyWidth+juce::jlimit(1,255,bars)*4*beatWidth+2,headerHeight+128*rowHeight+2);repaint();}
+        void setSectionBars(int bars){sectionBeats=juce::jlimit(1,255,bars)*4;setSize(keyWidth+sectionBeats*beatWidth+2,headerHeight+128*rowHeight+2);repaint();}
         void setSelectedEvent(int i){selectedEvent=i;repaint();}
         void refresh(){repaint();}
         void paint(juce::Graphics& g) override {
@@ -900,15 +900,15 @@ private:
         void mouseDown(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;int n=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight)),ch=getChannel?getChannel():1;selectedEvent=-1;
             for(int i=(int)evs->size()-1;i>=0;--i){const auto& ev=(*evs)[(size_t)i];if(ev.midiChannel!=ch||ev.noteNumber!=n)continue;float l=keyWidth+(float)ev.beatOffset*beatWidth,r=l+(float)ev.durationBeats*beatWidth;if(e.x>=l-2&&e.x<=r+2){selectedEvent=i;dragMode=e.x>=r-7?DragMode::Resize:DragMode::Move;dragStart=e.position;originalEvent=ev;break;}}
             if(onSelection)onSelection(selectedEvent);repaint();}
-        void mouseDrag(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||selectedEvent<0||selectedEvent>=(int)evs->size())return;auto& ev=(*evs)[(size_t)selectedEvent];float db=(e.position.x-dragStart.x)/(float)beatWidth;int dn=juce::roundToInt((dragStart.y-e.position.y)/(float)rowHeight);if(dragMode==DragMode::Resize)ev.durationBeats=juce::jmax(0.0625,originalEvent.durationBeats+db);else{ev.beatOffset=juce::jmax(0.0,originalEvent.beatOffset+db);ev.noteNumber=juce::jlimit(0,127,originalEvent.noteNumber+dn);}repaint();if(onChanged)onChanged();}
-        void mouseDoubleClick(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;StyleEvent ev;ev.midiChannel=getChannel?getChannel():1;ev.trackIndex=ev.midiChannel-1;float beat=(e.x-keyWidth)/(float)beatWidth;ev.beatOffset=std::floor(beat*4.0f+0.5f)/4.0f;ev.durationBeats=0.5;ev.noteNumber=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight));ev.velocity=90;evs->push_back(ev);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();}
+        void mouseDrag(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||selectedEvent<0||selectedEvent>=(int)evs->size())return;auto& ev=(*evs)[(size_t)selectedEvent];const double db=(e.position.x-dragStart.x)/(double)beatWidth;const int dn=juce::roundToInt((dragStart.y-e.position.y)/(float)rowHeight);auto snapBeat=[](double beat){return std::round(beat*4.0)/4.0;};if(dragMode==DragMode::Resize){ev.beatOffset=juce::jlimit(0.0,(double)sectionBeats-0.0625,originalEvent.beatOffset);const double maxLength=juce::jmax(0.0625,(double)sectionBeats-ev.beatOffset);ev.durationBeats=juce::jlimit(0.0625,maxLength,snapBeat(originalEvent.durationBeats+db));}else{ev.durationBeats=juce::jlimit(0.0625,(double)sectionBeats,originalEvent.durationBeats);ev.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-ev.durationBeats),snapBeat(originalEvent.beatOffset+db));ev.noteNumber=juce::jlimit(0,127,originalEvent.noteNumber+dn);}repaint();if(onChanged)onChanged();}
+        void mouseDoubleClick(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight||sectionBeats<1)return;StyleEvent ev;ev.midiChannel=getChannel?getChannel():1;ev.trackIndex=ev.midiChannel-1;const double beat=std::floor(((e.x-keyWidth)/(double)beatWidth)*4.0+0.5)/4.0;ev.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-0.25),beat);ev.durationBeats=juce::jmax(0.0625,juce::jmin(0.5,(double)sectionBeats-ev.beatOffset));ev.noteNumber=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight));ev.velocity=90;evs->push_back(ev);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();}
     private:
         enum class DragMode{Move,Resize};static constexpr int keyWidth=58,headerHeight=26,beatWidth=42,rowHeight=12;
-        EventsProvider getEvents;ChannelProvider getChannel;SelectionCallback onSelection;ChangeCallback onChanged;int selectedEvent=-1;DragMode dragMode=DragMode::Move;juce::Point<float> dragStart;StyleEvent originalEvent;
+        EventsProvider getEvents;ChannelProvider getChannel;SelectionCallback onSelection;ChangeCallback onChanged;int selectedEvent=-1;int sectionBeats=4;DragMode dragMode=DragMode::Move;juce::Point<float> dragStart;StyleEvent originalEvent;
     };
 
     public:
-        Content(TyrosArrangerProcessor& p, std::function<void()> onChanged)
+        Content(TyrosArrangerProcessor& p, int initialChannel, int initialSection, std::function<void()> onChanged)
             : proc(p), changed(std::move(onChanged)) {
             addAndMakeVisible(sectionLabel); sectionLabel.setText("SECTION", juce::dontSendNotification);
             addAndMakeVisible(sectionBox);
@@ -918,13 +918,13 @@ private:
                 "ENDING A","ENDING B","ENDING C","ENDING D","BREAK"
             };
             for (int i = 0; i < kStyleSectionCount; ++i) sectionBox.addItem(names[i], i + 1);
-            sectionBox.setSelectedId(4, juce::dontSendNotification);
+            sectionBox.setSelectedId(juce::jlimit(1, kStyleSectionCount, initialSection + 1), juce::dontSendNotification);
             sectionBox.onChange = [this]() { refreshList(true); refreshSectionLength(); };
 
             addAndMakeVisible(trackLabel); trackLabel.setText("MIDI TRACK / CHANNEL", juce::dontSendNotification);
             addAndMakeVisible(trackBox);
             for (int ch = 1; ch <= 16; ++ch) trackBox.addItem("CH " + juce::String(ch), ch);
-            trackBox.setSelectedId(1, juce::dontSendNotification);
+            trackBox.setSelectedId(juce::jlimit(1, 16, initialChannel), juce::dontSendNotification);
             trackBox.onChange = [this]() { refreshList(true); refreshProgram(); };
 
             addAndMakeVisible(programLabel); programLabel.setText("GM PROGRAM", juce::dontSendNotification);
@@ -1097,7 +1097,7 @@ private:
         int selectedSection() const {
             return juce::jlimit(0, kStyleSectionCount - 1, sectionBox.getSelectedId() - 1);
         }
-        void markChanged() { if (changed) changed(); }
+        void markChanged() { proc.notifyStateChanged(); if (changed) changed(); }
         void refreshProgram() {
             const int ch = juce::jlimit(1, 16, trackBox.getSelectedId());
             const int program = proc.styleParser.channelPrograms[static_cast<size_t>(ch - 1)];
@@ -1111,6 +1111,11 @@ private:
         void applySectionLength() {
             auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
             s.lengthBars = juce::jlimit(1, 255, barsEditor.getText().getIntValue());
+            const double sectionBeats = s.lengthBars * 4.0;
+            for (auto& event : s.events) {
+                event.durationBeats = juce::jlimit(0.0625, sectionBeats, event.durationBeats);
+                event.beatOffset = juce::jlimit(0.0, juce::jmax(0.0, sectionBeats - event.durationBeats), event.beatOffset);
+            }
         }
         void refreshList(bool selectFirst) {
             visibleEvents.clear();
@@ -1134,15 +1139,18 @@ private:
             velocityEditor.setText(juce::String(e.velocity), juce::dontSendNotification);
         }
         void applyEventEdits() {
-            auto& events=proc.styleParser.sections[(size_t)selectedSection()].events;
+            auto& section=proc.styleParser.sections[(size_t)selectedSection()];
+            auto& events=section.events;
             if(selectedEventIndex<0||selectedEventIndex>=(int)events.size())return;
             auto& e=events[(size_t)selectedEventIndex];
-            e.beatOffset = juce::jmax(0.0, beatEditor.getText().getDoubleValue());
-            e.durationBeats = juce::jlimit(0.01, 256.0, durationEditor.getText().getDoubleValue());
+            const double sectionBeats=juce::jmax(1,section.lengthBars)*4.0;
+            e.durationBeats=juce::jlimit(0.0625,sectionBeats,durationEditor.getText().getDoubleValue());
+            e.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,sectionBeats-e.durationBeats),beatEditor.getText().getDoubleValue());
             e.noteNumber = juce::jlimit(0, 127, noteEditor.getText().getIntValue());
             e.velocity = juce::jlimit(1, 127, velocityEditor.getText().getIntValue());
             e.midiChannel = juce::jlimit(1, 16, trackBox.getSelectedId());
             e.trackIndex = e.midiChannel - 1;
+            pianoRoll.setSectionBars(section.lengthBars);
             pianoRoll.refresh();markChanged();
         }
         void openStyle() {
@@ -1487,7 +1495,7 @@ setResizable(true, true);
         soloButtons[i].setToggleState(processor.tracks[i].solo.load(), juce::dontSendNotification);
         soloButtons[i].onClick = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
-            processor.tracks[trk].solo.store(soloButtons[i].getToggleState());
+            processor.tracks[trk].solo.store(soloButtons[i].getToggleState()); processor.notifyStateChanged();
         };
         addAndMakeVisible(soloButtons[i]);
 
@@ -1496,7 +1504,7 @@ setResizable(true, true);
         muteButtons[i].setToggleState(processor.tracks[i].muted.load(), juce::dontSendNotification);
         muteButtons[i].onClick = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
-            processor.tracks[trk].muted.store(muteButtons[i].getToggleState());
+            processor.tracks[trk].muted.store(muteButtons[i].getToggleState()); processor.notifyStateChanged();
         };
         addAndMakeVisible(muteButtons[i]);
 
@@ -1524,7 +1532,7 @@ setResizable(true, true);
         volSliders[i].onValueChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
             const double val = volSliders[i].getValue();
-            processor.tracks[trk].volume.store(static_cast<float>(val));
+            processor.tracks[trk].volume.store(static_cast<float>(val)); processor.notifyStateChanged();
             volumeValueLabels[i].setText(juce::String(juce::roundToInt(val * 127.0)), juce::dontSendNotification);
             repaint();
         };
@@ -1546,7 +1554,7 @@ setResizable(true, true);
         panSliders[i].onValueChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
             const float pan = static_cast<float>(panSliders[i].getValue());
-            processor.tracks[trk].pan.store(pan);
+            processor.tracks[trk].pan.store(pan); processor.notifyStateChanged();
             const int amount = juce::roundToInt(std::abs(pan) * 100.0f);
             const juce::String position = amount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(amount);
             panValueLabels[i].setText(position, juce::dontSendNotification);
@@ -1555,7 +1563,7 @@ setResizable(true, true);
         addAndMakeVisible(panSliders[i]);
         addAndMakeVisible(panValueLabels[i]);
 
-        octaveDownButtons[i].setButtonText("▼");octaveUpButtons[i].setButtonText("▲");
+        octaveDownButtons[i].setButtonText(juce::String::charToString(0x25BC));octaveUpButtons[i].setButtonText(juce::String::charToString(0x25B2));
         octaveDownButtons[i].setTooltip("TRANSPOSE BY OCTAVE: down one octave");octaveUpButtons[i].setTooltip("TRANSPOSE BY OCTAVE: up one octave");
         octaveDownButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n>std::numeric_limits<int>::min()&&!v.compare_exchange_weak(n,n-1)){}};
         octaveUpButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n<std::numeric_limits<int>::max()&&!v.compare_exchange_weak(n,n+1)){}};
@@ -1572,6 +1580,10 @@ setResizable(true, true);
         pluginOpenButtons[i].setTooltip("Open VST plugin window on this track");
         pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginOpenButtons[i]);
+        styleEditButtons[i].setButtonText("STYLE EDITOR");
+        styleEditButtons[i].setTooltip("Open STYLE EDITOR for this style MIDI channel");
+        styleEditButtons[i].onClick = [this, i]() { const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)]; if (sourceIndex >= 8 && sourceIndex <= 23) openStyleEditorWindow(sourceIndex - 8 + 1); };
+        addAndMakeVisible(styleEditButtons[i]);
     }
 
     refreshStyleTrackLabels();
@@ -1583,9 +1595,18 @@ setResizable(true, true);
     startTimerHz(15);
 }
 
-void TyrosArrangerEditor::openStyleEditorWindow() {
+void TyrosArrangerEditor::openStyleEditorWindow(int midiChannel) {
+    int initialSection = static_cast<int>(SectionType::MainA);
+    if (midiChannel > 0) {
+        bool found = false;
+        for (int section = 0; section < kStyleSectionCount && !found; ++section) {
+            const auto& events = processor.styleParser.sections[static_cast<size_t>(section)].events;
+            for (const auto& event : events) if (event.midiChannel == midiChannel) { initialSection = section; found = true; break; }
+        }
+        styleEditorWindow.reset();
+    }
     if (styleEditorWindow == nullptr)
-        styleEditorWindow = std::make_unique<StyleEditorWindow>(processor, [this]() {
+        styleEditorWindow = std::make_unique<StyleEditorWindow>(processor, midiChannel > 0 ? midiChannel : 1, initialSection, [this]() {
             refreshStyleTrackLabels();
             resized();
             repaint();
@@ -2518,6 +2539,7 @@ void TyrosArrangerEditor::resized() {
         octaveUpButtons[i].setVisible(false);
         pluginSelectButtons[i].setVisible(false);
         pluginOpenButtons[i].setVisible(false);
+        styleEditButtons[i].setVisible(false);
     }
 
     // Screen 1 section tiles are rebuilt from the currently loaded style.
@@ -2642,9 +2664,13 @@ void TyrosArrangerEditor::resized() {
         octaveUpButtons[i].setBounds(toScreen(tx+5.0f+tw,mixY+216.0f,tw,18.0f));
         pluginSelectButtons[i].setVisible(true);
         pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
-        pluginSelectButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 239.0f, colW - 6.0f, 20.0f));
+        pluginSelectButtons[i].setBounds(toScreen(tx + 25.0f, mixY + 239.0f, juce::jmax(1.0f, colW - 28.0f), 20.0f));
         pluginOpenButtons[i].setVisible(true);
-        pluginOpenButtons[i].setBounds(toScreen(tx + (colW - 22.0f) * 0.5f, mixY + 256.0f, 22.0f, 20.0f));
+        pluginOpenButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 239.0f, 20.0f, 20.0f));
+        const bool hasStyleNotes = isArranger && styleTrackIndices[static_cast<size_t>(i)] >= 8 && styleTrackIndices[static_cast<size_t>(i)] <= 23;
+        styleEditButtons[i].setVisible(hasStyleNotes);
+        styleEditButtons[i].setEnabled(hasStyleNotes);
+        if (hasStyleNotes) styleEditButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 260.0f, colW - 6.0f, 16.0f));
     }
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
