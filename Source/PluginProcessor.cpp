@@ -1619,7 +1619,7 @@ void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
         if (tracks[i].pluginInstance != nullptr) {
             juce::MemoryBlock pluginData;
             tracks[i].pluginInstance->getStateInformation(pluginData);
-            juce::Base64::toBase64(pluginState, pluginData.getData(), pluginData.getSize());
+            pluginState = juce::Base64::toBase64(pluginData.getData(), pluginData.getSize());
         }
         t->setAttribute("pluginStateBase64", pluginState);
     }
