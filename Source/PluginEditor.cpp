@@ -1082,13 +1082,9 @@ private:
             repaint();
         }
 
-        void mouseUp(const juce::MouseEvent&) override {
+        void mouseUp(const juce::MouseEvent& e) override {
             dragging = false;
-            bool onResizeEdge = false;
-            hoveredEvent = findNoteAt(getMouseXYRelative().toFloat(), &onResizeEdge);
-            mouseMove(juce::MouseEvent(juce::MouseInputSource{}, getMouseXYRelative().toFloat(),
-                                       juce::ModifierKeys{}, 0.0f, 0.0f, juce::Time::getCurrentTime(),
-                                       juce::Time::getCurrentTime(), this, this));
+            mouseMove(e);
         }
 
     private:
@@ -1868,8 +1864,8 @@ void TyrosArrangerEditor::openStyleEditorWindow(int midiChannel) {
             }
         }
     }
-    if (midiChannel > 0)
-        styleEditorWindow.reset();
+    // Recreate even the global editor window so reopening it follows the currently active part.
+    styleEditorWindow.reset();
     if (styleEditorWindow == nullptr)
         styleEditorWindow = std::make_unique<StyleEditorWindow>(processor, midiChannel > 0 ? midiChannel : 1, initialSection, [this]() {
             refreshStyleTrackLabels();
