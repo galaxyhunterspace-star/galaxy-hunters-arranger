@@ -27,11 +27,13 @@ struct StyleEvent {
     int midiChannel = 1;
     int noteNumber = 60;
     int velocity = 90;
+    int sourceTrackIndex = -1, sourceNoteOnIndex = -1, sourceNoteOffIndex = -1;
 };
 
 struct StyleSectionData {
     int lengthBars = 1;
-    bool present = false; // true when the source style explicitly contains this section marker
+    bool present = false;
+    double startTick = 0.0, endTick = 0.0;
     std::vector<StyleEvent> events;
 };
 
@@ -48,6 +50,7 @@ public:
     std::array<int, 16> channelBankLsb{};
     std::array<int, 16> channelVolumes{};  // MIDI CC7 volume, 0-127; -1 when absent
     std::array<bool, 16> channelIsPercussion{};
+    juce::MidiFile sourceMidiFile;
  
     bool isPercussionChannel(int midiChannel) const {
         return channelIsPercussion[static_cast<size_t>(juce::jlimit(0, 15, midiChannel - 1))];
@@ -103,7 +106,8 @@ public:
         }
 
         juce::MidiFile midiFile;
-        const bool parsedSmf = readEmbeddedMidi(raw, midiFile);
+        size_t midiStart = 0, midiEnd = 0;
+        const bool parsedSmf = readEmbeddedMidi(raw, midiFile, midiStart, midiEnd);
 
         if (!parsedSmf) {
             juce::String sig;
@@ -115,14 +119,36 @@ public:
                 + "'. This file may use an unsupported native style container.";
             return false;
         }
-        return populateFromMidiFile(midiFile, ext);
+        if (!populateFromMidiFile(midiFile, ext)) return false;
+        sourceMidiFile = midiFile; originalContainerData = raw; midiStartOffset = midiStart; midiEndOffset = midiEnd;
+        return true;
+    }
+
+    bool saveToFile(const juce::File& destination) {
+        if (sourceMidiFile.getNumTracks() == 0 || midiEndOffset < midiStartOffset || midiEndOffset > originalContainerData.getSize()) { lastDiagnostic = "No writable MIDI region."; return false; }
+        for (int t=0;t<sourceMidiFile.getNumTracks();++t) if (auto* q=sourceMidiFile.getTrack(t)) q->sort();
+        juce::MemoryBlock midi; juce::MemoryOutputStream stream(midi,false);
+        if (!sourceMidiFile.writeTo(stream)) { lastDiagnostic="MIDI serialization failed."; return false; }
+        juce::MemoryBlock out; const auto* raw=static_cast<const uint8_t*>(originalContainerData.getData());
+        out.append(raw,midiStartOffset); out.append(midi.getData(),midi.getSize());
+        out.append(raw+midiEndOffset,originalContainerData.getSize()-midiEndOffset);
+        juce::FileOutputStream fileOut(destination);
+        if(!fileOut.openedOk()){lastDiagnostic="Cannot open destination.";return false;}
+        fileOut.setPosition(0);fileOut.truncate();fileOut.write(out.getData(),out.getSize());fileOut.flush();
+        if(!fileOut.getStatus().wasOk()){lastDiagnostic="Writing failed.";return false;}
+        const auto vendor=detectedVendor;
+        if(!loadFromFile(destination,vendor)){lastDiagnostic="Written, but reload failed: "+lastDiagnostic;return false;}
+        lastDiagnostic="Saved; non-MIDI vendor data was preserved byte-for-byte.";return true;
     }
 
 private:
+    juce::MemoryBlock originalContainerData;
+    size_t midiStartOffset=0, midiEndOffset=0;
     struct SectionMarker { double tick = 0.0; int sectionIndex = -1; };
 
     void clear() {
-        for (auto& s : sections) { s.events.clear(); s.lengthBars = 1; s.present = false; }
+        for (auto& s : sections) { s.events.clear(); s.lengthBars = 1; s.present = false; s.startTick=0.0; s.endTick=0.0; }
+        sourceMidiFile=juce::MidiFile(); originalContainerData.reset(); midiStartOffset=midiEndOffset=0;
         tempoBPM = 120.0; timeSigNum = 4; timeSigDen = 4;
         channelPrograms.fill(-1);
         channelBankMsb.fill(0);
@@ -154,7 +180,7 @@ private:
     // Yamaha SFF files are Standard MIDI File data followed by proprietary
     // chunks (CASM, OTSc, FNRc, MDB, MH...). Some MIDI readers reject the
     // trailing Yamaha chunks. Build a clean SMF containing only MThd/MTrk.
-    static bool readCleanSmfAt(const uint8_t* bytes, size_t size, size_t start, juce::MidiFile& result) {
+    static bool readCleanSmfAt(const uint8_t* bytes, size_t size, size_t start, juce::MidiFile& result, size_t& midiEndOut) {
         if (start + 14 > size || std::memcmp(bytes + start, "MThd", 4) != 0) return false;
         const uint32_t headerLength = readBE32(bytes + start + 4);
         if (headerLength < 6 || headerLength > 1024 || start + 8u + headerLength > size) return false;
@@ -179,22 +205,19 @@ private:
         juce::MidiFile candidate;
         if (!candidate.readFrom(stream) || candidate.getNumTracks() == 0 || candidate.getTimeFormat() <= 0)
             return false;
-        result = candidate;
-        return true;
+        result = candidate; midiEndOut = pos; return true;
     }
 
-    static bool readEmbeddedMidi(const juce::MemoryBlock& raw, juce::MidiFile& result) {
+    static bool readEmbeddedMidi(const juce::MemoryBlock& raw, juce::MidiFile& result, size_t& midiStartOut, size_t& midiEndOut) {
         const auto* bytes = static_cast<const uint8_t*>(raw.getData());
         const size_t size = raw.getSize();
         // Prefer a sanitized SMF parse, which deliberately ignores Yamaha's
         // non-MIDI chunks after the declared MIDI track(s).
         for (size_t i = 0; i + 14 <= size; ++i) {
-            if (bytes[i] == 'M' && bytes[i + 1] == 'T' && bytes[i + 2] == 'h' && bytes[i + 3] == 'd')
-                if (readCleanSmfAt(bytes, size, i, result)) return true;
+            if (bytes[i]=='M'&&bytes[i+1]=='T'&&bytes[i+2]=='h'&&bytes[i+3]=='d') { size_t end=0; if(readCleanSmfAt(bytes,size,i,result,end)){midiStartOut=i;midiEndOut=end;return true;} }
         }
-        // Plain SMF fallback for unusual but valid files.
-        juce::MemoryInputStream direct(raw.getData(), raw.getSize(), false);
-        return result.readFrom(direct) && result.getNumTracks() > 0 && result.getTimeFormat() > 0;
+        juce::MemoryInputStream direct(raw.getData(),raw.getSize(),false);
+        if(result.readFrom(direct)&&result.getNumTracks()>0&&result.getTimeFormat()>0){midiStartOut=0;midiEndOut=raw.getSize();return true;} return false;
     }
 
     static juce::String compactLabel(juce::String label) {
@@ -361,6 +384,9 @@ private:
             markers.swap(uniqueMarkers);
         }
         const bool hasMarkers = !markers.empty();
+        double lastMidiTick=0.0;
+        for(int t=0;t<midiFile.getNumTracks();++t) if(const auto*q=midiFile.getTrack(t)) for(int e=0;e<q->getNumEvents();++e) lastMidiTick=juce::jmax(lastMidiTick,q->getEventPointer(e)->message.getTimeStamp());
+        for(size_t i=0;i<markers.size();++i){int si=markers[i].sectionIndex;if(si>=0&&si<kStyleSectionCount){auto&ss=sections[(size_t)si];ss.startTick=markers[i].tick;ss.endTick=i+1<markers.size()?markers[i+1].tick:lastMidiTick;}}
         const double markerBeatsPerBar = juce::jmax(1.0, static_cast<double>(timeSigNum) * 4.0 / juce::jmax(1, timeSigDen));
         for (size_t i = 0; i + 1 < markers.size(); ++i) {
             const double spanTicks = markers[i + 1].tick - markers[i].tick;
@@ -418,8 +444,9 @@ private:
                 ev.durationBeats = 0.25;
                 ev.midiChannel = juce::jlimit(1, 16, msg.getChannel());
                 ev.trackIndex = juce::jlimit(0, 15, ev.midiChannel - 1);
-                ev.noteNumber = msg.getNoteNumber();
-                ev.velocity = juce::jlimit(1, 127, static_cast<int>(msg.getVelocity()));
+                ev.noteNumber = msg.getNoteNumber(); ev.velocity = juce::jlimit(1,127,(int)msg.getVelocity());
+                ev.sourceTrackIndex=t; ev.sourceNoteOnIndex=i;
+                for(int oi=i+1;oi<seq->getNumEvents();++oi){const auto& off=seq->getEventPointer(oi)->message;if((off.isNoteOff()||(off.isNoteOn()&&off.getVelocity()==0))&&off.getChannel()==msg.getChannel()&&off.getNoteNumber()==msg.getNoteNumber()){ev.sourceNoteOffIndex=oi;ev.durationBeats=juce::jmax(0.0625,(off.getTimeStamp()-tick)/(double)ppq);break;}}
                 section.events.push_back(ev);
                 ++noteCount;
 

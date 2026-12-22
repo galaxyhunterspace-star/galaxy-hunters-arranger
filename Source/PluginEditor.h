@@ -202,6 +202,7 @@ private:
     Content* content = nullptr;
 };
 
+class StyleEditorWindow;
 class TyrosArrangerEditor : public juce::AudioProcessorEditor,
                             public juce::KeyListener,
                             private juce::Timer {
@@ -250,6 +251,8 @@ private:
         processor.soloSplitPoint2.store(solo2);
     }};
     juce::TextButton loadStyBtn{"SELECT STYLE"};
+    juce::TextButton styleEditorBtn{"STYLE EDITOR"};
+    std::unique_ptr<StyleEditorWindow> styleEditorWindow;
     juce::TextButton scanPluginsBtn{"SCAN VSTi"};
     juce::TextButton vstOptionsBtn{"OPTIONS"};
     juce::TextButton skinButton{"SKIN: BLUE"};

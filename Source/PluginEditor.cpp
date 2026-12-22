@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "StyleEditorWindow.h"
 #include "BinaryData.h"
 
 namespace {
@@ -1037,6 +1038,7 @@ setResizable(true, true);
                     if (processor.styParser.loadFromFile(file)) {
                         processor.loadedStyleName = file.getFileName();
                         processor.loadedStylePath = file.getFullPathName();
+                        styleEditorBtn.setEnabled(true);
                         // Initialize each arranger channel from the style's MIDI CC7 value.
                         // Channels without CC7 keep the user's existing mixer setting.
                         for (int channel = 0; channel < 16; ++channel) {
@@ -1070,6 +1072,23 @@ setResizable(true, true);
     };
     addAndMakeVisible(loadStyBtn);
     loadStyBtn.getProperties().set("redPulse", true);
+    styleEditorBtn.setEnabled(!processor.loadedStylePath.isEmpty());
+    styleEditorBtn.onClick = [this]() {
+        if (processor.loadedStylePath.isEmpty()) return;
+        if (!styleEditorWindow) {
+            juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+            styleEditorWindow = std::make_unique<StyleEditorWindow>(processor.styleParser, juce::File(processor.loadedStylePath),
+                [safeThis](const juce::File& savedFile) {
+                    if (safeThis == nullptr) return;
+                    if (safeThis->processor.styleParser.loadFromFile(savedFile)) {
+                        safeThis->processor.loadedStylePath = savedFile.getFullPathName(); safeThis->processor.loadedStyleName = savedFile.getFileName();
+                        safeThis->refreshStyleTrackLabels(); safeThis->resized();
+                    }
+                });
+        }
+        styleEditorWindow->setVisible(true); styleEditorWindow->toFront(true);
+    };
+    addAndMakeVisible(styleEditorBtn);
 
     panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
     panicBtn.getProperties().set("redOutline", true);
@@ -2202,6 +2221,7 @@ void TyrosArrangerEditor::resized() {
 
     // SELECT STYLE belongs inside the ARRANGER ENGINE card.
     loadStyBtn.setBounds(toScreen(290.0f, 102.0f, 90.0f, 32.0f));
+    styleEditorBtn.setBounds(toScreen(386.0f, 102.0f, 94.0f, 32.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 18.0f, topH = 32.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");

@@ -2,7 +2,7 @@ name: Build Windows VST3 Plugin
 
 on:
   push:
-    branches: [ main, master, ui-guidance-transparency, build109-ui-corrections, fix/jade-gm-matching-from-155, feature/3d-hardware-skins-tempo-sync-label ]
+    branches: [ main, master, ui-guidance-transparency, build109-ui-corrections, fix/jade-gm-matching-from-155, feature/3d-hardware-skins-tempo-sync-label, feature/style-editor ]
   workflow_dispatch:
 
 jobs:

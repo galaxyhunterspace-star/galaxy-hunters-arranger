@@ -68,6 +68,8 @@ juce_add_plugin(UniversalArrangerVST
     Source/PluginProcessor.cpp
     Source/PluginEditor.h
     Source/PluginEditor.cpp
+    Source/StyleEditorWindow.h
+    Source/StyleEditorWindow.cpp
 )
 
 set(PLUGIN_DEFS
