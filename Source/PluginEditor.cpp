@@ -865,8 +865,9 @@ public:
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(true);
         setResizable(true, true);
+        setResizeLimits(900, 650, 2200, 1600);
         setContentOwned(new Content(proc, initialChannel, initialSection, std::move(onChanged)), true);
-        centreWithSize(1080, 690);
+        centreWithSize(1240, 820);
         setVisible(true);
     }
     void closeButtonPressed() override { setVisible(false); }
@@ -880,7 +881,10 @@ private:
         using SelectionCallback=std::function<void(int)>;
         using ChangeCallback=std::function<void()>;
         void setCallbacks(EventsProvider e,ChannelProvider c,SelectionCallback s,ChangeCallback ch){getEvents=std::move(e);getChannel=std::move(c);onSelection=std::move(s);onChanged=std::move(ch);}
-        void setSectionBars(int bars){sectionBeats=juce::jlimit(1,255,bars)*4;setSize(keyWidth+sectionBeats*beatWidth+2,headerHeight+128*rowHeight+2);repaint();}
+        void setSectionBars(int bars){sectionBeats=juce::jlimit(1,255,bars)*4;updateCanvasSize();repaint();}
+        void setAvailableWidth(int width){availableWidth=juce::jmax(0,width);updateCanvasSize();}
+        void setDrawMode(bool enabled){drawMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::NormalCursor);}
+        void updateCanvasSize(){const int fittedBeatWidth=availableWidth>keyWidth+2?juce::jmax(12,(availableWidth-keyWidth-2)/juce::jmax(1,sectionBeats)):42;beatWidth=fittedBeatWidth;setSize(juce::jmax(keyWidth+sectionBeats*beatWidth+2,availableWidth),headerHeight+128*rowHeight+2);repaint();}
         void setSelectedEvent(int i){selectedEvent=i;repaint();}
         void refresh(){repaint();}
         void paint(juce::Graphics& g) override {
@@ -897,14 +901,15 @@ private:
             auto* evs=getEvents?getEvents():nullptr;int ch=getChannel?getChannel():1;if(evs==nullptr)return;
             for(size_t i=0;i<evs->size();++i){const auto& ev=(*evs)[i];if(ev.midiChannel!=ch)continue;float x=keyWidth+(float)ev.beatOffset*beatWidth,y=(float)(headerHeight+(127-ev.noteNumber)*rowHeight+1),w=juce::jmax(5.0f,(float)ev.durationBeats*beatWidth-2.0f);juce::Rectangle<float> r(x,y,w,rowHeight-2.0f);bool sel=(int)i==selectedEvent;g.setColour(sel?juce::Colour(0xffffc36a):juce::Colour(0xff28a9d8));g.fillRoundedRectangle(r,2.0f);g.setColour(sel?juce::Colour(0xffffedc2):juce::Colour(0xff8bdcff));g.drawRoundedRectangle(r,2.0f,sel?1.5f:0.8f);}
         }
-        void mouseDown(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;int n=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight)),ch=getChannel?getChannel():1;selectedEvent=-1;
+        void mouseDown(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;int n=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight)),ch=getChannel?getChannel():1;
+            if(drawMode){StyleEvent added;added.midiChannel=ch;added.trackIndex=ch-1;added.noteNumber=n;added.velocity=90;added.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-0.25),std::floor(((e.x-keyWidth)/(double)beatWidth)*4.0+0.5)/4.0);added.durationBeats=juce::jmin(0.5,juce::jmax(0.0625,(double)sectionBeats-added.beatOffset));evs->push_back(added);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();return;}selectedEvent=-1;
             for(int i=(int)evs->size()-1;i>=0;--i){const auto& ev=(*evs)[(size_t)i];if(ev.midiChannel!=ch||ev.noteNumber!=n)continue;float l=keyWidth+(float)ev.beatOffset*beatWidth,r=l+(float)ev.durationBeats*beatWidth;if(e.x>=l-2&&e.x<=r+2){selectedEvent=i;dragMode=e.x>=r-7?DragMode::Resize:DragMode::Move;dragStart=e.position;originalEvent=ev;break;}}
             if(onSelection)onSelection(selectedEvent);repaint();}
         void mouseDrag(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||selectedEvent<0||selectedEvent>=(int)evs->size())return;auto& ev=(*evs)[(size_t)selectedEvent];const double db=(e.position.x-dragStart.x)/(double)beatWidth;const int dn=juce::roundToInt((dragStart.y-e.position.y)/(float)rowHeight);auto snapBeat=[](double beat){return std::round(beat*4.0)/4.0;};if(dragMode==DragMode::Resize){ev.beatOffset=juce::jlimit(0.0,(double)sectionBeats-0.0625,originalEvent.beatOffset);const double maxLength=juce::jmax(0.0625,(double)sectionBeats-ev.beatOffset);ev.durationBeats=juce::jlimit(0.0625,maxLength,snapBeat(originalEvent.durationBeats+db));}else{ev.durationBeats=juce::jlimit(0.0625,(double)sectionBeats,originalEvent.durationBeats);ev.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-ev.durationBeats),snapBeat(originalEvent.beatOffset+db));ev.noteNumber=juce::jlimit(0,127,originalEvent.noteNumber+dn);}repaint();if(onChanged)onChanged();}
         void mouseDoubleClick(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight||sectionBeats<1)return;StyleEvent ev;ev.midiChannel=getChannel?getChannel():1;ev.trackIndex=ev.midiChannel-1;const double beat=std::floor(((e.x-keyWidth)/(double)beatWidth)*4.0+0.5)/4.0;ev.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-0.25),beat);ev.durationBeats=juce::jmax(0.0625,juce::jmin(0.5,(double)sectionBeats-ev.beatOffset));ev.noteNumber=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight));ev.velocity=90;evs->push_back(ev);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();}
     private:
         enum class DragMode{Move,Resize};static constexpr int keyWidth=58,headerHeight=26,beatWidth=42,rowHeight=12;
-        EventsProvider getEvents;ChannelProvider getChannel;SelectionCallback onSelection;ChangeCallback onChanged;int selectedEvent=-1;int sectionBeats=4;DragMode dragMode=DragMode::Move;juce::Point<float> dragStart;StyleEvent originalEvent;
+        EventsProvider getEvents;ChannelProvider getChannel;SelectionCallback onSelection;ChangeCallback onChanged;int selectedEvent=-1;int sectionBeats=4;int beatWidth=42;int availableWidth=0;bool drawMode=false;DragMode dragMode=DragMode::Move;juce::Point<float> dragStart;StyleEvent originalEvent;
     };
 
     public:
@@ -913,9 +918,9 @@ private:
             addAndMakeVisible(sectionLabel); sectionLabel.setText("SECTION", juce::dontSendNotification);
             addAndMakeVisible(sectionBox);
             static const char* names[kStyleSectionCount] = {
-                "INTRO A","INTRO B","INTRO C","MAIN A","MAIN B","MAIN C","MAIN D",
-                "FILL IN AA","FILL IN BB","FILL IN CC","FILL IN DD",
-                "ENDING A","ENDING B","ENDING C","ENDING D","BREAK"
+                "INTRO 1","INTRO 2","INTRO 3","VAR 1","VAR 2","VAR 3","VAR 4",
+                "FILL 1","FILL 2","FILL 3","FILL 4",
+                "ENDING 1","ENDING 2","ENDING 3","ENDING 4","BREAK"
             };
             for (int i = 0; i < kStyleSectionCount; ++i) sectionBox.addItem(names[i], i + 1);
             sectionBox.setSelectedId(juce::jlimit(1, kStyleSectionCount, initialSection + 1), juce::dontSendNotification);
@@ -930,7 +935,7 @@ private:
             addAndMakeVisible(programLabel); programLabel.setText("GM PROGRAM", juce::dontSendNotification);
             addAndMakeVisible(programBox);
             for (int pnum = 0; pnum < 128; ++pnum)
-                programBox.addItem(juce::String(pnum + 1).paddedLeft('0', 3), pnum + 1);
+                programBox.addItem(juce::String(pnum + 1).paddedLeft('0', 3) + " - " + gmProgramName(pnum), pnum + 1);
             programBox.onChange = [this]() {
                 const int ch = juce::jlimit(1, 16, trackBox.getSelectedId());
                 proc.styleParser.channelPrograms[static_cast<size_t>(ch - 1)] =
@@ -947,6 +952,10 @@ private:
                 [this](int index){selectedEventIndex=index;loadSelectedEvent();},
                 [this](){markChanged();});
             pianoRoll.setSectionBars(1);
+            addAndMakeVisible(drawNotesButton);
+            drawNotesButton.setButtonText("DRAW NOTES");
+            drawNotesButton.setClickingTogglesState(true);
+            drawNotesButton.onClick = [this]() { pianoRoll.setDrawMode(drawNotesButton.getToggleState()); };
 
             auto setupField = [this](juce::Label& label, juce::TextEditor& editor,
                                      const juce::String& name) {
@@ -1064,7 +1073,11 @@ private:
             sectionLabel.setBounds(18, 42, 75, 24); sectionBox.setBounds(96, 42, 150, 24);
             trackLabel.setBounds(264, 42, 145, 24); trackBox.setBounds(412, 42, 90, 24);
             programLabel.setBounds(520, 42, 92, 24); programBox.setBounds(616, 42, 160, 24);
-            pianoViewport.setBounds(18,82,juce::jmax(450,w-390),getHeight()-196);
+            const int leftWidth = juce::jmax(450,w-390);
+            const int viewportHeight = juce::jmax(180,getHeight()-82-98-92);
+            pianoViewport.setBounds(18,82,leftWidth,viewportHeight);
+            pianoRoll.setAvailableWidth(leftWidth-18);
+            drawNotesButton.setBounds(790,42,120,24);
             const int rightX = juce::jmax(485, w - 348);
             const int fieldW = 300;
             int y = 88;
@@ -1202,6 +1215,7 @@ private:
         std::function<void()> changed;
         juce::Label sectionLabel, trackLabel, programLabel;
         juce::ComboBox sectionBox,trackBox,programBox;
+        juce::ToggleButton drawNotesButton;
         PianoRoll pianoRoll;juce::Viewport pianoViewport;int selectedEventIndex=-1;
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
@@ -1431,9 +1445,8 @@ setResizable(true, true);
     };
     addAndMakeVisible(loadStyBtn);
     loadStyBtn.getProperties().set("redPulse", true);
-    styleEditorBtn.setTooltip("Create a new Yamaha style or edit the currently loaded style");
-    styleEditorBtn.onClick = [this]() { openStyleEditorWindow(); };
-    addAndMakeVisible(styleEditorBtn);
+    styleEditorBtn.setVisible(false);
+    styleEditorBtn.setEnabled(false);
 
     panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
     panicBtn.getProperties().set("redOutline", true);
@@ -2578,7 +2591,7 @@ void TyrosArrangerEditor::resized() {
 
     // SELECT STYLE belongs inside the ARRANGER ENGINE card.
     loadStyBtn.setBounds(toScreen(290.0f, 102.0f, 90.0f, 32.0f));
-    styleEditorBtn.setBounds(toScreen(386.0f, 102.0f, 102.0f, 32.0f));
+    styleEditorBtn.setBounds(0, 0, 0, 0);
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 18.0f, topH = 32.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
