@@ -19,8 +19,16 @@ jobs:
       - name: Build VST3
         run: cmake --build build --config Release --target UniversalArrangerVST_VST3
 
+      - name: Stage VST3 bundle
+        shell: pwsh
+        run: |
+          $source = "build/UniversalArrangerVST_artefacts/Release/VST3/Galaxy Hunter One.vst3"
+          $package = "build/package"
+          New-Item -ItemType Directory -Path $package -Force | Out-Null
+          Copy-Item -Path $source -Destination $package -Recurse -Force
+
       - name: Upload Windows VST3
         uses: actions/upload-artifact@v4
         with:
           name: Galaxy-Hunter-One-Windows-VST3
-          path: build/UniversalArrangerVST_artefacts/Release/VST3
+          path: build/package
