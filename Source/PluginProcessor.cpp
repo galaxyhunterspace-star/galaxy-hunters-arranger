@@ -1274,6 +1274,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     // Commit a chord only after the complete left-hand note set has remained
     // unchanged for 65 ms. The state lock also serializes virtual-key and MIDI input.
     bool confirmedLeftHandRelease = false;
+    bool confirmedChordChanged = false;
+    std::set<int> confirmedChordNotes;
     {
         const juce::ScopedLock lock(stateLock);
         if (chordUpdatePending) {
@@ -1284,8 +1286,10 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     // Preserve the last confirmed chord; an empty key set is not a new chord.
                     confirmedLeftHandRelease = true;
                 } else {
+                    confirmedChordChanged = (lastConfirmedLeftHandChordNotes != heldLeftHandNotes);
                     updateCurrentChordLocked();
                     lastConfirmedLeftHandChordNotes = heldLeftHandNotes;
+                    confirmedChordNotes = lastConfirmedLeftHandChordNotes;
                 }
             }
         }
@@ -1348,6 +1352,65 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     juce::MidiMessage::controllerEvent(channel, 120, 0), 0);
                 tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(
                     juce::MidiMessage::controllerEvent(channel, 123, 0), 0);
+            }
+        }
+    }
+
+    // A confirmed chord change immediately replaces only the active notes from
+    // CHD1/CHD2/PAD. Independent bass, phrase, rhythm and percussion notes keep
+    // their original scheduled NoteOffs and are left untouched.
+    if (confirmedChordChanged) {
+        std::vector<ScheduledStyleNoteOff> activeChordGroups;
+        std::set<std::uint64_t> seenGroups;
+        for (const auto& activeNote : scheduledStyleNoteOffs) {
+            if (activeNote.channel < 12 || activeNote.channel > 14
+                || activeNote.trackIndex < 0
+                || activeNote.trackIndex >= static_cast<int>(tracks.size()))
+                continue;
+
+            tracks[static_cast<size_t>(activeNote.trackIndex)].pendingMidi.addEvent(
+                juce::MidiMessage::noteOff(activeNote.channel, activeNote.note), 0);
+            if (activeNote.groupId != 0 && seenGroups.insert(activeNote.groupId).second)
+                activeChordGroups.push_back(activeNote);
+        }
+
+        scheduledStyleNoteOffs.erase(
+            std::remove_if(scheduledStyleNoteOffs.begin(), scheduledStyleNoteOffs.end(),
+                [](const ScheduledStyleNoteOff& note) {
+                    return note.channel >= 12 && note.channel <= 14;
+                }),
+            scheduledStyleNoteOffs.end());
+
+        // Revoice every still-sounding chord hit immediately, keeping its
+        // original rhythmic end time, velocity and register alignment.
+        if (isPlaying.load() && !confirmedChordNotes.empty()) {
+            for (const auto& group : activeChordGroups) {
+                if (group.trackIndex < 0 || group.trackIndex >= static_cast<int>(tracks.size()))
+                    continue;
+                std::vector<int> heldNotes(confirmedChordNotes.begin(), confirmedChordNotes.end());
+                const auto heldMiddle = heldNotes.begin()
+                    + static_cast<std::ptrdiff_t>(heldNotes.size() / 2);
+                std::nth_element(heldNotes.begin(), heldMiddle, heldNotes.end());
+                const int hitOctaveCorrection = juce::roundToInt(
+                    static_cast<double>(group.sourceRegister - *heldMiddle) / 12.0);
+                const int channelIndex = juce::jlimit(0, 15, group.channel - 1);
+                const int automaticOctaves = automaticOctaveTranspose[static_cast<size_t>(channelIndex)].load();
+                const int octaveShift = (hitOctaveCorrection + automaticOctaves
+                    + tracks[static_cast<size_t>(group.trackIndex)].octaveTranspose.load()) * 12;
+                const int globalShift = masterTranspose.load() + octaveShift;
+                std::set<int> replacementNotes;
+                for (const int heldNote : confirmedChordNotes)
+                    replacementNotes.insert(juce::jlimit(0, 127, heldNote + globalShift));
+
+                for (const int note : replacementNotes) {
+                    tracks[static_cast<size_t>(group.trackIndex)].pendingMidi.addEvent(
+                        juce::MidiMessage::noteOn(group.channel, note,
+                            static_cast<juce::uint8>(juce::jlimit(1, 127, group.velocity))), 0);
+                    scheduledStyleNoteOffs.push_back({
+                        group.beat, group.trackIndex, group.channel, note,
+                        group.velocity, group.sourceRegister, group.groupId
+                    });
+                }
             }
         }
     }
@@ -1481,6 +1544,24 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         chordNotes = lastConfirmedLeftHandChordNotes;
                     }
 
+                    // Determine the source register for this rhythmic hit even
+                    // before a left-hand chord has first been confirmed.
+                    std::vector<int> sourceHitNotes;
+                    for (const auto& sourceEvent : sec.events) {
+                        if (sourceEvent.midiChannel != ev.midiChannel) continue;
+                        const double sourceBeatRaw = std::fmod(sourceEvent.beatOffset, loopBeats);
+                        const double sourceBeat = sourceBeatRaw < 0.0 ? sourceBeatRaw + loopBeats : sourceBeatRaw;
+                        if (std::abs(sourceBeat - normEv) <= 1.0e-8)
+                            sourceHitNotes.push_back(sourceEvent.noteNumber);
+                    }
+                    int sourceRegister = ev.noteNumber;
+                    if (!sourceHitNotes.empty()) {
+                        const auto sourceMiddle = sourceHitNotes.begin()
+                            + static_cast<std::ptrdiff_t>(sourceHitNotes.size() / 2);
+                        std::nth_element(sourceHitNotes.begin(), sourceMiddle, sourceHitNotes.end());
+                        sourceRegister = *sourceMiddle;
+                    }
+
                     // Use the last complete, debounced chord after key release in all Start Modes.
                     // The single-note fallback is only for playback before any chord has been confirmed.
                     if (chordNotes.empty()) {
@@ -1489,27 +1570,12 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         // Match the generated left-hand chord register to the actual
                         // source-note register of this CHD/PAD hit. This is recalculated
                         // per hit so changing chord inversions does not cause octave jumps.
-                        std::vector<int> sourceHitNotes;
-                        for (const auto& sourceEvent : sec.events) {
-                            if (sourceEvent.midiChannel != ev.midiChannel) continue;
-                            const double sourceBeatRaw = std::fmod(sourceEvent.beatOffset, loopBeats);
-                            const double sourceBeat = sourceBeatRaw < 0.0 ? sourceBeatRaw + loopBeats : sourceBeatRaw;
-                            if (std::abs(sourceBeat - normEv) <= 1.0e-8)
-                                sourceHitNotes.push_back(sourceEvent.noteNumber);
-                        }
-                        int hitOctaveCorrection = 0;
-                        if (!sourceHitNotes.empty()) {
-                            const auto sourceMiddle = sourceHitNotes.begin()
-                                + static_cast<std::ptrdiff_t>(sourceHitNotes.size() / 2);
-                            std::nth_element(sourceHitNotes.begin(), sourceMiddle, sourceHitNotes.end());
-                            const int sourceRegister = *sourceMiddle;
-                            std::vector<int> heldNotes(chordNotes.begin(), chordNotes.end());
-                            const auto heldMiddle = heldNotes.begin()
-                                + static_cast<std::ptrdiff_t>(heldNotes.size() / 2);
-                            std::nth_element(heldNotes.begin(), heldMiddle, heldNotes.end());
-                            hitOctaveCorrection = juce::roundToInt(
-                                static_cast<double>(sourceRegister - *heldMiddle) / 12.0);
-                        }
+                        std::vector<int> heldNotes(chordNotes.begin(), chordNotes.end());
+                        const auto heldMiddle = heldNotes.begin()
+                            + static_cast<std::ptrdiff_t>(heldNotes.size() / 2);
+                        std::nth_element(heldNotes.begin(), heldMiddle, heldNotes.end());
+                        const int hitOctaveCorrection = juce::roundToInt(
+                            static_cast<double>(sourceRegister - *heldMiddle) / 12.0);
                         const int automaticOctaves = automaticOctaveTranspose[static_cast<size_t>(styleChannel)].load();
                         const int octaveShift = (hitOctaveCorrection + automaticOctaves
                             + tracks[static_cast<size_t>(trk)].octaveTranspose.load()) * 12;
@@ -1520,6 +1586,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         chordNotes.swap(transposedNotes);
                     }
 
+                    const std::uint64_t chordGroupId = nextScheduledStyleGroupId++;
                     for (const int note : chordNotes) {
                         // Retire any older scheduled off for this exact note before retriggering it.
                         // This prevents an earlier hit's delayed NoteOff from cutting off this hit.
@@ -1537,7 +1604,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         tracks[static_cast<size_t>(trk)].pendingMidi.addEvent(
                             juce::MidiMessage::noteOn(ev.midiChannel, note, velByte), sampleOffset);
                         scheduledStyleNoteOffs.push_back({
-                            eventBeat + hitDuration, trk, ev.midiChannel, note
+                            eventBeat + hitDuration, trk, ev.midiChannel, note,
+                            hitVelocity, sourceRegister, chordGroupId
                         });
                     }
                     continue;

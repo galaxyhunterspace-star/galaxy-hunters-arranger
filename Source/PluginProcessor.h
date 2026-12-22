@@ -178,8 +178,12 @@ private:
         int trackIndex = 8;
         int channel = 1;
         int note = 60;
+        int velocity = 90;
+        int sourceRegister = 60;
+        std::uint64_t groupId = 0;
     };
     std::vector<ScheduledStyleNoteOff> scheduledStyleNoteOffs;
+    std::uint64_t nextScheduledStyleGroupId = 1;
     std::atomic<bool> flushStyleNotesRequested{false};
 
     std::set<int> heldLeftHandNotes;

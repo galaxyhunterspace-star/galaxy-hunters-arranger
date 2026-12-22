@@ -868,16 +868,41 @@ public:
     StyleEditorWindow(GalaxyHunterOneProcessor& processor, int initialChannel, int initialSection, std::function<void()> onChanged)
         : juce::DocumentWindow("YAMAHA STYLE EDITOR", juce::Colour(0xff111820),
                                juce::DocumentWindow::allButtons), proc(processor) {
-        setUsingNativeTitleBar(true);
+        setUsingNativeTitleBar(false);
         setResizable(true, true);
         setResizeLimits(1020, 820, 2200, 1600);
         setContentOwned(new Content(proc, initialChannel, initialSection, std::move(onChanged)), true);
+        pinButton.setClickingTogglesState(true);
+        pinButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1e293b));
+        pinButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff0284c7));
+        pinButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffcbd5e1));
+        pinButton.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+        pinButton.onClick = [this]() { setPinned(pinButton.getToggleState()); };
+        addAndMakeVisible(pinButton);
+        setPinned(true);
         centreWithSize(1240, 920);
         setVisible(true);
+        toFront(true);
     }
     void closeButtonPressed() override { setVisible(false); }
+    void resized() override {
+        juce::DocumentWindow::resized();
+        const int titleHeight = getTitleBarHeight();
+        if (titleHeight > 0)
+            pinButton.setBounds(getWidth() - 92, 3, 82, juce::jmax(18, titleHeight - 6));
+    }
 
 private:
+    void setPinned(bool pinned) {
+        pinnedState = pinned;
+        pinButton.setToggleState(pinned, juce::dontSendNotification);
+        pinButton.setButtonText(pinned ? "PINNED" : "PIN");
+        setAlwaysOnTop(pinned);
+        if (pinned)
+            toFront(false);
+    }
+    bool pinnedState = true;
+    juce::TextButton pinButton{"PIN"};
     class Content final : public juce::Component {
     class PianoRoll final : public juce::Component {
     public:
@@ -1199,8 +1224,8 @@ private:
 
             for (auto* button : { &zoomXOutButton, &zoomXInButton, &zoomYOutButton, &zoomYInButton })
                 addAndMakeVisible(*button);
-            addButton(zoomXOutButton, "X −"); addButton(zoomXInButton, "X +");
-            addButton(zoomYOutButton, "Y −"); addButton(zoomYInButton, "Y +");
+            addButton(zoomXOutButton, "X -"); addButton(zoomXInButton, "X +");
+            addButton(zoomYOutButton, "Y -"); addButton(zoomYInButton, "Y +");
             zoomXOutButton.setTooltip("Zoom Out — horizontal time axis");
             zoomXInButton.setTooltip("Zoom In — horizontal time axis");
             zoomYOutButton.setTooltip("Zoom Out — vertical note axis");
@@ -1319,25 +1344,37 @@ private:
             g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(8.0f), 8.0f, 1.0f);
             g.setColour(juce::Colour(0xffd5e5f4));
             g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-            g.drawText("YAMAHA STYLE EDITOR — PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
+            g.drawText("YAMAHA STYLE EDITOR - PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
         }
         void resized() override {
             const int w = getWidth();
             sectionLabel.setBounds(18, 42, 75, 24); sectionBox.setBounds(96, 42, 150, 24);
             trackLabel.setBounds(264, 42, 145, 24); trackBox.setBounds(412, 42, 90, 24);
             programLabel.setBounds(520, 42, 92, 24); programBox.setBounds(616, 42, 160, 24);
-            const int leftWidth = juce::jmax(450,w-390);
-            const int viewportHeight = juce::jmax(180,getHeight()-82-312-92);
-            pianoViewport.setBounds(18,82,leftWidth,viewportHeight);
-            pianoRoll.setAvailableWidth(leftWidth-18);
+            const int leftWidth = juce::jmax(450, w - 390);
+            const int viewportHeight = juce::jmax(180, getHeight() - 82 - 312 - 92);
+            const int rollX = 74;
+            const int rollWidth = juce::jmax(350, leftWidth - rollX);
+            pianoViewport.setBounds(rollX, 82, rollWidth, viewportHeight);
+            pianoRoll.setAvailableWidth(rollWidth - 18);
+
+            // Keep the Y zoom controls beside the vertical note keyboard and
+            // the X zoom controls directly below the horizontal time axis.
+            zoomYOutButton.setBounds(18, 122, 48, 32);
+            zoomYInButton.setBounds(18, 160, 48, 32);
             const int zoomControlsY = 82 + viewportHeight + 7;
-            zoomXOutButton.setBounds(18, zoomControlsY, 96, 46);
-            zoomXInButton.setBounds(120, zoomControlsY, 96, 46);
-            zoomYOutButton.setBounds(222, zoomControlsY, 96, 46);
-            zoomYInButton.setBounds(324, zoomControlsY, 96, 46);
-            pencilToolButton.setBounds(790,38,68,48);
-            eraserToolButton.setBounds(862,38,68,48);
-            selectToolButton.setBounds(934,38,68,48);
+            zoomXOutButton.setBounds(rollX + 58, zoomControlsY, 56, 32);
+            zoomXInButton.setBounds(rollX + 120, zoomControlsY, 56, 32);
+
+            const int toolButtonWidth = 44;
+            const int toolButtonHeight = 34;
+            const int toolButtonGap = 8;
+            const int toolStartX = w - (toolButtonWidth * 3 + toolButtonGap * 2) - 18;
+            pencilToolButton.setBounds(toolStartX, 38, toolButtonWidth, toolButtonHeight);
+            eraserToolButton.setBounds(toolStartX + toolButtonWidth + toolButtonGap, 38,
+                                       toolButtonWidth, toolButtonHeight);
+            selectToolButton.setBounds(toolStartX + (toolButtonWidth + toolButtonGap) * 2, 38,
+                                       toolButtonWidth, toolButtonHeight);
             const int rightX = juce::jmax(485, w - 348);
             const int fieldW = 300;
             int y = 88;
