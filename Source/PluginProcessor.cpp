@@ -1357,27 +1357,99 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             for (const auto& ev : sec.events) {
                 const double evBeat = std::fmod(ev.beatOffset, loopBeats);
                 const double normEv = evBeat < 0.0 ? (evBeat + loopBeats) : evBeat;
-                if (normEv >= sliceStart && normEv < sliceEnd) {
-                    const int styleChannel = juce::jlimit(0, 15, ev.midiChannel - 1);
-                    const int trk = 8 + styleChannel;
-                    const int note = transposeNoteSTT(ev.noteNumber, ev.midiChannel, trk);
+                if (normEv < sliceStart || normEv >= sliceEnd)
+                    continue;
+
+                const int styleChannel = juce::jlimit(0, 15, ev.midiChannel - 1);
+                const int trk = 8 + styleChannel;
+                const bool isChordPart = ev.midiChannel >= 12 && ev.midiChannel <= 14;
+
+                // CHD1, CHD2 and PAD store chord rhythm, not the chord voicing.
+                // Treat simultaneous notes on one chord channel as one rhythmic hit.
+                if (isChordPart) {
+                    bool alreadyHandled = false;
+                    double hitDuration = juce::jmax(0.05, ev.durationBeats);
+                    int hitVelocity = ev.velocity;
+                    for (const auto& other : sec.events) {
+                        if (other.midiChannel != ev.midiChannel)
+                            continue;
+                        const double otherBeatRaw = std::fmod(other.beatOffset, loopBeats);
+                        const double otherBeat = otherBeatRaw < 0.0 ? otherBeatRaw + loopBeats : otherBeatRaw;
+                        if (std::abs(otherBeat - normEv) > 1.0e-8)
+                            continue;
+                        if (&other != &ev && &other < &ev)
+                            alreadyHandled = true;
+                        hitDuration = juce::jmax(hitDuration, other.durationBeats);
+                        hitVelocity = juce::jmax(hitVelocity, other.velocity);
+                    }
+                    if (alreadyHandled)
+                        continue;
+
                     const double offsetBeats = sliceOffsetBeats + (normEv - sliceStart);
                     const double eventBeat = prevBeat + offsetBeats;
                     queueDueStyleNoteOffs(eventBeat);
                     const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
-                        static_cast<int>(offsetBeats / juce::jmax(1e-9, beatsPerSample)));
+                        static_cast<int>(offsetBeats / juce::jmax(1.0e-9, beatsPerSample)));
+                    const auto velByte = static_cast<juce::uint8>(juce::jlimit(1, 127, hitVelocity));
 
-                    // Send NoteOff before re-triggering same note on 1-bar or multi-bar repeats
-                    // Retrigger cleanly and give internal voices the same note lifecycle as hosted instruments.
-                    auto noteOffMsg = juce::MidiMessage::noteOff(ev.midiChannel, note);
-                    tracks[trk].pendingMidi.addEvent(noteOffMsg, sampleOffset);
-                    const auto velByte = static_cast<juce::uint8>(juce::jlimit(1, 127, ev.velocity));
-                    auto noteOnMsg = juce::MidiMessage::noteOn(ev.midiChannel, note, velByte);
-                    tracks[trk].pendingMidi.addEvent(noteOnMsg, sampleOffset);
-                    scheduledStyleNoteOffs.push_back({
-                        eventBeat + juce::jmax(0.05, ev.durationBeats), trk, ev.midiChannel, note
-                    });
+                    std::set<int> chordNotes;
+                    {
+                        const juce::ScopedLock lock(stateLock);
+                        chordNotes = heldLeftHandNotes;
+                    }
+
+                    // If no keys are currently held (for example PLAY UNTIL STOP),
+                    // preserve the established style-note fallback behaviour.
+                    if (chordNotes.empty()) {
+                        chordNotes.insert(transposeNoteSTT(ev.noteNumber, ev.midiChannel, trk));
+                    } else {
+                        const int octaveShift = tracks[static_cast<size_t>(trk)].octaveTranspose.load() * 12;
+                        const int globalShift = masterTranspose.load() + octaveShift;
+                        std::set<int> transposedNotes;
+                        for (const int heldNote : chordNotes)
+                            transposedNotes.insert(juce::jlimit(0, 127, heldNote + globalShift));
+                        chordNotes.swap(transposedNotes);
+                    }
+
+                    for (const int note : chordNotes) {
+                        // Retire any older scheduled off for this exact note before retriggering it.
+                        // This prevents an earlier hit's delayed NoteOff from cutting off this hit.
+                        auto oldOff = scheduledStyleNoteOffs.begin();
+                        while (oldOff != scheduledStyleNoteOffs.end()) {
+                            if (oldOff->trackIndex == trk && oldOff->channel == ev.midiChannel
+                                && oldOff->note == note) {
+                                oldOff = scheduledStyleNoteOffs.erase(oldOff);
+                            } else {
+                                ++oldOff;
+                            }
+                        }
+                        tracks[static_cast<size_t>(trk)].pendingMidi.addEvent(
+                            juce::MidiMessage::noteOff(ev.midiChannel, note), sampleOffset);
+                        tracks[static_cast<size_t>(trk)].pendingMidi.addEvent(
+                            juce::MidiMessage::noteOn(ev.midiChannel, note, velByte), sampleOffset);
+                        scheduledStyleNoteOffs.push_back({
+                            eventBeat + hitDuration, trk, ev.midiChannel, note
+                        });
+                    }
+                    continue;
                 }
+
+                // Bass, phrase and rhythm tracks retain their original per-note behaviour.
+                const int note = transposeNoteSTT(ev.noteNumber, ev.midiChannel, trk);
+                const double offsetBeats = sliceOffsetBeats + (normEv - sliceStart);
+                const double eventBeat = prevBeat + offsetBeats;
+                queueDueStyleNoteOffs(eventBeat);
+                const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
+                    static_cast<int>(offsetBeats / juce::jmax(1.0e-9, beatsPerSample)));
+
+                tracks[static_cast<size_t>(trk)].pendingMidi.addEvent(
+                    juce::MidiMessage::noteOff(ev.midiChannel, note), sampleOffset);
+                const auto velByte = static_cast<juce::uint8>(juce::jlimit(1, 127, ev.velocity));
+                tracks[static_cast<size_t>(trk)].pendingMidi.addEvent(
+                    juce::MidiMessage::noteOn(ev.midiChannel, note, velByte), sampleOffset);
+                scheduledStyleNoteOffs.push_back({
+                    eventBeat + juce::jmax(0.05, ev.durationBeats), trk, ev.midiChannel, note
+                });
             }
         };
 
