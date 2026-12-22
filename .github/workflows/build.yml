@@ -23,4 +23,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Galaxy-Hunter-One-Windows-VST3
-          path: build/UniversalArrangerVST_artefacts/Release/VST3/Galaxy Hunter One.vst3
+          path: build/UniversalArrangerVST_artefacts/Release/VST3
