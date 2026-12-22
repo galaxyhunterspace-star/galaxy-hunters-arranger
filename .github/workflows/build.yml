@@ -19,10 +19,10 @@ jobs:
       - name: Build VST3
         run: cmake --build build --config Release --target UniversalArrangerVST_VST3
 
-      - name: Stage VST3 bundle
+      - name: Stage VST3 bundle contents
         shell: pwsh
         run: |
-          $source = "build/UniversalArrangerVST_artefacts/Release/VST3/Galaxy Hunter One.vst3"
+          $source = "build/UniversalArrangerVST_artefacts/Release/VST3/Galaxy Hunter One.vst3/Contents"
           $package = "build/package"
           New-Item -ItemType Directory -Path $package -Force | Out-Null
           Copy-Item -Path $source -Destination $package -Recurse -Force
