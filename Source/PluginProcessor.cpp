@@ -931,6 +931,11 @@ void TyrosArrangerProcessor::setPlaying(bool play) {
         currentSectionStartBeat = 0.0;
         clockTickCounter = 0;
     } else if (!play) {
+        {
+            const juce::ScopedLock lock(stateLock);
+            currentChord = DetectedChord{};
+            oneFingerRootNote = -1;
+        }
         if (wasPlaying)
             flushStyleNotesRequested.store(true);
         currentBeat = 0.0;
@@ -957,13 +962,14 @@ void TyrosArrangerProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
         if (isDown) {
             leftHandStartRequest.store(true);
             heldLeftHandNotes.insert(midiNote);
-            currentChord = chordDetector.detect(heldLeftHandNotes, static_cast<ChordRecognitionMode>(chordMode.load()));
+            updateCurrentChordLocked();
         } else {
             heldLeftHandNotes.erase(midiNote);
-            if (!heldLeftHandNotes.empty())
-                currentChord = chordDetector.detect(heldLeftHandNotes, static_cast<ChordRecognitionMode>(chordMode.load()));
-            else
-                currentChord = DetectedChord{};
+            const bool keepLastChord = heldLeftHandNotes.empty()
+                && arrangerStartMode.load() == static_cast<int>(ArrangerStartMode::PlayUntilStop)
+                && isPlaying.load();
+            if (!keepLastChord)
+                updateCurrentChordLocked();
         }
         return;
     }
@@ -1017,6 +1023,43 @@ void TyrosArrangerProcessor::triggerInternalVoice(int trackIndex, int channel, i
             }
         }
     }
+}
+
+void TyrosArrangerProcessor::updateCurrentChordLocked() {
+    if (heldLeftHandNotes.empty()) {
+        currentChord = DetectedChord{};
+        oneFingerRootNote = -1;
+        return;
+    }
+
+    const auto mode = static_cast<ChordRecognitionMode>(juce::jlimit(0, 1, chordMode.load()));
+    if (mode == ChordRecognitionMode::OneFinger) {
+        if (oneFingerRootNote < 0 || heldLeftHandNotes.find(oneFingerRootNote) == heldLeftHandNotes.end())
+            oneFingerRootNote = *heldLeftHandNotes.begin();
+
+        static constexpr const char* names[12] = {
+            "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"
+        };
+        const int root = ((oneFingerRootNote % 12) + 12) % 12;
+        const int bass = ((*heldLeftHandNotes.begin() % 12) + 12) % 12;
+        bool minor = false;
+        for (const int note : heldLeftHandNotes) {
+            if (note != oneFingerRootNote && std::abs(note - oneFingerRootNote) == 3) {
+                minor = true;
+                break;
+            }
+        }
+
+        currentChord.valid = true;
+        currentChord.root = root;
+        currentChord.bass = bass;
+        currentChord.quality = minor ? ChordQuality::Minor : ChordQuality::Major;
+        currentChord.name = juce::String(names[root]) + (minor ? "m" : "");
+        return;
+    }
+
+    oneFingerRootNote = -1;
+    currentChord = chordDetector.detect(heldLeftHandNotes, ChordRecognitionMode::Chord);
 }
 
 int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
@@ -1103,6 +1146,7 @@ void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             const juce::ScopedLock lock(stateLock);
             heldLeftHandNotes.clear();
             currentChord = DetectedChord{};
+            oneFingerRootNote = -1;
         }
         leftHandStartRequest.store(false);
         lastPressedMidiNote.store(-1);
@@ -1158,25 +1202,19 @@ void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             }
         }
         if (chordChanged) {
-            const auto mode = static_cast<ChordRecognitionMode>(chordMode.load());
-            if (!heldLeftHandNotes.empty()) {
-                currentChord = chordDetector.detect(heldLeftHandNotes, mode);
-            } else {
-                currentChord = DetectedChord{};
-            }
+            const bool keepLastChord = heldLeftHandNotes.empty()
+                && arrangerStartMode.load() == static_cast<int>(ArrangerStartMode::PlayUntilStop)
+                && isPlaying.load();
+            if (!keepLastChord)
+                updateCurrentChordLocked();
         }
-        leftHandHeld = !heldLeftHandNotes.empty();
     }
 
     const auto startMode = static_cast<ArrangerStartMode>(arrangerStartMode.load());
-    if (startMode == ArrangerStartMode::HoldToPlay) {
-        // HOLD is strictly left-hand only. Right-hand melody notes never keep the arranger running.
-        const bool shouldPlay = leftHandHeld;
-        if (shouldPlay != isPlaying.load())
-            setPlaying(shouldPlay);
-    } else if ((startMode == ArrangerStartMode::SyncStart ||
-                startMode == ArrangerStartMode::PlayUntilStop) && leftHandNoteOn) {
-        // Sync Start / Play Until Stop latch playback on the first left-hand key.
+    if ((startMode == ArrangerStartMode::SyncStart ||
+         startMode == ArrangerStartMode::PlayUntilStop) && leftHandNoteOn) {
+        // Both keyboard-triggered modes start on the first left-hand note.
+        // PLAY UNTIL STOP retains the last chord after all keys are released.
         if (!isPlaying.load())
             setPlaying(true);
     }
@@ -1535,8 +1573,12 @@ void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInByt
     auto state = getXmlFromBinary(data, sizeInBytes);
     if (state == nullptr) return;
     tempoBPM.store(state->getDoubleAttribute("tempo", 120.0));
-    arrangerStartMode.store(juce::jlimit(0, 3, state->getIntAttribute("arrangerStartMode", 1)));
-    chordMode.store(juce::jlimit(0, 4, state->getIntAttribute("chordMode", 0)));
+    const int savedStartMode = state->getIntAttribute("arrangerStartMode", 1);
+    arrangerStartMode.store(savedStartMode == 2 ? static_cast<int>(ArrangerStartMode::SyncStart)
+        : (savedStartMode == 3 ? static_cast<int>(ArrangerStartMode::PlayUntilStop)
+                               : juce::jlimit(0, 1, savedStartMode)));
+    const int savedChordMode = state->getIntAttribute("chordMode", 0);
+    chordMode.store(savedChordMode == 1 ? 1 : 0);
     splitPoint.store(state->getIntAttribute("splitPoint", 60));
     soloSplitPoint1.store(state->getIntAttribute("soloSplitPoint1", 72));
     soloSplitPoint2.store(state->getIntAttribute("soloSplitPoint2", 84));

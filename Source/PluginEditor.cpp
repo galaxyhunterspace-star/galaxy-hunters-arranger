@@ -937,7 +937,6 @@ setResizable(true, true);
 
     startModeSelector.addItem("START: BUTTON", 1);
     startModeSelector.addItem("SYNC START (LEFT)", 2);
-    startModeSelector.addItem("HOLD TO PLAY (LEFT)", 3);
     startModeSelector.addItem("PLAY UNTIL STOP", 4);
     startModeSelector.setSelectedId(processor.arrangerStartMode.load() + 1, juce::dontSendNotification);
     startModeSelector.onChange = [this]() { processor.arrangerStartMode.store(startModeSelector.getSelectedId() - 1); };
@@ -946,8 +945,10 @@ setResizable(true, true);
 
     startModeButton.onClick = [this]() {
         juce::PopupMenu menu;
-        for (int id = 1; id <= startModeSelector.getNumItems(); ++id)
-            menu.addItem(id, startModeSelector.getItemText(id - 1), true, id == startModeSelector.getSelectedId());
+        for (int i = 0; i < startModeSelector.getNumItems(); ++i) {
+            const int itemId = startModeSelector.getItemId(i);
+            menu.addItem(itemId, startModeSelector.getItemText(i), true, itemId == startModeSelector.getSelectedId());
+        }
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&startModeButton),
             [this](int result) {
                 if (result > 0)
@@ -956,21 +957,20 @@ setResizable(true, true);
     };
     addAndMakeVisible(startModeButton);
 
-    chordModeSelector.addItem("FINGERED", 1);
+    chordModeSelector.addItem("CHORD", 1);
     chordModeSelector.addItem("ONE FINGER", 2);
-    chordModeSelector.addItem("FULL KEYBOARD", 3);
-    chordModeSelector.addItem("MULTI FINGER", 4);
-    chordModeSelector.addItem("FINGERED BASS", 5);
-    chordModeSelector.setSelectedId(juce::jlimit(0, 4, processor.chordMode.load()) + 1, juce::dontSendNotification);
-    chordModeSelector.setTooltip("Chord recognition uses only the left-hand zone; Full Keyboard accepts full voicings in that zone.");
+    chordModeSelector.setSelectedId(juce::jlimit(0, 1, processor.chordMode.load()) + 1, juce::dontSendNotification);
+    chordModeSelector.setTooltip("CHORD recognizes full chords. ONE FINGER: one key = major; add the minor third to switch to minor.");
     chordModeSelector.onChange = [this]() { processor.chordMode.store(chordModeSelector.getSelectedId() - 1); };
     addAndMakeVisible(chordModeSelector);
     chordModeSelector.setVisible(false);
 
     chordModeButton.onClick = [this]() {
         juce::PopupMenu menu;
-        for (int id = 1; id <= chordModeSelector.getNumItems(); ++id)
-            menu.addItem(id, chordModeSelector.getItemText(id - 1), true, id == chordModeSelector.getSelectedId());
+        for (int i = 0; i < chordModeSelector.getNumItems(); ++i) {
+            const int itemId = chordModeSelector.getItemId(i);
+            menu.addItem(itemId, chordModeSelector.getItemText(i), true, itemId == chordModeSelector.getSelectedId());
+        }
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&chordModeButton),
             [this](int result) {
                 if (result > 0)
@@ -1732,7 +1732,7 @@ void TyrosArrangerEditor::timerCallback() {
     const int curStartMode = processor.arrangerStartMode.load();
     if (startModeSelector.getSelectedId() != curStartMode + 1)
         startModeSelector.setSelectedId(curStartMode + 1, juce::dontSendNotification);
-    const int currentChordMode = juce::jlimit(0, 4, processor.chordMode.load());
+    const int currentChordMode = juce::jlimit(0, 1, processor.chordMode.load());
     if (chordModeSelector.getSelectedId() != currentChordMode + 1)
         chordModeSelector.setSelectedId(currentChordMode + 1, juce::dontSendNotification);
     splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());

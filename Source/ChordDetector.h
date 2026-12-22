@@ -4,11 +4,8 @@
 #include <array>
 
 enum class ChordRecognitionMode {
-    Fingered = 0,
-    OneFinger = 1,
-    FullKeyboard = 2,
-    MultiFinger = 3,
-    FingeredOnBass = 4
+    Chord = 0,
+    OneFinger = 1
 };
 
 enum class ChordQuality {
@@ -79,7 +76,7 @@ public:
         return qualityAdjustmentForNote(midiNote, 0, quality);
     }
 
-    DetectedChord detect(const std::set<int>& notes, ChordRecognitionMode mode = ChordRecognitionMode::Fingered) const {
+    DetectedChord detect(const std::set<int>& notes, ChordRecognitionMode mode = ChordRecognitionMode::Chord) const {
         DetectedChord out;
         if (notes.empty()) return out;
 
@@ -169,8 +166,7 @@ public:
         out.root = best.root;
         out.quality = best.quality;
         out.name = juce::String(names[out.root]) + best.suffix;
-        if ((mode == ChordRecognitionMode::FingeredOnBass || out.bass != out.root) &&
-            out.bass != out.root && best.score >= 50)
+        if (out.bass != out.root && best.score >= 50)
             out.name += "/" + juce::String(names[out.bass]);
 
         return out;

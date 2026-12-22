@@ -13,7 +13,6 @@
 enum class ArrangerStartMode {
     Button = 0,
     SyncStart = 1,
-    HoldToPlay = 2,
     PlayUntilStop = 3
 };
 
@@ -141,6 +140,8 @@ public:
 
     ChordDetector chordDetector;
     DetectedChord currentChord;
+    int oneFingerRootNote = -1;
+    void updateCurrentChordLocked();
     StyleParser styleParser;
     StyParser& styParser = styleParser;
 
