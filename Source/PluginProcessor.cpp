@@ -962,15 +962,11 @@ void TyrosArrangerProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
         if (isDown) {
             leftHandStartRequest.store(true);
             heldLeftHandNotes.insert(midiNote);
-            updateCurrentChordLocked();
         } else {
             heldLeftHandNotes.erase(midiNote);
-            const bool keepLastChord = heldLeftHandNotes.empty()
-                && arrangerStartMode.load() == static_cast<int>(ArrangerStartMode::PlayUntilStop)
-                && isPlaying.load();
-            if (!keepLastChord)
-                updateCurrentChordLocked();
         }
+        chordUpdatePending = true;
+        chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.065));
         return;
     }
     if (isDown) {
@@ -1077,7 +1073,7 @@ int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackInd
     }
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
     return juce::jlimit(0, 127, note + chordShift + qualityShift + masterTranspose.load()
-        + juce::jlimit(-2, 2, tracks[idx].octaveTranspose.load()) * 12);
+        + juce::jlimit(-3, 3, tracks[idx].octaveTranspose.load()) * 12);
 }
 
 void TyrosArrangerProcessor::advanceSectionAtBarBoundary() {
@@ -1120,6 +1116,23 @@ void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
+
+    // Commit a chord only after the complete left-hand note set has remained
+    // unchanged for 65 ms. The state lock also serializes virtual-key input.
+    {
+        const juce::ScopedLock lock(stateLock);
+        if (chordUpdatePending) {
+            chordDebounceSamplesRemaining -= numSamples;
+            if (chordDebounceSamplesRemaining <= 0) {
+                chordUpdatePending = false;
+                const bool keepLastChord = heldLeftHandNotes.empty()
+                    && arrangerStartMode.load() == static_cast<int>(ArrangerStartMode::PlayUntilStop)
+                    && isPlaying.load();
+                if (!keepLastChord)
+                    updateCurrentChordLocked();
+            }
+        }
+    }
 
     // Follow the DAW's tempo when the user enables DAW SYNC.
     if (dawSync.load()) {
@@ -1202,11 +1215,8 @@ void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             }
         }
         if (chordChanged) {
-            const bool keepLastChord = heldLeftHandNotes.empty()
-                && arrangerStartMode.load() == static_cast<int>(ArrangerStartMode::PlayUntilStop)
-                && isPlaying.load();
-            if (!keepLastChord)
-                updateCurrentChordLocked();
+            chordUpdatePending = true;
+            chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.065));
         }
     }
 
