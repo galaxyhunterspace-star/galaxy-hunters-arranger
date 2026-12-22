@@ -183,6 +183,9 @@ private:
     std::atomic<bool> flushStyleNotesRequested{false};
 
     std::set<int> heldLeftHandNotes;
+    // Last non-empty left-hand chord confirmed after the 65 ms debounce.
+    // It remains available after key release so style chord tracks never fall back to single notes.
+    std::set<int> lastConfirmedLeftHandChordNotes;
     int chordDebounceSamplesRemaining = 0;
     bool chordUpdatePending = false;
     juce::MidiBuffer virtualMidiInput;

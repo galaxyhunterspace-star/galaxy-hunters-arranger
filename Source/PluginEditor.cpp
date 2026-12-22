@@ -1590,7 +1590,7 @@ setResizable(true, true);
     addAndMakeVisible(modulationWheelSlider);
 
     startModeSelector.addItem("START: BUTTON", 1);
-    startModeSelector.addItem("SYNC START (LEFT)", 2);
+    startModeSelector.addItem("SYNC START STOP", 2);
     startModeSelector.addItem("PLAY UNTIL STOP", 4);
     startModeSelector.setSelectedId(processor.arrangerStartMode.load() + 1, juce::dontSendNotification);
     startModeSelector.onChange = [this]() { processor.arrangerStartMode.store(startModeSelector.getSelectedId() - 1); };

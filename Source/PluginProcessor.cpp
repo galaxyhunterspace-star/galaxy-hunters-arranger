@@ -1007,11 +1007,7 @@ void GalaxyHunterOneProcessor::setPlaying(bool play) {
         currentSectionStartBeat = 0.0;
         clockTickCounter = 0;
     } else if (!play) {
-        {
-            const juce::ScopedLock lock(stateLock);
-            currentChord = DetectedChord{};
-            oneFingerRootNote = -1;
-        }
+        // Keep the last confirmed chord across ordinary stops. Panic explicitly clears it.
         if (wasPlaying)
             flushStyleNotesRequested.store(true);
         currentBeat = 0.0;
@@ -1098,11 +1094,9 @@ void GalaxyHunterOneProcessor::triggerInternalVoice(int trackIndex, int channel,
 }
 
 void GalaxyHunterOneProcessor::updateCurrentChordLocked() {
-    if (heldLeftHandNotes.empty()) {
-        currentChord = DetectedChord{};
-        oneFingerRootNote = -1;
+    // This function is called only for a non-empty, debounced note set.
+    if (heldLeftHandNotes.empty())
         return;
-    }
 
     const auto mode = static_cast<ChordRecognitionMode>(juce::jlimit(0, 1, chordMode.load()));
     if (mode == ChordRecognitionMode::OneFinger) {
@@ -1278,18 +1272,21 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     buffer.clear();
 
     // Commit a chord only after the complete left-hand note set has remained
-    // unchanged for 65 ms. The state lock also serializes virtual-key input.
+    // unchanged for 65 ms. The state lock also serializes virtual-key and MIDI input.
+    bool confirmedLeftHandRelease = false;
     {
         const juce::ScopedLock lock(stateLock);
         if (chordUpdatePending) {
             chordDebounceSamplesRemaining -= numSamples;
             if (chordDebounceSamplesRemaining <= 0) {
                 chordUpdatePending = false;
-                // Keep the most recently confirmed chord in every Start Mode while
-                // the arranger is running. A new held chord replaces it after debounce.
-                const bool keepLastChord = heldLeftHandNotes.empty() && isPlaying.load();
-                if (!keepLastChord)
+                if (heldLeftHandNotes.empty()) {
+                    // Preserve the last confirmed chord; an empty key set is not a new chord.
+                    confirmedLeftHandRelease = true;
+                } else {
                     updateCurrentChordLocked();
+                    lastConfirmedLeftHandChordNotes = heldLeftHandNotes;
+                }
             }
         }
     }
@@ -1318,8 +1315,10 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         {
             const juce::ScopedLock lock(stateLock);
             heldLeftHandNotes.clear();
+            lastConfirmedLeftHandChordNotes.clear();
             currentChord = DetectedChord{};
             oneFingerRootNote = -1;
+            chordUpdatePending = false;
         }
         leftHandStartRequest.store(false);
         lastPressedMidiNote.store(-1);
@@ -1356,7 +1355,6 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const int split = splitPoint.load();
     bool chordChanged = false;
     bool leftHandNoteOn = leftHandStartRequest.exchange(false);
-    bool leftHandHeld = false;
     {
         const juce::ScopedLock lock(stateLock);
         for (const auto metadata : midiMessages) {
@@ -1377,6 +1375,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         if (chordChanged) {
             chordUpdatePending = true;
             chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.065));
+            // A new or changing chord invalidates a release decision from an earlier block.
+            confirmedLeftHandRelease = false;
         }
     }
 
@@ -1384,9 +1384,14 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     if ((startMode == ArrangerStartMode::SyncStart ||
          startMode == ArrangerStartMode::PlayUntilStop) && leftHandNoteOn) {
         // Both keyboard-triggered modes start on the first left-hand note.
-        // The last confirmed chord is retained after key release in every Start Mode.
         if (!isPlaying.load())
             setPlaying(true);
+    }
+
+    if (startMode == ArrangerStartMode::SyncStart && confirmedLeftHandRelease) {
+        const juce::ScopedLock lock(stateLock);
+        if (heldLeftHandNotes.empty() && !chordUpdatePending)
+            setPlaying(false);
     }
 
     bool anySolo = false;
@@ -1473,11 +1478,11 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     std::set<int> chordNotes;
                     {
                         const juce::ScopedLock lock(stateLock);
-                        chordNotes = heldLeftHandNotes;
+                        chordNotes = lastConfirmedLeftHandChordNotes;
                     }
 
-                    // If no keys are currently held (for example PLAY UNTIL STOP),
-                    // preserve the established style-note fallback behaviour.
+                    // Use the last complete, debounced chord after key release in all Start Modes.
+                    // The single-note fallback is only for playback before any chord has been confirmed.
                     if (chordNotes.empty()) {
                         chordNotes.insert(transposeNoteSTT(ev.noteNumber, ev.midiChannel, trk));
                     } else {
