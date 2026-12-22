@@ -1073,7 +1073,7 @@ int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackInd
     }
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
     return juce::jlimit(0, 127, note + chordShift + qualityShift + masterTranspose.load()
-        + juce::jlimit(-3, 3, tracks[idx].octaveTranspose.load()) * 12);
+        + static_cast<int64_t>(tracks[idx].octaveTranspose.load()) * 12);
 }
 
 void TyrosArrangerProcessor::advanceSectionAtBarBoundary() {
@@ -1573,7 +1573,7 @@ void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
         t->setAttribute("solo", tracks[i].solo.load() ? 1 : 0);
         t->setAttribute("volume", tracks[i].volume.load());
         t->setAttribute("pan", tracks[i].pan.load());
-        t->setAttribute("transposeOctaves", juce::jlimit(-3, 3, tracks[i].octaveTranspose.load()));
+        t->setAttribute("transposeOctaves",tracks[i].octaveTranspose.load());
         t->setAttribute("pluginName", tracks[i].hostedPluginName);
     }
     copyXmlToBinary(state, destData);
@@ -1631,6 +1631,6 @@ void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInByt
         const int octaves = t->hasAttribute("transposeOctaves")
             ? t->getIntAttribute("transposeOctaves", 0)
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
-        tracks[idx].octaveTranspose.store(juce::jlimit(-3, 3, octaves));
+        tracks[idx].octaveTranspose.store(octaves);
     }
 }

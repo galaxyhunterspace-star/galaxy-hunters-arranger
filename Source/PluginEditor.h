@@ -284,7 +284,8 @@ private:
     juce::ToggleButton dawSyncButton{"TEMPO SYNC"};
     SpringReturnPitchSlider pitchWheelSlider;
     juce::Slider modulationWheelSlider;
-    std::array<juce::ComboBox, 24> octaveTransposeSelectors;
+    std::array<juce::TextButton,24> octaveDownButtons;
+    std::array<juce::TextButton,24> octaveUpButtons;
     std::array<juce::TextButton, 24> pluginSelectButtons;
     std::array<juce::DrawableButton, 24> pluginOpenButtons;
 

@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include <limits>
+#include <utility>
 
 namespace {
 int gArrangerSkin = 0;
@@ -870,10 +872,44 @@ public:
     void closeButtonPressed() override { setVisible(false); }
 
 private:
-    class Content final : public juce::Component, private juce::ListBoxModel {
+    class Content final : public juce::Component {
+    class PianoRoll final : public juce::Component {
+    public:
+        using EventsProvider=std::function<std::vector<StyleEvent>*()>;
+        using ChannelProvider=std::function<int()>;
+        using SelectionCallback=std::function<void(int)>;
+        using ChangeCallback=std::function<void()>;
+        void setCallbacks(EventsProvider e,ChannelProvider c,SelectionCallback s,ChangeCallback ch){getEvents=std::move(e);getChannel=std::move(c);onSelection=std::move(s);onChanged=std::move(ch);}
+        void setSectionBars(int bars){setSize(keyWidth+juce::jlimit(1,255,bars)*4*beatWidth+2,headerHeight+128*rowHeight+2);repaint();}
+        void setSelectedEvent(int i){selectedEvent=i;repaint();}
+        void refresh(){repaint();}
+        void paint(juce::Graphics& g) override {
+            g.fillAll(juce::Colour(0xff0b1118));g.setColour(juce::Colour(0xff1a2734));g.fillRect(0,0,getWidth(),headerHeight);
+            g.setColour(juce::Colour(0xffd5e5f4));g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));g.drawText("PIANO KEYS",3,2,keyWidth-6,headerHeight-4,juce::Justification::centred);
+            for(int n=127;n>=0;--n){int y=headerHeight+(127-n)*rowHeight,pc=n%12;bool black=pc==1||pc==3||pc==6||pc==8||pc==10;
+                g.setColour(black?juce::Colour(0xff111a23):juce::Colour(0xff17232e));g.fillRect(keyWidth,y,getWidth()-keyWidth,rowHeight);
+                g.setColour(juce::Colour(0xff263746));g.drawHorizontalLine(y+rowHeight-1,(float)keyWidth,(float)getWidth());
+                g.setColour(black?juce::Colour(0xff101820):juce::Colour(0xff202d39));g.fillRect(0,y,keyWidth-1,rowHeight);
+                if(pc==0){static const char* names[12]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};g.setColour(juce::Colour(0xffc7d5e2));g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));g.drawText(juce::String(names[pc])+juce::String(n/12-1),5,y,keyWidth-9,rowHeight,juce::Justification::centredLeft);}
+                else if(!black){g.setColour(juce::Colour(0xff718394));g.setFont(juce::Font(juce::FontOptions(7.0f)));g.drawText(juce::String(n),5,y,keyWidth-9,rowHeight,juce::Justification::centredLeft);}
+            }
+            int beats=juce::jmax(1,(getWidth()-keyWidth)/beatWidth);for(int b=0;b<=beats;++b){int x=keyWidth+b*beatWidth;bool bar=b%4==0;g.setColour(bar?juce::Colour(0xff607487):juce::Colour(0xff344553));g.drawVerticalLine(x,0.0f,(float)getHeight());if(bar){g.setColour(juce::Colour(0xffd5e5f4));g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));g.drawText("BAR "+juce::String(b/4+1),x+4,2,beatWidth*4-8,headerHeight-4,juce::Justification::centredLeft);}}
+            auto* evs=getEvents?getEvents():nullptr;int ch=getChannel?getChannel():1;if(evs==nullptr)return;
+            for(size_t i=0;i<evs->size();++i){const auto& ev=(*evs)[i];if(ev.midiChannel!=ch)continue;float x=keyWidth+(float)ev.beatOffset*beatWidth,y=(float)(headerHeight+(127-ev.noteNumber)*rowHeight+1),w=juce::jmax(5.0f,(float)ev.durationBeats*beatWidth-2.0f);juce::Rectangle<float> r(x,y,w,rowHeight-2.0f);bool sel=(int)i==selectedEvent;g.setColour(sel?juce::Colour(0xffffc36a):juce::Colour(0xff28a9d8));g.fillRoundedRectangle(r,2.0f);g.setColour(sel?juce::Colour(0xffffedc2):juce::Colour(0xff8bdcff));g.drawRoundedRectangle(r,2.0f,sel?1.5f:0.8f);}
+        }
+        void mouseDown(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;int n=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight)),ch=getChannel?getChannel():1;selectedEvent=-1;
+            for(int i=(int)evs->size()-1;i>=0;--i){const auto& ev=(*evs)[(size_t)i];if(ev.midiChannel!=ch||ev.noteNumber!=n)continue;float l=keyWidth+(float)ev.beatOffset*beatWidth,r=l+(float)ev.durationBeats*beatWidth;if(e.x>=l-2&&e.x<=r+2){selectedEvent=i;dragMode=e.x>=r-7?DragMode::Resize:DragMode::Move;dragStart=e.position;originalEvent=ev;break;}}
+            if(onSelection)onSelection(selectedEvent);repaint();}
+        void mouseDrag(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||selectedEvent<0||selectedEvent>=(int)evs->size())return;auto& ev=(*evs)[(size_t)selectedEvent];float db=(e.position.x-dragStart.x)/(float)beatWidth;int dn=juce::roundToInt((dragStart.y-e.position.y)/(float)rowHeight);if(dragMode==DragMode::Resize)ev.durationBeats=juce::jmax(0.0625,originalEvent.durationBeats+db);else{ev.beatOffset=juce::jmax(0.0,originalEvent.beatOffset+db);ev.noteNumber=juce::jlimit(0,127,originalEvent.noteNumber+dn);}repaint();if(onChanged)onChanged();}
+        void mouseDoubleClick(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;StyleEvent ev;ev.midiChannel=getChannel?getChannel():1;ev.trackIndex=ev.midiChannel-1;float beat=(e.x-keyWidth)/(float)beatWidth;ev.beatOffset=std::floor(beat*4.0f+0.5f)/4.0f;ev.durationBeats=0.5;ev.noteNumber=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight));ev.velocity=90;evs->push_back(ev);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();}
+    private:
+        enum class DragMode{Move,Resize};static constexpr int keyWidth=58,headerHeight=26,beatWidth=42,rowHeight=12;
+        EventsProvider getEvents;ChannelProvider getChannel;SelectionCallback onSelection;ChangeCallback onChanged;int selectedEvent=-1;DragMode dragMode=DragMode::Move;juce::Point<float> dragStart;StyleEvent originalEvent;
+    };
+
     public:
         Content(TyrosArrangerProcessor& p, std::function<void()> onChanged)
-            : proc(p), changed(std::move(onChanged)), eventList("STYLE EVENTS", this) {
+            : proc(p), changed(std::move(onChanged)) {
             addAndMakeVisible(sectionLabel); sectionLabel.setText("SECTION", juce::dontSendNotification);
             addAndMakeVisible(sectionBox);
             static const char* names[kStyleSectionCount] = {
@@ -902,10 +938,15 @@ private:
                 markChanged();
             };
 
-            addAndMakeVisible(eventList);
-            eventList.setRowHeight(24);
-            eventList.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff0d141c));
-            eventList.setColour(juce::ListBox::outlineColourId, juce::Colour(0xff344454));
+            addAndMakeVisible(pianoViewport);
+            pianoViewport.setViewedComponent(&pianoRoll,false);
+            pianoViewport.setScrollBarsShown(true,true);
+            pianoRoll.setCallbacks(
+                [this]()->std::vector<StyleEvent>*{return &proc.styleParser.sections[(size_t)selectedSection()].events;},
+                [this](){return juce::jlimit(1,16,trackBox.getSelectedId());},
+                [this](int index){selectedEventIndex=index;loadSelectedEvent();},
+                [this](){markChanged();});
+            pianoRoll.setSectionBars(1);
 
             auto setupField = [this](juce::Label& label, juce::TextEditor& editor,
                                      const juce::String& name) {
@@ -915,11 +956,13 @@ private:
                 editor.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0d141c));
                 editor.setColour(juce::TextEditor::textColourId, juce::Colours::white);
                 editor.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff344454));
-                editor.onReturnKey = [this]() { applyEventEdits(); applySectionLength(); };
-                editor.onFocusLost = [this]() { applyEventEdits(); applySectionLength(); };
+                editor.onReturnKey=[this](){applyEventEdits();};
+                editor.onFocusLost=[this](){applyEventEdits();};
             };
-            setupField(barsLabel, barsEditor, "SECTION LENGTH (BARS)");
-            setupField(beatLabel, beatEditor, "BEAT OFFSET");
+            setupField(barsLabel,barsEditor,"SECTION LENGTH (BARS)");
+            barsEditor.onReturnKey=[this](){applySectionLength();markChanged();refreshPianoRollSize();};
+            barsEditor.onFocusLost=[this](){applySectionLength();markChanged();refreshPianoRollSize();};
+            setupField(beatLabel,beatEditor,"BEAT OFFSET");
             setupField(durationLabel, durationEditor, "NOTE LENGTH (BEATS)");
             setupField(noteLabel, noteEditor, "NOTE NUMBER (0-127)");
             setupField(velocityLabel, velocityEditor, "VELOCITY (1-127)");
@@ -994,14 +1037,14 @@ private:
                 e.beatOffset = s.events.empty() ? 0.0 : s.events.back().beatOffset + 0.5;
                 e.durationBeats = 0.5;
                 s.events.push_back(e);
-                refreshList(true); eventList.selectRow(static_cast<int>(visibleEvents.size()) - 1);
-                refreshSectionLength(); markChanged();
+                refreshList(false);selectedEventIndex=(int)s.events.size()-1;
+                pianoRoll.setSelectedEvent(selectedEventIndex);loadSelectedEvent();
+                refreshSectionLength();refreshPianoRollSize();markChanged();
             };
             removeEventButton.onClick = [this]() {
-                const int row = eventList.getSelectedRow();
-                if (row < 0 || row >= static_cast<int>(visibleEvents.size())) return;
-                auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
-                events.erase(events.begin() + static_cast<std::ptrdiff_t>(visibleEvents[static_cast<size_t>(row)]));
+                auto& events=proc.styleParser.sections[(size_t)selectedSection()].events;
+                if(selectedEventIndex<0||selectedEventIndex>=(int)events.size())return;
+                events.erase(events.begin()+selectedEventIndex);selectedEventIndex=-1;
                 refreshList(true); markChanged();
             };
             saveButton.onClick = [this]() { saveStyle(); };
@@ -1014,14 +1057,14 @@ private:
             g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(8.0f), 8.0f, 1.0f);
             g.setColour(juce::Colour(0xffd5e5f4));
             g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-            g.drawText("SECTION AND MIDI EVENT EDITOR", 18, 8, getWidth() - 36, 24, juce::Justification::centredLeft);
+            g.drawText("YAMAHA STYLE EDITOR — PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
         }
         void resized() override {
             const int w = getWidth();
             sectionLabel.setBounds(18, 42, 75, 24); sectionBox.setBounds(96, 42, 150, 24);
             trackLabel.setBounds(264, 42, 145, 24); trackBox.setBounds(412, 42, 90, 24);
             programLabel.setBounds(520, 42, 92, 24); programBox.setBounds(616, 42, 160, 24);
-            eventList.setBounds(18, 82, juce::jmax(450, w - 390), getHeight() - 196);
+            pianoViewport.setBounds(18,82,juce::jmax(450,w-390),getHeight()-196);
             const int rightX = juce::jmax(485, w - 348);
             const int fieldW = 300;
             int y = 88;
@@ -1062,7 +1105,8 @@ private:
         }
         void refreshSectionLength() {
             const auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
-            barsEditor.setText(juce::String(juce::jmax(1, s.lengthBars)), juce::dontSendNotification);
+            barsEditor.setText(juce::String(juce::jmax(1,s.lengthBars)),juce::dontSendNotification);
+            refreshPianoRollSize();
         }
         void applySectionLength() {
             auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
@@ -1074,34 +1118,32 @@ private:
             const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
             for (size_t i = 0; i < events.size(); ++i)
                 if (events[i].midiChannel == channel) visibleEvents.push_back(i);
-            eventList.updateContent();
-            if (selectFirst && !visibleEvents.empty()) eventList.selectRow(0);
-            else if (visibleEvents.empty()) clearFields();
-            repaint();
+            if(selectFirst&&!visibleEvents.empty()){selectedEventIndex=(int)visibleEvents.front();loadSelectedEvent();}
+            else if(visibleEvents.empty()){selectedEventIndex=-1;clearFields();}
+            pianoRoll.setSelectedEvent(selectedEventIndex);pianoRoll.refresh();repaint();
         }
-        void clearFields() { beatEditor.clear(); durationEditor.clear(); noteEditor.clear(); velocityEditor.clear(); }
-        void loadSelectedEvent() {
-            const int row = eventList.getSelectedRow();
-            if (row < 0 || row >= static_cast<int>(visibleEvents.size())) { clearFields(); return; }
-            const auto& e = proc.styleParser.sections[static_cast<size_t>(selectedSection())]
-                .events[visibleEvents[static_cast<size_t>(row)]];
+        void clearFields(){beatEditor.clear();durationEditor.clear();noteEditor.clear();velocityEditor.clear();}
+        void refreshPianoRollSize(){pianoRoll.setSectionBars(proc.styleParser.sections[(size_t)selectedSection()].lengthBars);}
+        void loadSelectedEvent(){
+            const auto& events=proc.styleParser.sections[(size_t)selectedSection()].events;
+            if(selectedEventIndex<0||selectedEventIndex>=(int)events.size()){clearFields();return;}
+            const auto& e=events[(size_t)selectedEventIndex];
             beatEditor.setText(juce::String(e.beatOffset, 3), juce::dontSendNotification);
             durationEditor.setText(juce::String(e.durationBeats, 3), juce::dontSendNotification);
             noteEditor.setText(juce::String(e.noteNumber), juce::dontSendNotification);
             velocityEditor.setText(juce::String(e.velocity), juce::dontSendNotification);
         }
         void applyEventEdits() {
-            const int row = eventList.getSelectedRow();
-            if (row < 0 || row >= static_cast<int>(visibleEvents.size())) return;
-            auto& e = proc.styleParser.sections[static_cast<size_t>(selectedSection())]
-                .events[visibleEvents[static_cast<size_t>(row)]];
+            auto& events=proc.styleParser.sections[(size_t)selectedSection()].events;
+            if(selectedEventIndex<0||selectedEventIndex>=(int)events.size())return;
+            auto& e=events[(size_t)selectedEventIndex];
             e.beatOffset = juce::jmax(0.0, beatEditor.getText().getDoubleValue());
             e.durationBeats = juce::jlimit(0.01, 256.0, durationEditor.getText().getDoubleValue());
             e.noteNumber = juce::jlimit(0, 127, noteEditor.getText().getIntValue());
             e.velocity = juce::jlimit(1, 127, velocityEditor.getText().getIntValue());
             e.midiChannel = juce::jlimit(1, 16, trackBox.getSelectedId());
             e.trackIndex = e.midiChannel - 1;
-            eventList.updateContent(); markChanged();
+            pianoRoll.refresh();markChanged();
         }
         void openStyle() {
             chooser = std::make_unique<juce::FileChooser>("Open Yamaha style", juce::File{},
@@ -1146,29 +1188,13 @@ private:
                     }
                 });
         }
-        int getNumRows() override { return static_cast<int>(visibleEvents.size()); }
-        void paintListBoxItem(int row, juce::Graphics& g, int width, int height, bool selected) override {
-            if (row < 0 || row >= static_cast<int>(visibleEvents.size())) return;
-            const auto& e = proc.styleParser.sections[static_cast<size_t>(selectedSection())]
-                .events[visibleEvents[static_cast<size_t>(row)]];
-            g.fillAll(selected ? juce::Colour(0xff21435c)
-                : (row % 2 ? juce::Colour(0xff111b25) : juce::Colour(0xff172431)));
-            g.setColour(juce::Colour(0xffdce9f5));
-            g.setFont(juce::Font(juce::FontOptions(10.5f)));
-            g.drawText("Beat " + juce::String(e.beatOffset, 2)
-                + "    Len " + juce::String(e.durationBeats, 2)
-                + "    Note " + juce::String(e.noteNumber)
-                + "    Vel " + juce::String(e.velocity)
-                + "    CH " + juce::String(e.midiChannel),
-                8, 0, width - 16, height, juce::Justification::centredLeft);
-        }
-        void selectedRowsChanged(int) override { loadSelectedEvent(); }
+
 
         TyrosArrangerProcessor& proc;
         std::function<void()> changed;
         juce::Label sectionLabel, trackLabel, programLabel;
-        juce::ComboBox sectionBox, trackBox, programBox;
-        juce::ListBox eventList;
+        juce::ComboBox sectionBox,trackBox,programBox;
+        PianoRoll pianoRoll;juce::Viewport pianoViewport;int selectedEventIndex=-1;
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
         juce::TextButton openButton, newButton, addSectionButton, removeSectionButton,
@@ -1529,23 +1555,11 @@ setResizable(true, true);
         addAndMakeVisible(panSliders[i]);
         addAndMakeVisible(panValueLabels[i]);
 
-        for (int octaves = -3; octaves <= 3; ++octaves) {
-            const int itemId = octaves + 4;
-            octaveTransposeSelectors[i].addItem(octaves > 0 ? "+" + juce::String(octaves) : juce::String(octaves), itemId);
-        }
-        octaveTransposeSelectors[i].setSelectedId(
-            juce::jlimit(-3, 3, processor.tracks[i].octaveTranspose.load()) + 4, juce::dontSendNotification);
-        octaveTransposeSelectors[i].setTooltip("TRACK TRANSPOSE: -3 to +3 octaves; zero is centre; rhythm tracks locked");
-        octaveTransposeSelectors[i].onChange = [this, i]() {
-            const int trk = getBoundTrackForSlot(i);
-            if (i < getActiveStyleTrackCount()) {
-                const int channel = styleTrackIndices[static_cast<size_t>(i)] - 8 + 1;
-                if (processor.styleParser.isPercussionChannel(channel)) return;
-            }
-            processor.tracks[trk].octaveTranspose.store(
-                juce::jlimit(-3, 3, octaveTransposeSelectors[i].getSelectedId() - 4));
-        };
-        addAndMakeVisible(octaveTransposeSelectors[i]);
+        octaveDownButtons[i].setButtonText("▼");octaveUpButtons[i].setButtonText("▲");
+        octaveDownButtons[i].setTooltip("TRANSPOSE BY OCTAVE: down one octave");octaveUpButtons[i].setTooltip("TRANSPOSE BY OCTAVE: up one octave");
+        octaveDownButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n>std::numeric_limits<int>::min()&&!v.compare_exchange_weak(n,n-1)){}};
+        octaveUpButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n<std::numeric_limits<int>::max()&&!v.compare_exchange_weak(n,n+1)){}};
+        addAndMakeVisible(octaveDownButtons[i]);addAndMakeVisible(octaveUpButtons[i]);
 
         pluginSelectButtons[i].setButtonText(processor.tracks[i].hostedPluginName);
         pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i)); };
@@ -2282,7 +2296,7 @@ void TyrosArrangerEditor::paint(juce::Graphics& g) {
             g.setColour(palette.panelEdge);
 
             g.setColour(palette.parameterAccent);
-            g.setFont(juce::Font(juce::FontOptions(7.2f).withStyle("Bold")));
+            g.setFont(juce::Font(juce::FontOptions(caption.length()>14?6.0f:7.2f).withStyle("Bold")));
             g.drawText(caption, tag.toNearestInt().reduced(3, 0), juce::Justification::centredLeft);
         };
         drawParameterTag("CHANNEL", 112);
@@ -2290,7 +2304,7 @@ void TyrosArrangerEditor::paint(juce::Graphics& g) {
         drawParameterTag("SOLO / MUTE", 150, 19);
         drawParameterTag("LEVEL", 178);
         drawParameterTag("PANORAMA", 294);
-        drawParameterTag("TRANSPOSE", 324);
+        drawParameterTag("TRANSPOSE BY OCTAVE",324);
         drawParameterTag("INSTRUMENT", 354);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
         g.setColour(palette.primaryText);
@@ -2371,7 +2385,9 @@ void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
     const float scaleY = getHeight() / 704.0f;
     const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f;
     const float oy = (getHeight() - 704.0f * scaleY) * 0.5f;
-    g.addTransform(juce::AffineTransform(scaleX, 0.0f, ox, 0.0f, scaleY, oy));
+    g.addTransform(juce::AffineTransform(scaleX,0.0f,ox,0.0f,scaleY,oy));
+    const std::pair<float,float> mixerRows[]={{112,16},{130,16},{150,19},{178,12},{294,16},{324,18},{354,20}};
+    for(size_t r=0;r<7;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
     // Dedicated caption sits above the physical TEMPO SYNC switch.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
@@ -2379,9 +2395,7 @@ void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
     g.fillEllipse(1433.0f, 413.0f, 6.0f, 6.0f);
 
-    g.setColour(palette.accent.withAlpha(0.92f));
-    for (const float y : { 129.0f, 149.0f, 175.0f, 291.0f, 323.0f, 377.0f })
-        g.drawLine(478.0f, y, 1530.0f, y, 1.15f);
+    // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
     {
         const int bpm = juce::jlimit(40, 260, juce::roundToInt(processor.tempoBPM.load()));
@@ -2624,13 +2638,10 @@ void TyrosArrangerEditor::resized() {
         panValueLabels[i].setVisible(true);
         panSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 184.0f, colW - 10.0f, 20.0f));
         panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 204.0f, colW - 6.0f, 12.0f));
-        octaveTransposeSelectors[i].setVisible(true);
-        octaveTransposeSelectors[i].setSelectedId(
-            juce::jlimit(-3, 3, processor.tracks[trk].octaveTranspose.load()) + 4,
-            juce::dontSendNotification);
-        const float transposeWidth = juce::jmax(22.0f, (colW - 10.0f) * 0.5f);
-        octaveTransposeSelectors[i].setBounds(toScreen(
-            tx + (colW - transposeWidth) * 0.5f, mixY + 216.0f, transposeWidth, 18.0f));
+        octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
+        const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
+        octaveDownButtons[i].setBounds(toScreen(tx+3.0f,mixY+216.0f,tw,18.0f));
+        octaveUpButtons[i].setBounds(toScreen(tx+5.0f+tw,mixY+216.0f,tw,18.0f));
         pluginSelectButtons[i].setVisible(true);
         pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
         pluginSelectButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 239.0f, colW - 6.0f, 20.0f));
