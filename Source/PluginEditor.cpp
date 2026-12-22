@@ -1199,13 +1199,13 @@ setResizable(true, true);
         addAndMakeVisible(panSliders[i]);
         addAndMakeVisible(panValueLabels[i]);
 
-        for (int octaves = -2; octaves <= 2; ++octaves) {
-            const int itemId = octaves + 3;
+        for (int octaves = -3; octaves <= 3; ++octaves) {
+            const int itemId = octaves + 4;
             octaveTransposeSelectors[i].addItem(octaves > 0 ? "+" + juce::String(octaves) : juce::String(octaves), itemId);
         }
         octaveTransposeSelectors[i].setSelectedId(
-            juce::jlimit(-2, 2, processor.tracks[i].octaveTranspose.load()) + 3, juce::dontSendNotification);
-        octaveTransposeSelectors[i].setTooltip("TRACK TRANSPOSE: -2 to +2 octaves; rhythm tracks locked");
+            juce::jlimit(-3, 3, processor.tracks[i].octaveTranspose.load()) + 4, juce::dontSendNotification);
+        octaveTransposeSelectors[i].setTooltip("TRACK TRANSPOSE: -3 to +3 octaves; zero is centre; rhythm tracks locked");
         octaveTransposeSelectors[i].onChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
             if (i < getActiveStyleTrackCount()) {
@@ -1213,7 +1213,7 @@ setResizable(true, true);
                 if (processor.styleParser.isPercussionChannel(channel)) return;
             }
             processor.tracks[trk].octaveTranspose.store(
-                juce::jlimit(-2, 2, octaveTransposeSelectors[i].getSelectedId() - 3));
+                juce::jlimit(-3, 3, octaveTransposeSelectors[i].getSelectedId() - 4));
         };
         addAndMakeVisible(octaveTransposeSelectors[i]);
 
