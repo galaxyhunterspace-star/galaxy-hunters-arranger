@@ -4,6 +4,7 @@
 #include "StyleParser.h"
 #include "StyParser.h"
 #include <array>
+#include <cstdint>
 #include <atomic>
 #include <set>
 #include <vector>
@@ -28,6 +29,7 @@ struct HostedTrackSlot {
     juce::String pendingPluginStateIdentifier;
     juce::String pendingPluginStateBase64;
     std::unique_ptr<juce::AudioPluginInstance> pluginInstance;
+    bool pluginPrepared = false; // guarded by pluginInstanceLock
     juce::MidiBuffer pendingMidi;
     std::atomic<int> pendingProgramBankMsb{0};
     std::atomic<int> pendingProgramBankLsb{0};
@@ -94,6 +96,7 @@ public:
     static bool isInstrumentPlugin(const juce::PluginDescription& desc);
     void filterKnownPluginsToInstrumentsOnly();
     void scanDefaultVst3Plugins(bool onlyNew = false);
+    void scanDefaultVst3PluginsAsync(bool onlyNew = false, std::function<void()> completion = {});
     bool loadPluginForTrack(int trackIndex, const juce::PluginDescription& desc,
                             std::function<void(bool, juce::String)> completion = {});
     bool selectBestProgramForTrack(int trackIndex, const juce::String& instrumentHint,
@@ -184,6 +187,9 @@ private:
     juce::CriticalSection pluginInstanceLock;
     juce::CriticalSection pluginLoadLock;
     juce::ThreadPool pluginLoadThread{ 1 };
+    juce::ThreadPool pluginScanThread{ 1 };
+    std::atomic<bool> shuttingDown{false};
+    std::array<std::atomic<std::uint64_t>, 24> pluginLoadGeneration{};
     std::array<std::atomic<bool>, 24> pluginLoading{};
 
     struct SynthVoice {

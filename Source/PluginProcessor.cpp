@@ -127,15 +127,40 @@ TyrosArrangerProcessor::TyrosArrangerProcessor()
 }
 
 TyrosArrangerProcessor::~TyrosArrangerProcessor() {
+    // Prevent new work first, then cancel scanning and loading before touching hosted instances.
+    shuttingDown.store(true);
+    requestStopPluginScan();
+    pluginScanThread.removeAllJobs(true, -1);
     pluginLoadThread.removeAllJobs(true, -1);
     clearAllHostedPlugins();
 }
 
+void TyrosArrangerProcessor::scanDefaultVst3PluginsAsync(bool onlyNew, std::function<void()> completion) {
+    if (shuttingDown.load())
+        return;
+
+    pluginScanThread.addJob([this, onlyNew, completion = std::move(completion)]() mutable {
+        if (shuttingDown.load())
+            return;
+        scanDefaultVst3Plugins(onlyNew);
+        if (completion && !shuttingDown.load()) {
+            juce::MessageManager::callAsync([completion = std::move(completion)]() mutable {
+                completion();
+            });
+        }
+    });
+}
+
 void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
-    if (isScanningPlugins.exchange(true))
+    if (shuttingDown.load() || isScanningPlugins.exchange(true))
         return;
 
     stopPluginScanRequested.store(false);
+    if (shuttingDown.load()) {
+        stopPluginScanRequested.store(true);
+        isScanningPlugins.store(false);
+        return;
+    }
     lastPluginError.clear();
     scanFailureDetails.clear();
     setCurrentScanningPlugin(onlyNew ? "Preparing scan of new VSTi..." : "Preparing scan...");
@@ -218,7 +243,7 @@ void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
                 ? juce::StringArray{}
                 : vst3Format->searchPathsForPlugins(searchPaths, true, false);
             for (const auto& candidate : candidates) {
-                if (stopPluginScanRequested.load()) { scanWasCancelled = true; break; }
+                if ((stopPluginScanRequested.load() || shuttingDown.load())) { scanWasCancelled = true; break; }
                 if (onlyNew && isKnownModule(candidate, "VST3")) {
                     ++skippedKnownVst3;
                     continue;
@@ -304,7 +329,7 @@ void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
 
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
         // 2. Skanowanie VST2 (.dll); pomiń tę fazę, jeśli użytkownik zatrzymał skanowanie VST3.
-        if (scanFailureDetails.isEmpty() && !stopPluginScanRequested.load()) if (auto* vst2Format = [&]() -> juce::AudioPluginFormat* {
+        if (scanFailureDetails.isEmpty() && !(stopPluginScanRequested.load() || shuttingDown.load())) if (auto* vst2Format = [&]() -> juce::AudioPluginFormat* {
                 for (int i = 0; i < pluginFormatManager.getNumFormats(); ++i) {
                     auto* format = pluginFormatManager.getFormat(i);
                     if (format != nullptr
@@ -325,7 +350,7 @@ void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
 
             const auto dllCandidates = vst2Format->searchPathsForPlugins(vst2Paths, true, false);
             for (const auto& candidate : dllCandidates) {
-                if (stopPluginScanRequested.load()) { scanWasCancelled = true; break; }
+                if ((stopPluginScanRequested.load() || shuttingDown.load())) { scanWasCancelled = true; break; }
                 if (onlyNew && isKnownModule(candidate, "VST")) {
                     ++skippedKnownVst2;
                     continue;
@@ -382,7 +407,7 @@ void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
         lastPluginError = "VST3/VST2 scan aborted due to format or file error.";
     }
 
-    scanWasCancelled = scanWasCancelled || stopPluginScanRequested.load();
+    scanWasCancelled = scanWasCancelled || (stopPluginScanRequested.load() || shuttingDown.load());
 
     {
         const juce::ScopedLock publishLock(pluginLoadLock);
@@ -550,26 +575,43 @@ void TyrosArrangerProcessor::filterKnownPluginsToInstrumentsOnly() {
 
 bool TyrosArrangerProcessor::loadPluginForTrack(int trackIndex, const juce::PluginDescription& desc,
                                                 std::function<void(bool, juce::String)> completion) {
-    if (trackIndex < 0 || trackIndex >= 24) {
-        if (completion) completion(false, "Invalid track number.");
+    if (trackIndex < 0 || trackIndex >= 24 || shuttingDown.load()) {
+        if (completion) completion(false, "Plugin loading is unavailable during shutdown.");
         return false;
     }
-    pluginLoading[static_cast<size_t>(trackIndex)].store(true);
-    pluginLoadThread.addJob([this, trackIndex, desc, completion]() {
+
+    const auto index = static_cast<size_t>(trackIndex);
+    const auto generation = pluginLoadGeneration[index].fetch_add(1) + 1;
+    pluginLoading[index].store(true);
+
+    pluginLoadThread.addJob([this, trackIndex, index, generation, desc, completion = std::move(completion)]() mutable {
         juce::String errorMessage;
         std::unique_ptr<juce::AudioPluginInstance> instance;
-        {
-            const juce::ScopedLock lock(pluginLoadLock);
-            instance = pluginFormatManager.createPluginInstance(desc, currentSampleRate, currentBlockSize, errorMessage);
+
+        if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
+            const juce::ScopedLock formatLock(pluginLoadLock);
+            if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation)
+                instance = pluginFormatManager.createPluginInstance(desc, currentSampleRate, currentBlockSize, errorMessage);
         }
+
         bool ok = false;
-        if (instance != nullptr) {
+        if (instance != nullptr && !shuttingDown.load()
+            && pluginLoadGeneration[index].load() == generation) {
             instance->enableAllBuses();
             instance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
             instance->prepareToPlay(currentSampleRate, currentBlockSize);
-            {
-                const juce::ScopedLock lock(pluginInstanceLock);
-                auto& slot = tracks[static_cast<size_t>(trackIndex)];
+
+            const juce::ScopedLock instanceLock(pluginInstanceLock);
+            auto& slot = tracks[index];
+            // A remove/reload request may have arrived while createPluginInstance/prepareToPlay ran.
+            if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
+                if (slot.pluginInstance != nullptr) {
+                    if (slot.pluginPrepared)
+                        slot.pluginInstance->releaseResources();
+                    slot.pluginPrepared = false;
+                    slot.pluginInstance.reset();
+                }
+
                 const auto identifier = desc.createIdentifierString();
                 if (slot.pendingPluginStateBase64.isNotEmpty()
                     && (slot.pendingPluginStateIdentifier.isEmpty()
@@ -581,14 +623,24 @@ bool TyrosArrangerProcessor::loadPluginForTrack(int trackIndex, const juce::Plug
                     }
                 }
                 slot.pluginInstance = std::move(instance);
+                slot.pluginPrepared = true;
                 slot.hostedPluginName = desc.name;
                 slot.hostedPluginIdentifier = identifier;
+                ok = true;
             }
-            ok = true;
         }
-        pluginLoading[static_cast<size_t>(trackIndex)].store(false);
-        if (completion) {
-            juce::MessageManager::callAsync([completion, ok, errorMessage]() {
+
+        // If this request became stale, release its prepared instance without publishing it.
+        if (instance != nullptr) {
+            instance->releaseResources();
+            instance.reset();
+        }
+
+        if (pluginLoadGeneration[index].load() == generation)
+            pluginLoading[index].store(false);
+
+        if (completion && !shuttingDown.load()) {
+            juce::MessageManager::callAsync([completion = std::move(completion), ok, errorMessage]() mutable {
                 completion(ok, errorMessage);
             });
         }
@@ -828,12 +880,24 @@ bool TyrosArrangerProcessor::isPluginLoadingForTrack(int trackIndex) const {
 
 void TyrosArrangerProcessor::clearPluginForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
+    const auto index = static_cast<size_t>(trackIndex);
+    // Invalidate any in-flight load before acquiring the instance lock. The loader rechecks
+    // this generation under the same lock before it can publish a newly created instrument.
+    pluginLoadGeneration[index].fetch_add(1);
+    pluginLoading[index].store(false);
+
     const juce::ScopedLock lock(pluginInstanceLock);
-    if (tracks[trackIndex].pluginInstance != nullptr) {
-        tracks[trackIndex].pluginInstance->releaseResources();
-        tracks[trackIndex].pluginInstance.reset();
+    auto& slot = tracks[index];
+    if (slot.pluginInstance != nullptr) {
+        if (slot.pluginPrepared)
+            slot.pluginInstance->releaseResources();
+        slot.pluginPrepared = false;
+        slot.pluginInstance.reset();
     }
-    tracks[trackIndex].hostedPluginName = "INT";
+    slot.pendingMidi.clear();
+    slot.pendingProgramChange.store(false);
+    slot.hostedPluginName = "INT";
+    slot.hostedPluginIdentifier.clear();
 }
 
 void TyrosArrangerProcessor::clearAllHostedPlugins() {
@@ -1110,9 +1174,12 @@ void TyrosArrangerProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     const juce::ScopedLock lock(pluginInstanceLock);
     for (auto& t : tracks) {
         if (t.pluginInstance != nullptr) {
+            if (t.pluginPrepared)
+                t.pluginInstance->releaseResources();
             t.pluginInstance->enableAllBuses();
             t.pluginInstance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
             t.pluginInstance->prepareToPlay(currentSampleRate, currentBlockSize);
+            t.pluginPrepared = true;
         }
     }
 }
@@ -1120,8 +1187,10 @@ void TyrosArrangerProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
 void TyrosArrangerProcessor::releaseResources() {
     const juce::ScopedLock lock(pluginInstanceLock);
     for (auto& t : tracks) {
-        if (t.pluginInstance != nullptr)
+        if (t.pluginInstance != nullptr && t.pluginPrepared) {
             t.pluginInstance->releaseResources();
+            t.pluginPrepared = false;
+        }
     }
 }
 

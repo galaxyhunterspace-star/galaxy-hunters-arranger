@@ -1629,6 +1629,7 @@ void TyrosArrangerEditor::openStyleEditorWindow(int midiChannel) {
 }
 
 TyrosArrangerEditor::~TyrosArrangerEditor() {
+    processor.requestStopPluginScan();
     styleEditorWindow.reset();
     for (auto& window : pluginEditorWindows) window.reset();
     optionsWindow.reset();
@@ -1688,22 +1689,19 @@ void TyrosArrangerEditor::triggerAsyncScan(bool onlyNew) {
     scanPluginsBtn.setEnabled(true);
     scanPluginsBtn.setButtonText("STOP SCAN");
     juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
-    juce::Thread::launch([safeThis, onlyNew]() {
+    processor.scanDefaultVst3PluginsAsync(onlyNew, [safeThis]() {
         if (safeThis == nullptr) return;
-        safeThis->processor.scanDefaultVst3Plugins(onlyNew);
-        juce::MessageManager::callAsync([safeThis]() {
-            if (safeThis == nullptr) return;
-            safeThis->scanPluginsBtn.setEnabled(true); safeThis->scanPluginsBtn.setButtonText("SCAN VSTi");
-            safeThis->scanPluginsBtn.setTooltip(safeThis->processor.lastPluginError);
-            if (safeThis->processor.scanFailureDetails.isNotEmpty()) {
-                juce::AlertWindow::showMessageBoxAsync(
-                    juce::MessageBoxIconType::WarningIcon,
-                    "VST plugin scan halted",
-                    "The scan was stopped because this plugin caused an error.\n\n"
-                        + safeThis->processor.scanFailureDetails
-                        + "\n\nThe arranger has not been closed. You can remove or disable this plugin and scan again.");
-            }
-        });
+        safeThis->scanPluginsBtn.setEnabled(true);
+        safeThis->scanPluginsBtn.setButtonText("SCAN VSTi");
+        safeThis->scanPluginsBtn.setTooltip(safeThis->processor.lastPluginError);
+        if (safeThis->processor.scanFailureDetails.isNotEmpty()) {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon,
+                "VST plugin scan halted",
+                "The scan was stopped because this plugin caused an error.\n\n"
+                    + safeThis->processor.scanFailureDetails
+                    + "\n\nThe arranger has not been closed. You can remove or disable this plugin and scan again.");
+        }
     });
 }
 
