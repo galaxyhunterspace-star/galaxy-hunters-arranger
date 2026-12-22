@@ -1199,13 +1199,13 @@ setResizable(true, true);
         addAndMakeVisible(panSliders[i]);
         addAndMakeVisible(panValueLabels[i]);
 
-        for (int octaves = -2; octaves <= 2; ++octaves) {
-            const int itemId = octaves + 3;
+        for (int octaves = 3; octaves >= -3; --octaves) {
+            const int itemId = octaves + 4;
             octaveTransposeSelectors[i].addItem(octaves > 0 ? "+" + juce::String(octaves) : juce::String(octaves), itemId);
         }
         octaveTransposeSelectors[i].setSelectedId(
-            juce::jlimit(-2, 2, processor.tracks[i].octaveTranspose.load()) + 3, juce::dontSendNotification);
-        octaveTransposeSelectors[i].setTooltip("TRACK TRANSPOSE: -2 to +2 octaves; rhythm tracks locked");
+            juce::jlimit(-3, 3, processor.tracks[i].octaveTranspose.load()) + 4, juce::dontSendNotification);
+        octaveTransposeSelectors[i].setTooltip("TRACK TRANSPOSE: -3 to +3 octaves; rhythm tracks locked");
         octaveTransposeSelectors[i].onChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
             if (i < getActiveStyleTrackCount()) {
@@ -1213,7 +1213,7 @@ setResizable(true, true);
                 if (processor.styleParser.isPercussionChannel(channel)) return;
             }
             processor.tracks[trk].octaveTranspose.store(
-                juce::jlimit(-2, 2, octaveTransposeSelectors[i].getSelectedId() - 3));
+                juce::jlimit(-3, 3, octaveTransposeSelectors[i].getSelectedId() - 4));
         };
         addAndMakeVisible(octaveTransposeSelectors[i]);
 
@@ -1709,8 +1709,8 @@ void TyrosArrangerEditor::timerCallback() {
         if (!modulationWheelSlider.isMouseButtonDown()
             && std::abs(modulationWheelSlider.getValue() - processor.modulationValue.load()) > 0.5)
             modulationWheelSlider.setValue(processor.modulationValue.load(), juce::dontSendNotification);
-        const int shift = juce::jlimit(-2, 2, processor.tracks[trk].octaveTranspose.load());
-        const int id = shift + 3;
+        const int shift = juce::jlimit(-3, 3, processor.tracks[trk].octaveTranspose.load());
+        const int id = shift + 4;
         if (octaveTransposeSelectors[i].getSelectedId() != id)
             octaveTransposeSelectors[i].setSelectedId(id, juce::dontSendNotification);
         const bool percussion = isArranger
@@ -1971,8 +1971,8 @@ void TyrosArrangerEditor::paint(juce::Graphics& g) {
 
             // 16-segment audio peak meter: driven by the track's measured post-fader audio signal.
             const float ledX = slot.getRight() - 9.0f;
-            const float ledTop = slot.getY() + 84.0f;
-            const float ledHeight = 88.0f;
+            const float ledTop = slot.getY() + 45.0f;
+            const float ledHeight = 102.0f;
             constexpr int ledCount = 16;
             constexpr float ledGap = 1.5f;
             const float ledSegmentHeight = (ledHeight - ledGap * (ledCount - 1)) / ledCount;
@@ -2038,8 +2038,11 @@ void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
     g.fillEllipse(1433.0f, 413.0f, 6.0f, 6.0f);
 
     g.setColour(palette.accent.withAlpha(0.92f));
-    for (const float y : { 129.0f, 149.0f, 175.0f, 291.0f, 323.0f, 353.0f })
+    for (const float y : { 129.0f, 149.0f, 175.0f })
         g.drawLine(478.0f, y, 1530.0f, y, 1.15f);
+    // Keep mixer separators in the narrow gaps between parameter labels and controls.
+    for (const float y : { 295.0f, 329.0f, 347.0f })
+        g.drawLine(562.0f, y, 1530.0f, y, 1.15f);
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
     {
         const int bpm = juce::jlimit(40, 260, juce::roundToInt(processor.tempoBPM.load()));
@@ -2259,7 +2262,7 @@ void TyrosArrangerEditor::resized() {
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
         volumeValueLabels[i].setVisible(true);
         volumeValueLabels[i].setText(juce::String(juce::roundToInt(volSliders[i].getValue() * 127.0)), juce::dontSendNotification);
-        volumeValueLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 171.0f, colW - 4.0f, 11.0f));
+        volumeValueLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 64.0f, colW - 4.0f, 11.0f));
         if (isArranger) {
             const int channel = trk - 8;
             const int program = processor.styleParser.channelPrograms[static_cast<size_t>(channel)];
@@ -2283,9 +2286,9 @@ void TyrosArrangerEditor::resized() {
         panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 204.0f, colW - 6.0f, 12.0f));
         octaveTransposeSelectors[i].setVisible(true);
         octaveTransposeSelectors[i].setSelectedId(
-            juce::jlimit(-2, 2, processor.tracks[trk].octaveTranspose.load()) + 3,
+            juce::jlimit(-3, 3, processor.tracks[trk].octaveTranspose.load()) + 4,
             juce::dontSendNotification);
-        octaveTransposeSelectors[i].setBounds(toScreen(tx + 5.0f, mixY + 216.0f, colW - 10.0f, 18.0f));
+        octaveTransposeSelectors[i].setBounds(toScreen(tx + 5.0f, mixY + 219.0f, colW - 10.0f, 9.0f));
         pluginSelectButtons[i].setVisible(true);
         pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
         pluginSelectButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 239.0f, colW - 6.0f, 20.0f));

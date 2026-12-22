@@ -172,6 +172,7 @@ private:
     std::atomic<bool> flushStyleNotesRequested{false};
 
     std::set<int> heldLeftHandNotes;
+    int chordSettleSamplesRemaining = 0;
     juce::MidiBuffer virtualMidiInput;
     juce::CriticalSection virtualMidiLock;
     juce::CriticalSection stateLock;
