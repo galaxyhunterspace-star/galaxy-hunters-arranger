@@ -876,40 +876,260 @@ private:
     class Content final : public juce::Component {
     class PianoRoll final : public juce::Component {
     public:
-        using EventsProvider=std::function<std::vector<StyleEvent>*()>;
-        using ChannelProvider=std::function<int()>;
-        using SelectionCallback=std::function<void(int)>;
-        using ChangeCallback=std::function<void()>;
-        void setCallbacks(EventsProvider e,ChannelProvider c,SelectionCallback s,ChangeCallback ch){getEvents=std::move(e);getChannel=std::move(c);onSelection=std::move(s);onChanged=std::move(ch);}
-        void setSectionBars(int bars){sectionBeats=juce::jlimit(1,255,bars)*4;updateCanvasSize();repaint();}
-        void setAvailableWidth(int width){availableWidth=juce::jmax(0,width);updateCanvasSize();}
-        void setDrawMode(bool enabled){drawMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::NormalCursor);}
-        void updateCanvasSize(){const int fittedBeatWidth=availableWidth>keyWidth+2?juce::jmax(12,(availableWidth-keyWidth-2)/juce::jmax(1,sectionBeats)):42;beatWidth=fittedBeatWidth;setSize(juce::jmax(keyWidth+sectionBeats*beatWidth+2,availableWidth),headerHeight+128*rowHeight+2);repaint();}
-        void setSelectedEvent(int i){selectedEvent=i;repaint();}
-        void refresh(){repaint();}
-        void paint(juce::Graphics& g) override {
-            g.fillAll(juce::Colour(0xff0b1118));g.setColour(juce::Colour(0xff1a2734));g.fillRect(0,0,getWidth(),headerHeight);
-            g.setColour(juce::Colour(0xffd5e5f4));g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));g.drawText("PIANO KEYS",3,2,keyWidth-6,headerHeight-4,juce::Justification::centred);
-            for(int n=127;n>=0;--n){int y=headerHeight+(127-n)*rowHeight,pc=n%12;bool black=pc==1||pc==3||pc==6||pc==8||pc==10;
-                g.setColour(black?juce::Colour(0xff111a23):juce::Colour(0xff17232e));g.fillRect(keyWidth,y,getWidth()-keyWidth,rowHeight);
-                g.setColour(juce::Colour(0xff263746));g.drawHorizontalLine(y+rowHeight-1,(float)keyWidth,(float)getWidth());
-                g.setColour(black?juce::Colour(0xff101820):juce::Colour(0xff202d39));g.fillRect(0,y,keyWidth-1,rowHeight);
-                if(pc==0){static const char* names[12]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};g.setColour(juce::Colour(0xffc7d5e2));g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));g.drawText(juce::String(names[pc])+juce::String(n/12-1),5,y,keyWidth-9,rowHeight,juce::Justification::centredLeft);}
-                else if(!black){g.setColour(juce::Colour(0xff718394));g.setFont(juce::Font(juce::FontOptions(7.0f)));g.drawText(juce::String(n),5,y,keyWidth-9,rowHeight,juce::Justification::centredLeft);}
-            }
-            int beats=juce::jmax(1,(getWidth()-keyWidth)/beatWidth);for(int b=0;b<=beats;++b){int x=keyWidth+b*beatWidth;bool bar=b%4==0;g.setColour(bar?juce::Colour(0xff607487):juce::Colour(0xff344553));g.drawVerticalLine(x,0.0f,(float)getHeight());if(bar){g.setColour(juce::Colour(0xffd5e5f4));g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));g.drawText("BAR "+juce::String(b/4+1),x+4,2,beatWidth*4-8,headerHeight-4,juce::Justification::centredLeft);}}
-            auto* evs=getEvents?getEvents():nullptr;int ch=getChannel?getChannel():1;if(evs==nullptr)return;
-            for(size_t i=0;i<evs->size();++i){const auto& ev=(*evs)[i];if(ev.midiChannel!=ch)continue;float x=keyWidth+(float)ev.beatOffset*beatWidth,y=(float)(headerHeight+(127-ev.noteNumber)*rowHeight+1),w=juce::jmax(5.0f,(float)ev.durationBeats*beatWidth-2.0f);juce::Rectangle<float> r(x,y,w,rowHeight-2.0f);bool sel=(int)i==selectedEvent;g.setColour(sel?juce::Colour(0xffffc36a):juce::Colour(0xff28a9d8));g.fillRoundedRectangle(r,2.0f);g.setColour(sel?juce::Colour(0xffffedc2):juce::Colour(0xff8bdcff));g.drawRoundedRectangle(r,2.0f,sel?1.5f:0.8f);}
+        enum class Tool { Pencil, Eraser, Select };
+        using EventsProvider = std::function<std::vector<StyleEvent>*()>;
+        using ChannelProvider = std::function<int()>;
+        using SelectionCallback = std::function<void(int)>;
+        using ChangeCallback = std::function<void()>;
+
+        void setCallbacks(EventsProvider e, ChannelProvider c, SelectionCallback s, ChangeCallback ch) {
+            getEvents = std::move(e); getChannel = std::move(c);
+            onSelection = std::move(s); onChanged = std::move(ch);
         }
-        void mouseDown(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight)return;int n=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight)),ch=getChannel?getChannel():1;
-            if(drawMode){StyleEvent added;added.midiChannel=ch;added.trackIndex=ch-1;added.noteNumber=n;added.velocity=90;added.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-0.25),std::floor(((e.x-keyWidth)/(double)beatWidth)*4.0+0.5)/4.0);added.durationBeats=juce::jmin(0.5,juce::jmax(0.0625,(double)sectionBeats-added.beatOffset));evs->push_back(added);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();return;}selectedEvent=-1;
-            for(int i=(int)evs->size()-1;i>=0;--i){const auto& ev=(*evs)[(size_t)i];if(ev.midiChannel!=ch||ev.noteNumber!=n)continue;float l=keyWidth+(float)ev.beatOffset*beatWidth,r=l+(float)ev.durationBeats*beatWidth;if(e.x>=l-2&&e.x<=r+2){selectedEvent=i;dragMode=e.x>=r-7?DragMode::Resize:DragMode::Move;dragStart=e.position;originalEvent=ev;break;}}
-            if(onSelection)onSelection(selectedEvent);repaint();}
-        void mouseDrag(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||selectedEvent<0||selectedEvent>=(int)evs->size())return;auto& ev=(*evs)[(size_t)selectedEvent];const double db=(e.position.x-dragStart.x)/(double)beatWidth;const int dn=juce::roundToInt((dragStart.y-e.position.y)/(float)rowHeight);auto snapBeat=[](double beat){return std::round(beat*4.0)/4.0;};if(dragMode==DragMode::Resize){ev.beatOffset=juce::jlimit(0.0,(double)sectionBeats-0.0625,originalEvent.beatOffset);const double maxLength=juce::jmax(0.0625,(double)sectionBeats-ev.beatOffset);ev.durationBeats=juce::jlimit(0.0625,maxLength,snapBeat(originalEvent.durationBeats+db));}else{ev.durationBeats=juce::jlimit(0.0625,(double)sectionBeats,originalEvent.durationBeats);ev.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-ev.durationBeats),snapBeat(originalEvent.beatOffset+db));ev.noteNumber=juce::jlimit(0,127,originalEvent.noteNumber+dn);}repaint();if(onChanged)onChanged();}
-        void mouseDoubleClick(const juce::MouseEvent& e) override {auto* evs=getEvents?getEvents():nullptr;if(!evs||e.x<keyWidth||e.y<headerHeight||sectionBeats<1)return;StyleEvent ev;ev.midiChannel=getChannel?getChannel():1;ev.trackIndex=ev.midiChannel-1;const double beat=std::floor(((e.x-keyWidth)/(double)beatWidth)*4.0+0.5)/4.0;ev.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,(double)sectionBeats-0.25),beat);ev.durationBeats=juce::jmax(0.0625,juce::jmin(0.5,(double)sectionBeats-ev.beatOffset));ev.noteNumber=juce::jlimit(0,127,127-(int)((e.y-headerHeight)/rowHeight));ev.velocity=90;evs->push_back(ev);selectedEvent=(int)evs->size()-1;if(onSelection)onSelection(selectedEvent);if(onChanged)onChanged();repaint();}
+        void setSectionBars(int bars) {
+            sectionBeats = juce::jlimit(1, 255, bars) * 4;
+            updateCanvasSize(); repaint();
+        }
+        void setAvailableWidth(int width) {
+            availableWidth = juce::jmax(0, width); updateCanvasSize();
+        }
+        void setTool(Tool nextTool) {
+            tool = nextTool;
+            if (tool == Tool::Pencil) setMouseCursor(juce::MouseCursor::CrosshairCursor);
+            else if (tool == Tool::Eraser) setMouseCursor(juce::MouseCursor::PointingHandCursor);
+            else setMouseCursor(juce::MouseCursor::NormalCursor);
+            repaint();
+        }
+        void setSelectedEvent(int i) { selectedEvent = i; repaint(); }
+        void refresh() { repaint(); }
+
+        void updateCanvasSize() {
+            const int fittedBeatWidth = availableWidth > keyWidth + 2
+                ? juce::jmax(12, (availableWidth - keyWidth - 2) / juce::jmax(1, sectionBeats)) : 42;
+            beatWidth = fittedBeatWidth;
+            setSize(juce::jmax(keyWidth + sectionBeats * beatWidth + 2, availableWidth),
+                    headerHeight + 128 * rowHeight + 2);
+            repaint();
+        }
+
+        void paint(juce::Graphics& g) override {
+            g.fillAll(juce::Colour(0xff0b1118));
+            g.setColour(juce::Colour(0xff1a2734));
+            g.fillRect(0, 0, getWidth(), headerHeight);
+            g.setColour(juce::Colour(0xffd5e5f4));
+            g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+            g.drawText("PIANO KEYS", 3, 2, keyWidth - 6, headerHeight - 4, juce::Justification::centred);
+
+            for (int n = 127; n >= 0; --n) {
+                const int y = headerHeight + (127 - n) * rowHeight;
+                const int pc = n % 12;
+                const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+                g.setColour(black ? juce::Colour(0xff111a23) : juce::Colour(0xff17232e));
+                g.fillRect(keyWidth, y, getWidth() - keyWidth, rowHeight);
+                g.setColour(juce::Colour(0xff263746));
+                g.drawHorizontalLine(y + rowHeight - 1, (float)keyWidth, (float)getWidth());
+                g.setColour(black ? juce::Colour(0xff101820) : juce::Colour(0xff202d39));
+                g.fillRect(0, y, keyWidth - 1, rowHeight);
+                if (pc == 0) {
+                    static const char* names[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+                    g.setColour(juce::Colour(0xffc7d5e2));
+                    g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+                    g.drawText(juce::String(names[pc]) + juce::String(n / 12 - 1), 5, y, keyWidth - 9,
+                               rowHeight, juce::Justification::centredLeft);
+                } else if (!black) {
+                    g.setColour(juce::Colour(0xff718394));
+                    g.setFont(juce::Font(juce::FontOptions(7.0f)));
+                    g.drawText(juce::String(n), 5, y, keyWidth - 9, rowHeight, juce::Justification::centredLeft);
+                }
+            }
+
+            const int beats = juce::jmax(1, (getWidth() - keyWidth) / beatWidth);
+            for (int b = 0; b <= beats; ++b) {
+                const int x = keyWidth + b * beatWidth;
+                const bool bar = b % 4 == 0;
+                g.setColour(bar ? juce::Colour(0xff607487) : juce::Colour(0xff344553));
+                g.drawVerticalLine(x, 0.0f, (float)getHeight());
+                if (bar) {
+                    g.setColour(juce::Colour(0xffd5e5f4));
+                    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+                    g.drawText("BAR " + juce::String(b / 4 + 1), x + 4, 2, beatWidth * 4 - 8,
+                               headerHeight - 4, juce::Justification::centredLeft);
+                }
+            }
+
+            auto* events = getEvents ? getEvents() : nullptr;
+            const int channel = getChannel ? getChannel() : 1;
+            if (events == nullptr) return;
+            for (size_t i = 0; i < events->size(); ++i) {
+                const auto& event = (*events)[i];
+                if (event.midiChannel != channel) continue;
+                const float x = keyWidth + (float)event.beatOffset * beatWidth;
+                const float y = (float)(headerHeight + (127 - event.noteNumber) * rowHeight + 1);
+                const float width = juce::jmax(5.0f, (float)event.durationBeats * beatWidth - 2.0f);
+                const juce::Rectangle<float> note(x, y, width, rowHeight - 2.0f);
+                const bool selected = (int)i == selectedEvent;
+                g.setColour(selected ? juce::Colour(0xffffc36a) : juce::Colour(0xff28a9d8));
+                g.fillRoundedRectangle(note, 2.0f);
+                g.setColour(selected ? juce::Colour(0xffffedc2) : juce::Colour(0xff8bdcff));
+                g.drawRoundedRectangle(note, 2.0f, selected ? 1.5f : 0.8f);
+            }
+
+            if (hoveredEvent >= 0 && tool == Tool::Select) {
+                const auto* events = getEvents ? getEvents() : nullptr;
+                if (events != nullptr && hoveredEvent < (int)events->size()) {
+                    const auto& event = (*events)[(size_t)hoveredEvent];
+                    const float x = keyWidth + (float)event.beatOffset * beatWidth;
+                    const float y = (float)(headerHeight + (127 - event.noteNumber) * rowHeight + 1);
+                    const float width = juce::jmax(5.0f, (float)event.durationBeats * beatWidth - 2.0f);
+                    const float edgeX = x + width;
+                    g.setColour(juce::Colour(0xffffe0a6).withAlpha(0.9f));
+                    g.drawVerticalLine((int)edgeX, y, y + rowHeight - 2.0f);
+                }
+            }
+        }
+
+        void mouseMove(const juce::MouseEvent& e) override {
+            bool onResizeEdge = false;
+            hoveredEvent = findNoteAt(e.position, &onResizeEdge);
+            if (tool == Tool::Select && hoveredEvent >= 0)
+                setMouseCursor(onResizeEdge ? juce::MouseCursor::LeftRightResizeCursor
+                                            : juce::MouseCursor::UpDownLeftRightResizeCursor);
+            else if (tool == Tool::Pencil)
+                setMouseCursor(juce::MouseCursor::CrosshairCursor);
+            else if (tool == Tool::Eraser)
+                setMouseCursor(juce::MouseCursor::PointingHandCursor);
+            else
+                setMouseCursor(juce::MouseCursor::NormalCursor);
+            repaint();
+        }
+
+        void mouseExit(const juce::MouseEvent&) override {
+            hoveredEvent = -1;
+            if (tool == Tool::Pencil) setMouseCursor(juce::MouseCursor::CrosshairCursor);
+            else if (tool == Tool::Eraser) setMouseCursor(juce::MouseCursor::PointingHandCursor);
+            else setMouseCursor(juce::MouseCursor::NormalCursor);
+            repaint();
+        }
+
+        void mouseDown(const juce::MouseEvent& e) override {
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (events == nullptr || e.x < keyWidth || e.y < headerHeight || sectionBeats < 1) return;
+            const int channel = getChannel ? getChannel() : 1;
+            bool onResizeEdge = false;
+            const int hit = findNoteAt(e.position, &onResizeEdge);
+
+            if (tool == Tool::Pencil) {
+                StyleEvent added;
+                added.midiChannel = channel;
+                added.trackIndex = channel - 1;
+                added.noteNumber = juce::jlimit(0, 127, 127 - (int)((e.y - headerHeight) / rowHeight));
+                added.velocity = 90;
+                added.beatOffset = snapBeat(juce::jlimit(0.0, juce::jmax(0.0, (double)sectionBeats - 0.25),
+                    ((double)e.x - keyWidth) / beatWidth));
+                added.durationBeats = juce::jmin(0.5, juce::jmax(0.0625, (double)sectionBeats - added.beatOffset));
+                events->push_back(added);
+                selectedEvent = (int)events->size() - 1;
+                if (onSelection) onSelection(selectedEvent);
+                if (onChanged) onChanged();
+                repaint();
+                return;
+            }
+
+            if (tool == Tool::Eraser) {
+                if (hit >= 0) {
+                    events->erase(events->begin() + hit);
+                    selectedEvent = -1;
+                    hoveredEvent = -1;
+                    if (onSelection) onSelection(-1);
+                    if (onChanged) onChanged();
+                    repaint();
+                }
+                return;
+            }
+
+            selectedEvent = hit;
+            dragging = selectedEvent >= 0;
+            if (dragging) {
+                dragMode = onResizeEdge ? DragMode::Resize : DragMode::Move;
+                dragStart = e.position;
+                originalEvent = (*events)[(size_t)selectedEvent];
+            }
+            if (onSelection) onSelection(selectedEvent);
+            repaint();
+        }
+
+        void mouseDrag(const juce::MouseEvent& e) override {
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (tool != Tool::Select || !dragging || events == nullptr
+                || selectedEvent < 0 || selectedEvent >= (int)events->size()) return;
+
+            auto& event = (*events)[(size_t)selectedEvent];
+            const double beatDelta = (e.position.x - dragStart.x) / (double)beatWidth;
+            const int noteDelta = juce::roundToInt((dragStart.y - e.position.y) / (float)rowHeight);
+            if (dragMode == DragMode::Resize) {
+                event.beatOffset = originalEvent.beatOffset;
+                const double maxLength = juce::jmax(0.0625, (double)sectionBeats - event.beatOffset);
+                event.durationBeats = juce::jlimit(0.0625, maxLength,
+                    snapBeat(originalEvent.durationBeats + beatDelta));
+            } else {
+                event.durationBeats = originalEvent.durationBeats;
+                event.beatOffset = juce::jlimit(0.0,
+                    juce::jmax(0.0, (double)sectionBeats - event.durationBeats),
+                    snapBeat(originalEvent.beatOffset + beatDelta));
+                event.noteNumber = juce::jlimit(0, 127, originalEvent.noteNumber + noteDelta);
+            }
+            if (onChanged) onChanged();
+            repaint();
+        }
+
+        void mouseUp(const juce::MouseEvent&) override {
+            dragging = false;
+            bool onResizeEdge = false;
+            hoveredEvent = findNoteAt(getMouseXYRelative().toFloat(), &onResizeEdge);
+            mouseMove(juce::MouseEvent(juce::MouseInputSource{}, getMouseXYRelative().toFloat(),
+                                       juce::ModifierKeys{}, 0.0f, 0.0f, juce::Time::getCurrentTime(),
+                                       juce::Time::getCurrentTime(), this, this));
+        }
+
     private:
-        enum class DragMode{Move,Resize};static constexpr int keyWidth=58,headerHeight=26,rowHeight=12;
-        EventsProvider getEvents;ChannelProvider getChannel;SelectionCallback onSelection;ChangeCallback onChanged;int selectedEvent=-1;int sectionBeats=4;int beatWidth=42;int availableWidth=0;bool drawMode=false;DragMode dragMode=DragMode::Move;juce::Point<float> dragStart;StyleEvent originalEvent;
+        enum class DragMode { Move, Resize };
+        static constexpr int keyWidth = 58, headerHeight = 26, rowHeight = 12;
+        static double snapBeat(double beat) { return std::round(beat * 4.0) / 4.0; }
+
+        int findNoteAt(juce::Point<float> point, bool* onResizeEdge = nullptr) const {
+            if (onResizeEdge != nullptr) *onResizeEdge = false;
+            if (point.x < keyWidth || point.y < headerHeight) return -1;
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (events == nullptr) return -1;
+            const int channel = getChannel ? getChannel() : 1;
+            const int noteNumber = juce::jlimit(0, 127, 127 - (int)((point.y - headerHeight) / rowHeight));
+            for (int i = (int)events->size() - 1; i >= 0; --i) {
+                const auto& event = (*events)[(size_t)i];
+                if (event.midiChannel != channel || event.noteNumber != noteNumber) continue;
+                const float left = keyWidth + (float)event.beatOffset * beatWidth;
+                const float right = left + (float)event.durationBeats * beatWidth;
+                if (point.x >= left - 2.0f && point.x <= right + 2.0f) {
+                    if (onResizeEdge != nullptr) *onResizeEdge = point.x >= right - 7.0f;
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        EventsProvider getEvents;
+        ChannelProvider getChannel;
+        SelectionCallback onSelection;
+        ChangeCallback onChanged;
+        int selectedEvent = -1;
+        int hoveredEvent = -1;
+        int sectionBeats = 4;
+        int beatWidth = 42;
+        int availableWidth = 0;
+        Tool tool = Tool::Select;
+        DragMode dragMode = DragMode::Move;
+        bool dragging = false;
+        juce::Point<float> dragStart;
+        StyleEvent originalEvent;
     };
 
     public:
@@ -918,9 +1138,9 @@ private:
             addAndMakeVisible(sectionLabel); sectionLabel.setText("SECTION", juce::dontSendNotification);
             addAndMakeVisible(sectionBox);
             static const char* names[kStyleSectionCount] = {
-                "INTRO 1","INTRO 2","INTRO 3","VAR 1","VAR 2","VAR 3","VAR 4",
-                "FILL 1","FILL 2","FILL 3","FILL 4",
-                "ENDING 1","ENDING 2","ENDING 3","ENDING 4","BREAK"
+                "INTRO A","INTRO B","INTRO C","MAIN A","MAIN B","MAIN C","MAIN D",
+                "FILL IN AA","FILL IN BB","FILL IN CC","FILL IN DD",
+                "ENDING A","ENDING B","ENDING C","ENDING D","BREAK"
             };
             for (int i = 0; i < kStyleSectionCount; ++i) sectionBox.addItem(names[i], i + 1);
             sectionBox.setSelectedId(juce::jlimit(1, kStyleSectionCount, initialSection + 1), juce::dontSendNotification);
@@ -952,10 +1172,24 @@ private:
                 [this](int index){selectedEventIndex=index;loadSelectedEvent();},
                 [this](){markChanged();});
             pianoRoll.setSectionBars(1);
-            addAndMakeVisible(drawNotesButton);
-            drawNotesButton.setButtonText("DRAW NOTES");
-            drawNotesButton.setClickingTogglesState(true);
-            drawNotesButton.onClick = [this]() { pianoRoll.setDrawMode(drawNotesButton.getToggleState()); };
+            addAndMakeVisible(pencilToolButton);
+            addAndMakeVisible(eraserToolButton);
+            addAndMakeVisible(selectToolButton);
+            addButton(pencilToolButton, juce::String::charToString(0x270E));
+            addButton(eraserToolButton, juce::String::charToString(0x25B1));
+            addButton(selectToolButton, juce::String::charToString(0x2725));
+            pencilToolButton.setTooltip("PENCIL — click in the piano roll to insert a note");
+            eraserToolButton.setTooltip("ERASER — click a note to delete it");
+            selectToolButton.setTooltip("SELECT / MOVE — drag a note to move it; drag its right edge to change its length");
+            for (auto* toolButton : { &pencilToolButton, &eraserToolButton, &selectToolButton }) {
+                toolButton->setClickingTogglesState(true);
+                toolButton->setRadioGroupId(8101);
+            }
+            selectToolButton.setToggleState(true, juce::dontSendNotification);
+            pianoRoll.setTool(PianoRoll::Tool::Select);
+            pencilToolButton.onClick = [this]() { pianoRoll.setTool(PianoRoll::Tool::Pencil); };
+            eraserToolButton.onClick = [this]() { pianoRoll.setTool(PianoRoll::Tool::Eraser); };
+            selectToolButton.onClick = [this]() { pianoRoll.setTool(PianoRoll::Tool::Select); };
 
             auto setupField = [this](juce::Label& label, juce::TextEditor& editor,
                                      const juce::String& name) {
@@ -1077,7 +1311,9 @@ private:
             const int viewportHeight = juce::jmax(180,getHeight()-82-98-92);
             pianoViewport.setBounds(18,82,leftWidth,viewportHeight);
             pianoRoll.setAvailableWidth(leftWidth-18);
-            drawNotesButton.setBounds(790,42,120,24);
+            pencilToolButton.setBounds(790,42,34,24);
+            eraserToolButton.setBounds(828,42,34,24);
+            selectToolButton.setBounds(866,42,34,24);
             const int rightX = juce::jmax(485, w - 348);
             const int fieldW = 300;
             int y = 88;
@@ -1177,7 +1413,14 @@ private:
                     if (proc.styleParser.loadFromFile(file)) {
                         proc.loadedStyleName = file.getFileName();
                         proc.loadedStylePath = file.getFullPathName();
-                        sectionBox.setSelectedId(4, juce::sendNotification);
+                        int firstAvailable = static_cast<int>(SectionType::MainA);
+                        if (!proc.styleParser.hasSection(static_cast<SectionType>(firstAvailable))) {
+                            for (int i = 0; i < kStyleSectionCount; ++i)
+                                if (proc.styleParser.hasSection(static_cast<SectionType>(i))) {
+                                    firstAvailable = i; break;
+                                }
+                        }
+                        sectionBox.setSelectedId(firstAvailable + 1, juce::sendNotification);
                         refreshProgram(); refreshList(true); refreshSectionLength(); markChanged();
                     } else {
                         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
@@ -1215,7 +1458,7 @@ private:
         std::function<void()> changed;
         juce::Label sectionLabel, trackLabel, programLabel;
         juce::ComboBox sectionBox,trackBox,programBox;
-        juce::ToggleButton drawNotesButton;
+        juce::TextButton pencilToolButton, eraserToolButton, selectToolButton;
         PianoRoll pianoRoll;juce::Viewport pianoViewport;int selectedEventIndex=-1;
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
@@ -1482,11 +1725,15 @@ setResizable(true, true);
     pianoKeyboard.setVisible(true);
     splitPointMarker.setVisible(true);
 
-    static const char* secNames[kStyleSectionCount] = {"INTRO 1","INTRO 2","INTRO 3","VAR 1","VAR 2","VAR 3","VAR 4","FILL 1","FILL 2","FILL 3","FILL 4","ENDING 1","ENDING 2","ENDING 3","ENDING 4","BREAK"};
     for (int i = 0; i < kStyleSectionCount; ++i) {
-        sectionButtons[i].setButtonText(secNames[i]);
-        sectionButtons[i].onClick = [this, i]() { processor.requestSection(static_cast<SectionType>(i)); };
-        addAndMakeVisible(sectionButtons[i]);
+        const auto section = static_cast<SectionType>(i);
+        sectionButtons[static_cast<size_t>(i)].setButtonText(getSectionName(section).toUpperCase());
+        sectionButtons[static_cast<size_t>(i)].onClick = [this, section]() {
+            if (processor.styleParser.hasSection(section))
+                processor.requestSection(section);
+        };
+        addAndMakeVisible(sectionButtons[static_cast<size_t>(i)]);
+        sectionButtons[static_cast<size_t>(i)].setVisible(false);
     }
 
     static const char* trackNames[24] = {"T1","T2","T3","T4","T5","T6","T7","T8","MIDI 1","MIDI 2","MIDI 3","MIDI 4","MIDI 5","MIDI 6","MIDI 7","MIDI 8","MIDI 9","MIDI 10","MIDI 11","MIDI 12","MIDI 13","MIDI 14","MIDI 15","MIDI 16"};
@@ -1609,15 +1856,20 @@ setResizable(true, true);
 }
 
 void TyrosArrangerEditor::openStyleEditorWindow(int midiChannel) {
-    int initialSection = static_cast<int>(SectionType::MainA);
-    if (midiChannel > 0) {
-        bool found = false;
-        for (int section = 0; section < kStyleSectionCount && !found; ++section) {
-            const auto& events = processor.styleParser.sections[static_cast<size_t>(section)].events;
-            for (const auto& event : events) if (event.midiChannel == midiChannel) { initialSection = section; found = true; break; }
+    // Open the editor on the arranger part currently selected by the player, not
+    // on the first part that happens to contain a note for this MIDI channel.
+    int initialSection = static_cast<int>(processor.currentSection);
+    if (!processor.styleParser.hasSection(static_cast<SectionType>(initialSection))) {
+        initialSection = static_cast<int>(SectionType::MainA);
+        for (int section = 0; section < kStyleSectionCount; ++section) {
+            if (processor.styleParser.hasSection(static_cast<SectionType>(section))) {
+                initialSection = section;
+                break;
+            }
         }
-        styleEditorWindow.reset();
     }
+    if (midiChannel > 0)
+        styleEditorWindow.reset();
     if (styleEditorWindow == nullptr)
         styleEditorWindow = std::make_unique<StyleEditorWindow>(processor, midiChannel > 0 ? midiChannel : 1, initialSection, [this]() {
             refreshStyleTrackLabels();
@@ -2486,43 +2738,51 @@ void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
     }
 }
 
-void TyrosArrangerEditor::mouseDown(const juce::MouseEvent& e) {
-    const float virtH = 704.0f;
-    const float scaleX = getWidth() / 1600.0f;
-    const float scaleY = getHeight() / virtH;
-    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f, oy = (getHeight() - virtH * scaleY) * 0.5f;
-    const juce::Point<float> p((e.position.x - ox) / juce::jmax(0.01f, scaleX),
-                               (e.position.y - oy) / juce::jmax(0.01f, scaleY));
-
-    for (int i = 0; i < visibleSectionCount; ++i) {
-        if (partTiles[static_cast<size_t>(i)].contains(p)) {
-            processor.requestSection(visibleSectionTypes[static_cast<size_t>(i)]);
-            repaint();
-            return;
-        }
-    }
-
+void TyrosArrangerEditor::mouseDown(const juce::MouseEvent&) {
+    // Arranger section controls are child TextButtons; no parent hit-testing is needed.
 }
 
 void TyrosArrangerEditor::rebuildVisibleSectionTiles() {
     for (auto& tile : partTiles) tile = {};
+    visibleSectionCount = 0;
 
-    // Keep the complete arranger control set visible at all times.
-    // Sections unavailable in the loaded style remain visible but are ignored by requestSection().
-    visibleSectionCount = kStyleSectionCount;
-    for (int i = 0; i < kStyleSectionCount; ++i)
-        visibleSectionTypes[static_cast<size_t>(i)] = static_cast<SectionType>(i);
+    for (int i = 0; i < kStyleSectionCount; ++i) {
+        const auto section = static_cast<SectionType>(i);
+        const bool available = processor.styleParser.hasSection(section);
+        sectionButtons[static_cast<size_t>(i)].setVisible(available);
+        if (!available) continue;
+        visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
+    }
 
-    // All 16 arranger sections share the transport bar with the playback controls.
     constexpr float x = 68.0f;
     constexpr float y = 428.0f;
     constexpr float totalWidth = 645.0f;
     constexpr float gapX = 3.0f;
-    constexpr float tileWidth = (totalWidth - (kStyleSectionCount - 1) * gapX) / kStyleSectionCount;
     constexpr float tileHeight = 36.0f;
+    const float tileWidth = visibleSectionCount > 0
+        ? (totalWidth - (visibleSectionCount - 1) * gapX) / visibleSectionCount : 0.0f;
+    const float virtualHeight = 704.0f;
+    const float scaleX = getWidth() / 1600.0f;
+    const float scaleY = getHeight() / virtualHeight;
+    const float offsetX = (getWidth() - 1600.0f * scaleX) * 0.5f;
+    const float offsetY = (getHeight() - virtualHeight * scaleY) * 0.5f;
 
-    for (int i = 0; i < visibleSectionCount; ++i)
-        partTiles[static_cast<size_t>(i)] = { x + i * (tileWidth + gapX), y, tileWidth, tileHeight };
+    for (int slot = 0; slot < visibleSectionCount; ++slot) {
+        const auto section = visibleSectionTypes[static_cast<size_t>(slot)];
+        const int index = static_cast<int>(section);
+        const float tileX = x + slot * (tileWidth + gapX);
+        partTiles[static_cast<size_t>(slot)] = { tileX, y, tileWidth, tileHeight };
+        auto& button = sectionButtons[static_cast<size_t>(index)];
+        const auto fullName = getSectionName(section);
+        button.setButtonText(fullName.toUpperCase());
+        button.setTooltip("Play " + fullName);
+        button.setBounds(
+            juce::roundToInt(offsetX + tileX * scaleX),
+            juce::roundToInt(offsetY + y * scaleY),
+            juce::jmax(1, juce::roundToInt(tileWidth * scaleX)),
+            juce::jmax(1, juce::roundToInt(tileHeight * scaleY)));
+        button.getProperties().set("activeSection", static_cast<int>(processor.currentSection) == index);
+    }
 }
 
 void TyrosArrangerEditor::resized() {
@@ -2556,19 +2816,7 @@ void TyrosArrangerEditor::resized() {
     // Screen 1 section tiles are rebuilt from the currently loaded style.
     rebuildVisibleSectionTiles();
 
-    // Full arranger section set on the same transport strip as START / STOP.
-    constexpr float sectionX = 68.0f;
-    constexpr float sectionY = 428.0f;
-    constexpr float sectionW = 42.0f;
-    constexpr float sectionGap = 2.0f;
-    constexpr float sectionH = 36.0f;
-    for (int i = 0; i < kStyleSectionCount; ++i) {
-        sectionButtons[static_cast<size_t>(i)].setVisible(true);
-        sectionButtons[static_cast<size_t>(i)].setBounds(
-            toScreen(sectionX + i * (sectionW + sectionGap), sectionY, sectionW, sectionH));
-        sectionButtons[static_cast<size_t>(i)].getProperties().set(
-            "activeSection", static_cast<int>(processor.currentSection) == i);
-    }
+    // Dynamic section buttons are positioned and shown by rebuildVisibleSectionTiles().
 
     breakBtnRect = {};
     chordModeButton.setBounds(toScreen(960.0f, 430.0f, 108.0f, 30.0f));
