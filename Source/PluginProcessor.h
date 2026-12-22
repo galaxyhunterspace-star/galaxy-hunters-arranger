@@ -151,6 +151,10 @@ public:
     void updateCurrentChordLocked();
     StyleParser styleParser;
     StyParser& styParser = styleParser;
+    // Per-style, per-MIDI-channel octave correction inferred from source note registers.
+    // Chord channels 12-14 are aligned dynamically against the source voicing at each hit.
+    std::array<std::atomic<int>, 16> automaticOctaveTranspose{};
+    void recalculateAutomaticOctaveTransposition();
 
     void requestSection(SectionType next);
     void resetSectionSelectionToFirstAvailable();

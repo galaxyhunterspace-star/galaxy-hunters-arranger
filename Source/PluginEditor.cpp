@@ -1429,6 +1429,7 @@ private:
                     const auto file = fc.getResult();
                     if (!file.existsAsFile()) return;
                     if (proc.styleParser.loadFromFile(file)) {
+                        proc.recalculateAutomaticOctaveTransposition();
                         proc.loadedStyleName = file.getFileName();
                         proc.loadedStylePath = file.getFullPathName();
                         int firstAvailable = static_cast<int>(SectionType::MainA);
@@ -1843,10 +1844,16 @@ setResizable(true, true);
         addAndMakeVisible(panValueLabels[i]);
 
         octaveDownButtons[i].setButtonText(juce::String::charToString(0x25BC));octaveUpButtons[i].setButtonText(juce::String::charToString(0x25B2));
-        octaveDownButtons[i].setTooltip("Transpose down one octave (range: −2 to +2 octaves)");
-         octaveUpButtons[i].setTooltip("Transpose up one octave (range: −2 to +2 octaves)");
-        octaveDownButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n>-2&&!v.compare_exchange_weak(n,n-1)){} };
-        octaveUpButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n<2&&!v.compare_exchange_weak(n,n+1)){} };
+        octaveDownButtons[i].setTooltip("Manual transpose down one octave. Automatic style-register correction is applied separately.");
+        octaveUpButtons[i].setTooltip("Manual transpose up one octave. Automatic style-register correction is applied separately.");
+        octaveDownButtons[i].onClick = [this, i]() {
+            processor.tracks[getBoundTrackForSlot(i)].octaveTranspose.fetch_sub(1);
+            processor.notifyStateChanged();
+        };
+        octaveUpButtons[i].onClick = [this, i]() {
+            processor.tracks[getBoundTrackForSlot(i)].octaveTranspose.fetch_add(1);
+            processor.notifyStateChanged();
+        };
         addAndMakeVisible(octaveDownButtons[i]);addAndMakeVisible(octaveUpButtons[i]);
 
         pluginSelectButtons[i].setButtonText(processor.tracks[i].hostedPluginName);

@@ -1134,9 +1134,49 @@ void GalaxyHunterOneProcessor::updateCurrentChordLocked() {
     currentChord = chordDetector.detect(heldLeftHandNotes, ChordRecognitionMode::Chord);
 }
 
+void GalaxyHunterOneProcessor::recalculateAutomaticOctaveTransposition() {
+    std::array<std::vector<int>, 16> channelNotes;
+    for (const auto& section : styleParser.sections) {
+        for (const auto& event : section.events) {
+            const int channelIndex = juce::jlimit(0, 15, event.midiChannel - 1);
+            if (styleParser.isPercussionChannel(event.midiChannel)) continue;
+            // CHD1, CHD2 and PAD are aligned per hit against their source voicing below.
+            if (event.midiChannel >= 12 && event.midiChannel <= 14) continue;
+            channelNotes[static_cast<size_t>(channelIndex)].push_back(event.noteNumber);
+        }
+    }
+
+    for (int channel = 1; channel <= 16; ++channel) {
+        const int index = channel - 1;
+        int correction = 0;
+        auto& notes = channelNotes[static_cast<size_t>(index)];
+        if (!notes.empty() && !styleParser.isPercussionChannel(channel)) {
+            const auto middle = notes.begin() + static_cast<std::ptrdiff_t>(notes.size() / 2);
+            std::nth_element(notes.begin(), middle, notes.end());
+            const int medianNote = *middle;
+
+            // Yamaha style channel convention: 11=Bass, 12/13=Chord, 14=Pad,
+            // 15/16=Phrase. Unknown melodic channels use a conservative mid-register.
+            int lowestExpected = 48;
+            int highestExpected = 84;
+            if (channel == 11) { lowestExpected = 28; highestExpected = 55; }
+            else if (channel == 14) { lowestExpected = 45; highestExpected = 76; }
+            else if (channel == 15 || channel == 16) { lowestExpected = 52; highestExpected = 88; }
+
+            // Shift by whole octaves only when the median of the actual style notes
+            // lies outside the expected playable register for that part.
+            while (medianNote + correction * 12 < lowestExpected) ++correction;
+            while (medianNote + correction * 12 > highestExpected) --correction;
+        }
+        automaticOctaveTranspose[static_cast<size_t>(index)].store(correction);
+    }
+}
+
 int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
     if (styleParser.isPercussionChannel(channel)) return note; // Preserve rhythm parts identified in the loaded style
     const int idx = juce::jlimit(0, 23, trackIndex);
+    const int channelIndex = juce::jlimit(0, 15, channel - 1);
+    const int automaticOctaves = automaticOctaveTranspose[static_cast<size_t>(channelIndex)].load();
     int chordShift = 0;
     ChordQuality chordQuality = ChordQuality::Major;
     {
@@ -1149,7 +1189,7 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
     }
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
     const int64_t transposedNote = static_cast<int64_t>(note) + chordShift + qualityShift
-        + masterTranspose.load() + static_cast<int64_t>(tracks[idx].octaveTranspose.load()) * 12;
+        + masterTranspose.load() + static_cast<int64_t>(automaticOctaves + tracks[idx].octaveTranspose.load()) * 12;
     return static_cast<int>(juce::jlimit<int64_t>(0, 127, transposedNote));
 }
 
@@ -1403,7 +1443,33 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     if (chordNotes.empty()) {
                         chordNotes.insert(transposeNoteSTT(ev.noteNumber, ev.midiChannel, trk));
                     } else {
-                        const int octaveShift = tracks[static_cast<size_t>(trk)].octaveTranspose.load() * 12;
+                        // Match the generated left-hand chord register to the actual
+                        // source-note register of this CHD/PAD hit. This is recalculated
+                        // per hit so changing chord inversions does not cause octave jumps.
+                        std::vector<int> sourceHitNotes;
+                        for (const auto& sourceEvent : sec.events) {
+                            if (sourceEvent.midiChannel != ev.midiChannel) continue;
+                            const double sourceBeatRaw = std::fmod(sourceEvent.beatOffset, loopBeats);
+                            const double sourceBeat = sourceBeatRaw < 0.0 ? sourceBeatRaw + loopBeats : sourceBeatRaw;
+                            if (std::abs(sourceBeat - normEv) <= 1.0e-8)
+                                sourceHitNotes.push_back(sourceEvent.noteNumber);
+                        }
+                        int hitOctaveCorrection = 0;
+                        if (!sourceHitNotes.empty()) {
+                            const auto sourceMiddle = sourceHitNotes.begin()
+                                + static_cast<std::ptrdiff_t>(sourceHitNotes.size() / 2);
+                            std::nth_element(sourceHitNotes.begin(), sourceMiddle, sourceHitNotes.end());
+                            const int sourceRegister = *sourceMiddle;
+                            std::vector<int> heldNotes(chordNotes.begin(), chordNotes.end());
+                            const auto heldMiddle = heldNotes.begin()
+                                + static_cast<std::ptrdiff_t>(heldNotes.size() / 2);
+                            std::nth_element(heldNotes.begin(), heldMiddle, heldNotes.end());
+                            hitOctaveCorrection = juce::roundToInt(
+                                static_cast<double>(sourceRegister - *heldMiddle) / 12.0);
+                        }
+                        const int automaticOctaves = automaticOctaveTranspose[static_cast<size_t>(styleChannel)].load();
+                        const int octaveShift = (hitOctaveCorrection + automaticOctaves
+                            + tracks[static_cast<size_t>(trk)].octaveTranspose.load()) * 12;
                         const int globalShift = masterTranspose.load() + octaveShift;
                         std::set<int> transposedNotes;
                         for (const int heldNote : chordNotes)
@@ -1849,6 +1915,7 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
             }
         }
     }
+    recalculateAutomaticOctaveTransposition();
     for (auto* t : state->getChildIterator()) {
         if (!t->hasTagName("Track")) continue;
         const int idx = t->getIntAttribute("index", -1);
@@ -1860,7 +1927,7 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         const int octaves = t->hasAttribute("transposeOctaves")
             ? t->getIntAttribute("transposeOctaves", 0)
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
-        tracks[idx].octaveTranspose.store(juce::jlimit(-2, 2, octaves));
+        tracks[idx].octaveTranspose.store(octaves);
         tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", "INT");
         tracks[idx].pendingPluginStateIdentifier = t->getStringAttribute("pluginIdentifier");
         tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
