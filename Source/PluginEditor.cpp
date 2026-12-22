@@ -2065,13 +2065,10 @@ void TyrosArrangerEditor::timerCallback() {
         if (!modulationWheelSlider.isMouseButtonDown()
             && std::abs(modulationWheelSlider.getValue() - processor.modulationValue.load()) > 0.5)
             modulationWheelSlider.setValue(processor.modulationValue.load(), juce::dontSendNotification);
-        const int shift = juce::jlimit(-2, 2, processor.tracks[trk].octaveTranspose.load());
-        const int id = shift + 3;
-        if (octaveTransposeSelectors[i].getSelectedId() != id)
-            octaveTransposeSelectors[i].setSelectedId(id, juce::dontSendNotification);
         const bool percussion = isArranger
             && processor.styleParser.isPercussionChannel(styleTrackIndices[static_cast<size_t>(i)] - 8 + 1);
-        octaveTransposeSelectors[i].setEnabled(!percussion);
+        octaveDownButtons[i].setEnabled(!percussion);
+        octaveUpButtons[i].setEnabled(!percussion);
         if (percussion) processor.tracks[trk].octaveTranspose.store(0);
 
         const float amp = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
