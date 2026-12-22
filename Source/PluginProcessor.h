@@ -49,7 +49,7 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Universal Arranger"; }
+    const juce::String getName() const override { return "Galaxy Hunter One"; }
 
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }

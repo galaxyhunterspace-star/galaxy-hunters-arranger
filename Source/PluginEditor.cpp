@@ -2179,7 +2179,7 @@ void TyrosArrangerEditor::paint(juce::Graphics& g) {
     // Compact product wordmark.
     g.setColour(palette.primaryText);
     g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-    g.drawText("Galaxy Hunter's Arranger", 104, 24, 360, 28, juce::Justification::left);
+    g.drawText("Galaxy Hunter One", 104, 24, 360, 28, juce::Justification::left);
     g.setColour(skinAccent());
 
     g.drawLine(76.0f, 39.0f, 92.0f, 39.0f, 1.8f);
