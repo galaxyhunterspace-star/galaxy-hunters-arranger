@@ -893,6 +893,10 @@ private:
         void setAvailableWidth(int width) {
             availableWidth = juce::jmax(0, width); updateCanvasSize();
         }
+        void zoomInX() { zoomX = juce::jmin(4.0, zoomX * 1.2); updateCanvasSize(); }
+        void zoomOutX() { zoomX = juce::jmax(0.5, zoomX / 1.2); updateCanvasSize(); }
+        void zoomInY() { zoomY = juce::jmin(2.5, zoomY * 1.2); updateCanvasSize(); }
+        void zoomOutY() { zoomY = juce::jmax(0.65, zoomY / 1.2); updateCanvasSize(); }
         void setTool(Tool nextTool) {
             tool = nextTool;
             if (tool == Tool::Pencil) setMouseCursor(juce::MouseCursor::CrosshairCursor);
@@ -906,7 +910,8 @@ private:
         void updateCanvasSize() {
             const int fittedBeatWidth = availableWidth > keyWidth + 2
                 ? juce::jmax(12, (availableWidth - keyWidth - 2) / juce::jmax(1, sectionBeats)) : 42;
-            beatWidth = fittedBeatWidth;
+            beatWidth = juce::jlimit(8, 240, juce::roundToInt(fittedBeatWidth * zoomX));
+            rowHeight = juce::jlimit(7, 30, juce::roundToInt(12.0 * zoomY));
             setSize(juce::jmax(keyWidth + sectionBeats * beatWidth + 2, availableWidth),
                     headerHeight + 128 * rowHeight + 2);
             repaint();
@@ -930,16 +935,13 @@ private:
                 g.drawHorizontalLine(y + rowHeight - 1, (float)keyWidth, (float)getWidth());
                 g.setColour(black ? juce::Colour(0xff101820) : juce::Colour(0xff202d39));
                 g.fillRect(0, y, keyWidth - 1, rowHeight);
-                if (pc == 0) {
+                {
                     static const char* names[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-                    g.setColour(juce::Colour(0xffc7d5e2));
-                    g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+                    g.setColour(black ? juce::Colour(0xffaebdcb) : juce::Colour(0xffd5e2ee));
+                    const float labelFont = juce::jlimit(6.0f, 8.5f, static_cast<float>(rowHeight) * 0.68f);
+                    g.setFont(juce::Font(juce::FontOptions(labelFont).withStyle(pc == 0 ? "Bold" : "Regular")));
                     g.drawText(juce::String(names[pc]) + juce::String(n / 12 - 1), 5, y, keyWidth - 9,
                                rowHeight, juce::Justification::centredLeft);
-                } else if (!black) {
-                    g.setColour(juce::Colour(0xff718394));
-                    g.setFont(juce::Font(juce::FontOptions(7.0f)));
-                    g.drawText(juce::String(n), 5, y, keyWidth - 9, rowHeight, juce::Justification::centredLeft);
                 }
             }
 
@@ -1089,7 +1091,9 @@ private:
 
     private:
         enum class DragMode { Move, Resize };
-        static constexpr int keyWidth = 58, headerHeight = 26, rowHeight = 12;
+        static constexpr int keyWidth = 58, headerHeight = 26;
+        int rowHeight = 12;
+        double zoomX = 1.0, zoomY = 1.0;
         static double snapBeat(double beat) { return std::round(beat * 4.0) / 4.0; }
 
         int findNoteAt(juce::Point<float> point, bool* onResizeEdge = nullptr) const {
@@ -1174,9 +1178,9 @@ private:
             addButton(pencilToolButton, juce::String::charToString(0x270E));
             addButton(eraserToolButton, juce::String::charToString(0x25B1));
             addButton(selectToolButton, juce::String::charToString(0x2725));
-            pencilToolButton.setTooltip("PENCIL — click in the piano roll to insert a note");
-            eraserToolButton.setTooltip("ERASER — click a note to delete it");
-            selectToolButton.setTooltip("SELECT / MOVE — drag a note to move it; drag its right edge to change its length");
+            pencilToolButton.setTooltip("Insert Note — click in the Piano Roll to add a note");
+            eraserToolButton.setTooltip("Remove Note — click an existing note to delete it");
+            selectToolButton.setTooltip("Move and Scale Note — drag to move a note; drag its right edge to change its length");
             for (auto* toolButton : { &pencilToolButton, &eraserToolButton, &selectToolButton }) {
                 toolButton->setClickingTogglesState(true);
                 toolButton->setRadioGroupId(8101);
@@ -1186,6 +1190,19 @@ private:
             pencilToolButton.onClick = [this]() { pianoRoll.setTool(PianoRoll::Tool::Pencil); };
             eraserToolButton.onClick = [this]() { pianoRoll.setTool(PianoRoll::Tool::Eraser); };
             selectToolButton.onClick = [this]() { pianoRoll.setTool(PianoRoll::Tool::Select); };
+
+            for (auto* button : { &zoomXOutButton, &zoomXInButton, &zoomYOutButton, &zoomYInButton })
+                addAndMakeVisible(*button);
+            zoomXOutButton.setButtonText("X −"); zoomXInButton.setButtonText("X +");
+            zoomYOutButton.setButtonText("Y −"); zoomYInButton.setButtonText("Y +");
+            zoomXOutButton.setTooltip("Zoom Out — horizontal time axis");
+            zoomXInButton.setTooltip("Zoom In — horizontal time axis");
+            zoomYOutButton.setTooltip("Zoom Out — vertical note axis");
+            zoomYInButton.setTooltip("Zoom In — vertical note axis");
+            zoomXOutButton.onClick = [this]() { pianoRoll.zoomOutX(); };
+            zoomXInButton.onClick = [this]() { pianoRoll.zoomInX(); };
+            zoomYOutButton.onClick = [this]() { pianoRoll.zoomOutY(); };
+            zoomYInButton.onClick = [this]() { pianoRoll.zoomInY(); };
 
             auto setupField = [this](juce::Label& label, juce::TextEditor& editor,
                                      const juce::String& name) {
@@ -1307,6 +1324,11 @@ private:
             const int viewportHeight = juce::jmax(180,getHeight()-82-98-92);
             pianoViewport.setBounds(18,82,leftWidth,viewportHeight);
             pianoRoll.setAvailableWidth(leftWidth-18);
+            const int zoomControlsY = 82 + viewportHeight + 7;
+            zoomXOutButton.setBounds(18, zoomControlsY, 48, 23);
+            zoomXInButton.setBounds(69, zoomControlsY, 48, 23);
+            zoomYOutButton.setBounds(128, zoomControlsY, 48, 23);
+            zoomYInButton.setBounds(179, zoomControlsY, 48, 23);
             pencilToolButton.setBounds(790,42,34,24);
             eraserToolButton.setBounds(828,42,34,24);
             selectToolButton.setBounds(866,42,34,24);
@@ -1455,6 +1477,7 @@ private:
         juce::Label sectionLabel, trackLabel, programLabel;
         juce::ComboBox sectionBox,trackBox,programBox;
         juce::TextButton pencilToolButton, eraserToolButton, selectToolButton;
+        juce::TextButton zoomXOutButton, zoomXInButton, zoomYOutButton, zoomYInButton;
         PianoRoll pianoRoll;juce::Viewport pianoViewport;int selectedEventIndex=-1;
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
@@ -1820,9 +1843,10 @@ setResizable(true, true);
         addAndMakeVisible(panValueLabels[i]);
 
         octaveDownButtons[i].setButtonText(juce::String::charToString(0x25BC));octaveUpButtons[i].setButtonText(juce::String::charToString(0x25B2));
-        octaveDownButtons[i].setTooltip("TRANSPOSE BY OCTAVE: down one octave");octaveUpButtons[i].setTooltip("TRANSPOSE BY OCTAVE: up one octave");
-        octaveDownButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n>std::numeric_limits<int>::min()&&!v.compare_exchange_weak(n,n-1)){}};
-        octaveUpButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n<std::numeric_limits<int>::max()&&!v.compare_exchange_weak(n,n+1)){}};
+        octaveDownButtons[i].setTooltip("Transpose down one octave (range: −2 to +2 octaves)");
+         octaveUpButtons[i].setTooltip("Transpose up one octave (range: −2 to +2 octaves)");
+        octaveDownButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n>-2&&!v.compare_exchange_weak(n,n-1)){} };
+        octaveUpButtons[i].onClick=[this,i](){auto& v=processor.tracks[getBoundTrackForSlot(i)].octaveTranspose;int n=v.load();while(n<2&&!v.compare_exchange_weak(n,n+1)){} };
         addAndMakeVisible(octaveDownButtons[i]);addAndMakeVisible(octaveUpButtons[i]);
 
         pluginSelectButtons[i].setButtonText(processor.tracks[i].hostedPluginName);

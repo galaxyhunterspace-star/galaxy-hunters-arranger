@@ -1860,7 +1860,7 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         const int octaves = t->hasAttribute("transposeOctaves")
             ? t->getIntAttribute("transposeOctaves", 0)
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
-        tracks[idx].octaveTranspose.store(octaves);
+        tracks[idx].octaveTranspose.store(juce::jlimit(-2, 2, octaves));
         tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", "INT");
         tracks[idx].pendingPluginStateIdentifier = t->getStringAttribute("pluginIdentifier");
         tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
