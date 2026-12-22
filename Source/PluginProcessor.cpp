@@ -1072,8 +1072,9 @@ int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackInd
         }
     }
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
-    return juce::jlimit(0, 127, note + chordShift + qualityShift + masterTranspose.load()
-        + static_cast<int64_t>(tracks[idx].octaveTranspose.load()) * 12);
+    const int64_t transposedNote = static_cast<int64_t>(note) + chordShift + qualityShift
+        + masterTranspose.load() + static_cast<int64_t>(tracks[idx].octaveTranspose.load()) * 12;
+    return static_cast<int>(juce::jlimit<int64_t>(0, 127, transposedNote));
 }
 
 void TyrosArrangerProcessor::advanceSectionAtBarBoundary() {

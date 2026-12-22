@@ -2517,7 +2517,8 @@ void TyrosArrangerEditor::resized() {
         volumeValueLabels[i].setVisible(false);
         panSliders[i].setVisible(false);
         panValueLabels[i].setVisible(false);
-        octaveTransposeSelectors[i].setVisible(false);
+        octaveDownButtons[i].setVisible(false);
+        octaveUpButtons[i].setVisible(false);
         pluginSelectButtons[i].setVisible(false);
         pluginOpenButtons[i].setVisible(false);
     }
