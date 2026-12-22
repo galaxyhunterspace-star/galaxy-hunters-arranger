@@ -37,6 +37,11 @@ struct StyleSectionData {
 
 class StyleParser {
 public:
+    StyleParser() {
+        channelPrograms.fill(-1);
+        channelVolumes.fill(-1);
+    }
+
     juce::String lastDiagnostic;
     StyleVendor detectedVendor = StyleVendor::SMF;
     double tempoBPM = 120.0;
@@ -117,6 +122,157 @@ public:
         }
         return populateFromMidiFile(midiFile, ext);
     }
+
+
+    bool saveAsYamahaStyle(const juce::File& destination) {
+        if (destination.getFullPathName().isEmpty()) {
+            lastDiagnostic = "No destination file was selected.";
+            return false;
+        }
+        constexpr int ppq = 480;
+        const double beatsPerBar = juce::jmax(1.0, static_cast<double>(timeSigNum) * 4.0
+                                                       / static_cast<double>(juce::jmax(1, timeSigDen)));
+        juce::MidiMessageSequence midiTrack;
+        auto addAt = [&midiTrack](juce::MidiMessage message, double tick) {
+            message.setTimeStamp(tick);
+            midiTrack.addEvent(message);
+        };
+        addAt(juce::MidiMessage::textMetaEvent(0x06, "SFF1"), 0.0);
+        addAt(juce::MidiMessage::textMetaEvent(0x06, "SInt"), 0.0);
+        addAt(juce::MidiMessage::tempoMetaEvent(60.0 / juce::jlimit(20.0, 400.0, tempoBPM)), 0.0);
+        addAt(juce::MidiMessage::timeSignatureMetaEvent(juce::jlimit(1, 32, timeSigNum),
+                                                        juce::jlimit(1, 32, timeSigDen)), 0.0);
+        addAt(juce::MidiMessage::textMetaEvent(0x03, "Galaxy Hunter Style"), 0.0);
+
+        std::array<bool, 16> usedChannels{};
+        for (const auto& section : sections)
+            for (const auto& event : section.events)
+                usedChannels[static_cast<size_t>(juce::jlimit(0, 15, event.midiChannel - 1))] = true;
+        for (int channel = 0; channel < 16; ++channel) {
+            if (channelPrograms[static_cast<size_t>(channel)] >= 0
+                || channelBankMsb[static_cast<size_t>(channel)] != 0
+                || channelBankLsb[static_cast<size_t>(channel)] != 0)
+                usedChannels[static_cast<size_t>(channel)] = true;
+        }
+        for (int channel = 0; channel < 16; ++channel) {
+            if (!usedChannels[static_cast<size_t>(channel)]) continue;
+            const int midiChannel = channel + 1;
+            if (channelBankMsb[static_cast<size_t>(channel)] != 0)
+                addAt(juce::MidiMessage::controllerEvent(midiChannel, 0,
+                    channelBankMsb[static_cast<size_t>(channel)]), 0.0);
+            if (channelBankLsb[static_cast<size_t>(channel)] != 0)
+                addAt(juce::MidiMessage::controllerEvent(midiChannel, 32,
+                    channelBankLsb[static_cast<size_t>(channel)]), 0.0);
+            if (channelPrograms[static_cast<size_t>(channel)] >= 0)
+                addAt(juce::MidiMessage::programChange(midiChannel,
+                    juce::jlimit(0, 127, channelPrograms[static_cast<size_t>(channel)])), 0.0);
+            if (channelVolumes[static_cast<size_t>(channel)] >= 0)
+                addAt(juce::MidiMessage::controllerEvent(midiChannel, 7,
+                    juce::jlimit(0, 127, channelVolumes[static_cast<size_t>(channel)])), 0.0);
+        }
+
+        std::vector<int> includedSections;
+        double sectionStartTick = 0.0;
+        for (int sectionIndex = 0; sectionIndex < kStyleSectionCount; ++sectionIndex) {
+            const auto& section = sections[static_cast<size_t>(sectionIndex)];
+            if (!section.present && section.events.empty()) continue;
+            includedSections.push_back(sectionIndex);
+            addAt(juce::MidiMessage::textMetaEvent(0x06,
+                sectionDisplayName(static_cast<SectionType>(sectionIndex))), sectionStartTick);
+            double sectionEndBeats = static_cast<double>(juce::jmax(1, section.lengthBars)) * beatsPerBar;
+            for (const auto& event : section.events) {
+                const int channel = juce::jlimit(1, 16, event.midiChannel);
+                const int note = juce::jlimit(0, 127, event.noteNumber);
+                const int velocity = juce::jlimit(1, 127, event.velocity);
+                const double beat = juce::jmax(0.0, event.beatOffset);
+                const double duration = juce::jmax(0.01, event.durationBeats);
+                const double onTick = sectionStartTick + beat * ppq;
+                addAt(juce::MidiMessage::noteOn(channel, note, static_cast<juce::uint8>(velocity)), onTick);
+                addAt(juce::MidiMessage::noteOff(channel, note), onTick + duration * ppq);
+                sectionEndBeats = juce::jmax(sectionEndBeats, beat + duration);
+            }
+            sectionStartTick += std::ceil(sectionEndBeats / beatsPerBar) * beatsPerBar * ppq;
+        }
+        if (includedSections.empty()) {
+            lastDiagnostic = "Add at least one section before saving a Yamaha style.";
+            return false;
+        }
+        midiTrack.updateMatchedPairs();
+        addAt(juce::MidiMessage::endOfTrack(), sectionStartTick + ppq);
+
+        juce::MidiFile midiFile;
+        midiFile.setTicksPerQuarterNote(ppq);
+        midiFile.addTrack(midiTrack);
+        juce::MemoryBlock midiData;
+        juce::MemoryOutputStream midiOutput(midiData, false);
+        if (!midiFile.writeTo(midiOutput, 0)) {
+            lastDiagnostic = "Could not serialize the MIDI section of the Yamaha style.";
+            return false;
+        }
+        midiOutput.flush();
+        std::vector<uint8_t> output;
+        const auto* midiBytes = static_cast<const uint8_t*>(midiData.getData());
+        output.insert(output.end(), midiBytes, midiBytes + midiData.getSize());
+        auto appendFourCC = [](std::vector<uint8_t>& target, const char* tag) {
+            target.insert(target.end(), tag, tag + 4);
+        };
+        auto appendBE32 = [](std::vector<uint8_t>& target, uint32_t value) {
+            target.push_back(static_cast<uint8_t>((value >> 24) & 0xff));
+            target.push_back(static_cast<uint8_t>((value >> 16) & 0xff));
+            target.push_back(static_cast<uint8_t>((value >> 8) & 0xff));
+            target.push_back(static_cast<uint8_t>(value & 0xff));
+        };
+
+        // Yamaha SFF1 CASM: CSEG/Sdec plus classic 27-byte Ctab channel maps.
+        std::vector<uint8_t> cseg;
+        juce::StringArray sectionNames;
+        for (const int index : includedSections)
+            sectionNames.add(sectionDisplayName(static_cast<SectionType>(index)));
+        const auto sdecText = sectionNames.joinIntoString(",");
+        appendFourCC(cseg, "Sdec");
+        appendBE32(cseg, static_cast<uint32_t>(sdecText.getNumBytesAsUTF8()));
+        const auto* sdecBytes = sdecText.toRawUTF8();
+        cseg.insert(cseg.end(), sdecBytes, sdecBytes + sdecText.getNumBytesAsUTF8());
+        static const char* channelNames[16] = {
+            "Track 1", "Track 2", "Track 3", "Track 4",
+            "Track 5", "Track 6", "Track 7", "Track 8",
+            "Rhy1", "Rhy2", "Bass", "Chd1", "Chd2", "Pad", "Phr1", "Phr2"
+        };
+        for (int channel = 0; channel < 16; ++channel) {
+            if (!usedChannels[static_cast<size_t>(channel)]) continue;
+            std::vector<uint8_t> table(27, 0);
+            table[0] = static_cast<uint8_t>(channel);
+            const juce::String channelName(channelNames[channel]);
+            for (int n = 0; n < 8; ++n)
+                table[static_cast<size_t>(1 + n)] = n < channelName.length()
+                    ? static_cast<uint8_t>(channelName[n]) : static_cast<uint8_t>(' ');
+            table[9] = static_cast<uint8_t>(channel);
+            table[10] = 1;
+            table[11] = 0x0f; table[12] = 0xff;
+            const bool percussion = channel == 8 || channel == 9;
+            table[13] = percussion ? 0x07 : 0x03;
+            table[14] = 0xff; table[15] = 0xff; table[16] = 0xff; table[17] = 0xff;
+            table[18] = 0; table[19] = 2; table[20] = 0;
+            table[21] = percussion ? 0 : 2;
+            table[22] = 8; table[23] = 0; table[24] = 127; table[25] = 2; table[26] = 0;
+            appendFourCC(cseg, "Ctab");
+            appendBE32(cseg, static_cast<uint32_t>(table.size()));
+            cseg.insert(cseg.end(), table.begin(), table.end());
+        }
+        std::vector<uint8_t> casm;
+        appendFourCC(casm, "CSEG");
+        appendBE32(casm, static_cast<uint32_t>(cseg.size()));
+        casm.insert(casm.end(), cseg.begin(), cseg.end());
+        appendFourCC(output, "CASM");
+        appendBE32(output, static_cast<uint32_t>(casm.size()));
+        output.insert(output.end(), casm.begin(), casm.end());
+
+        const bool saved = destination.replaceWithData(output.data(), output.size());
+        lastDiagnostic = saved ? "Saved Yamaha SFF1 style: " + destination.getFileName()
+                               : "Could not write the Yamaha STY file to the selected destination.";
+        return saved;
+    }
+
 
 private:
     struct SectionMarker { double tick = 0.0; int sectionIndex = -1; };
@@ -420,6 +576,19 @@ private:
                 ev.trackIndex = juce::jlimit(0, 15, ev.midiChannel - 1);
                 ev.noteNumber = msg.getNoteNumber();
                 ev.velocity = juce::jlimit(1, 127, static_cast<int>(msg.getVelocity()));
+                double noteOffTick = tick + static_cast<double>(ppq) * 0.25;
+                for (int nextIndex = i + 1; nextIndex < seq->getNumEvents(); ++nextIndex) {
+                    const auto& nextMessage = seq->getEventPointer(nextIndex)->message;
+                    const bool matchingOff = (nextMessage.isNoteOff()
+                        || (nextMessage.isNoteOn() && nextMessage.getVelocity() <= 0))
+                        && nextMessage.getChannel() == msg.getChannel()
+                        && nextMessage.getNoteNumber() == msg.getNoteNumber();
+                    if (matchingOff && nextMessage.getTimeStamp() > tick) {
+                        noteOffTick = nextMessage.getTimeStamp();
+                        break;
+                    }
+                }
+                ev.durationBeats = juce::jmax(0.01, (noteOffTick - tick) / static_cast<double>(ppq));
                 section.events.push_back(ev);
                 ++noteCount;
 

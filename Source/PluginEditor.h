@@ -220,6 +220,7 @@ private:
     void timerCallback() override;
     void triggerAsyncScan(bool onlyNew = false);
     void openVstOptionsDialog();
+    void openStyleEditorWindow();
     void openPluginMenuForTrack(int trackIndex);
     void openPluginBatchSelectionMenu(bool drums = false);
     void applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums);
@@ -236,6 +237,7 @@ private:
 
     juce::TextButton startStopBtn{"START / STOP"};
     juce::TextButton panicBtn{"MIDI PANIC"};
+    juce::TextButton styleEditorBtn{"STYLE EDITOR"};
     juce::TextButton arrangerMixerBtn{"ARRANGER MIXER"};
     juce::TextButton soloSoundsBtn{"SOLO SOUNDS"};
     int nextFillIndex = 0;
@@ -306,6 +308,7 @@ private:
     std::set<int> pressedKeys;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<VstPathsOptionsWindow> optionsWindow;
+    std::unique_ptr<juce::DocumentWindow> styleEditorWindow;
     std::array<std::unique_ptr<HostedPluginEditorWindow>, 24> pluginEditorWindows;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TyrosArrangerEditor)
