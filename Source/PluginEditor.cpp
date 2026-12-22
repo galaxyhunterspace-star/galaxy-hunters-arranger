@@ -233,15 +233,19 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     const float cx = x + width * 0.5f;
     const float top = y + 7.0f, bottom = y + height - 7.0f;
     const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
+    const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
+        || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
     const float trackW = pitch ? 12.0f : 10.0f;
 
     g.setColour(palette.wheelInset);
     g.fillRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
     g.setColour(palette.controlEdge);
     g.drawRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f, 1.0f);
-    g.setColour(palette.accent.withAlpha(0.78f));
-    g.fillRoundedRectangle(cx - 1.0f, top + 3.0f, 2.0f,
-                           juce::jmax(0.0f, sliderPos - top), 1.0f);
+    if (!volumeFader) {
+        g.setColour(palette.accent.withAlpha(0.78f));
+        g.fillRoundedRectangle(cx - 1.0f, top + 3.0f, 2.0f,
+                               juce::jmax(0.0f, sliderPos - top), 1.0f);
+    }
 
     g.setColour(palette.secondaryText.withAlpha(0.78f));
     const int ticks = pitch ? 9 : 11;
@@ -311,7 +315,8 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const bool red = static_cast<bool>(button.getProperties()["redPulse"])
                   || static_cast<bool>(button.getProperties()["redOutline"]);
     const bool green = static_cast<bool>(button.getProperties()["greenPulse"])
-                    || static_cast<bool>(button.getProperties()["activeSection"]);
+                    || static_cast<bool>(button.getProperties()["activeSection"])
+                    || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
     if (red) {
         g.setColour(juce::Colour(0xffff3030).withAlpha(
             static_cast<bool>(button.getProperties()["redPulse"]) ? 0.9f : 0.75f));
@@ -865,9 +870,9 @@ public:
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(true);
         setResizable(true, true);
-        setResizeLimits(900, 650, 2200, 1600);
+        setResizeLimits(1020, 820, 2200, 1600);
         setContentOwned(new Content(proc, initialChannel, initialSection, std::move(onChanged)), true);
-        centreWithSize(1240, 820);
+        centreWithSize(1240, 920);
         setVisible(true);
     }
     void closeButtonPressed() override { setVisible(false); }
@@ -1182,6 +1187,7 @@ private:
             eraserToolButton.setTooltip("Remove Note — click an existing note to delete it");
             selectToolButton.setTooltip("Move and Scale Note — drag to move a note; drag its right edge to change its length");
             for (auto* toolButton : { &pencilToolButton, &eraserToolButton, &selectToolButton }) {
+                toolButton->getProperties().set("styleEditorTool", true);
                 toolButton->setClickingTogglesState(true);
                 toolButton->setRadioGroupId(8101);
             }
@@ -1193,8 +1199,8 @@ private:
 
             for (auto* button : { &zoomXOutButton, &zoomXInButton, &zoomYOutButton, &zoomYInButton })
                 addAndMakeVisible(*button);
-            zoomXOutButton.setButtonText("X −"); zoomXInButton.setButtonText("X +");
-            zoomYOutButton.setButtonText("Y −"); zoomYInButton.setButtonText("Y +");
+            addButton(zoomXOutButton, "X −"); addButton(zoomXInButton, "X +");
+            addButton(zoomYOutButton, "Y −"); addButton(zoomYInButton, "Y +");
             zoomXOutButton.setTooltip("Zoom Out — horizontal time axis");
             zoomXInButton.setTooltip("Zoom In — horizontal time axis");
             zoomYOutButton.setTooltip("Zoom Out — vertical note axis");
@@ -1321,17 +1327,17 @@ private:
             trackLabel.setBounds(264, 42, 145, 24); trackBox.setBounds(412, 42, 90, 24);
             programLabel.setBounds(520, 42, 92, 24); programBox.setBounds(616, 42, 160, 24);
             const int leftWidth = juce::jmax(450,w-390);
-            const int viewportHeight = juce::jmax(180,getHeight()-82-98-92);
+            const int viewportHeight = juce::jmax(180,getHeight()-82-312-92);
             pianoViewport.setBounds(18,82,leftWidth,viewportHeight);
             pianoRoll.setAvailableWidth(leftWidth-18);
             const int zoomControlsY = 82 + viewportHeight + 7;
-            zoomXOutButton.setBounds(18, zoomControlsY, 48, 23);
-            zoomXInButton.setBounds(69, zoomControlsY, 48, 23);
-            zoomYOutButton.setBounds(128, zoomControlsY, 48, 23);
-            zoomYInButton.setBounds(179, zoomControlsY, 48, 23);
-            pencilToolButton.setBounds(790,42,34,24);
-            eraserToolButton.setBounds(828,42,34,24);
-            selectToolButton.setBounds(866,42,34,24);
+            zoomXOutButton.setBounds(18, zoomControlsY, 96, 46);
+            zoomXInButton.setBounds(120, zoomControlsY, 96, 46);
+            zoomYOutButton.setBounds(222, zoomControlsY, 96, 46);
+            zoomYInButton.setBounds(324, zoomControlsY, 96, 46);
+            pencilToolButton.setBounds(790,38,68,48);
+            eraserToolButton.setBounds(862,38,68,48);
+            selectToolButton.setBounds(934,38,68,48);
             const int rightX = juce::jmax(485, w - 348);
             const int fieldW = 300;
             int y = 88;
@@ -1344,27 +1350,38 @@ private:
             place(durationLabel, durationEditor); place(noteLabel, noteEditor);
             place(velocityLabel, velocityEditor);
             eventInfo.setBounds(rightX, y + 2, fieldW, 42);
-            const int buttonY = getHeight() - 98;
-            const int bw = (w - 48) / 5;
+            const int buttonY = getHeight() - 312;
+            const int originalButtonWidth = (w - 48) / 5;
+            const int buttonW = originalButtonWidth * 2;
+            const int buttonH = 56;
+            const int buttonGap = 6;
+            const int gridW = buttonW * 2 + buttonGap;
+            const int gridX = (w - gridW) / 2;
             juce::Component* buttons[] = { &openButton, &newButton, &addSectionButton,
                 &removeSectionButton, &addTrackButton, &removeTrackButton,
                 &addEventButton, &removeEventButton, &saveButton };
-            for (int i = 0; i < 9; ++i) {
-                const int row = i / 5, col = i % 5;
-                buttons[i]->setBounds(18 + col * (bw + 3), buttonY + row * 34, bw, 28);
+            for (int i = 0; i < 8; ++i) {
+                const int row = i / 2, col = i % 2;
+                buttons[i]->setBounds(gridX + col * (buttonW + buttonGap),
+                                      buttonY + row * (buttonH + buttonGap), buttonW, buttonH);
             }
+            buttons[8]->setBounds(gridX, buttonY + 4 * (buttonH + buttonGap), gridW, buttonH);
         }
 
     private:
         static void addButton(juce::TextButton& button, const juce::String& text) {
             button.setButtonText(text);
-            button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1d3448));
-            button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffdce9f5));
+            button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff18372f));
+            button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffdcefe6));
         }
         int selectedSection() const {
             return juce::jlimit(0, kStyleSectionCount - 1, sectionBox.getSelectedId() - 1);
         }
-        void markChanged() { proc.notifyStateChanged(); if (changed) changed(); }
+        void markChanged() {
+            proc.recalculateAutomaticOctaveTransposition();
+            proc.notifyStateChanged();
+            if (changed) changed();
+        }
         void refreshProgram() {
             const int ch = juce::jlimit(1, 16, trackBox.getSelectedId());
             const int program = proc.styleParser.channelPrograms[static_cast<size_t>(ch - 1)];
@@ -1429,7 +1446,6 @@ private:
                     const auto file = fc.getResult();
                     if (!file.existsAsFile()) return;
                     if (proc.styleParser.loadFromFile(file)) {
-                        proc.recalculateAutomaticOctaveTransposition();
                         proc.loadedStyleName = file.getFileName();
                         proc.loadedStylePath = file.getFullPathName();
                         int firstAvailable = static_cast<int>(SectionType::MainA);
@@ -2570,7 +2586,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Arranger section controls are real JUCE buttons on the transport strip.
 
     // SCREEN 2 (combined arranger + solo mixer)
-    const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 326.0f);
+    const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 356.0f);
     juce::ColourGradient mixerWell(palette.panelTop, scr2.getX(), scr2.getY(),
                                    palette.panelBottom, scr2.getRight(), scr2.getBottom(), false);
     g.setGradientFill(mixerWell);
@@ -2610,10 +2626,9 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         drawParameterTag("CHANNEL", 112);
         drawParameterTag("PATCH", 130);
         drawParameterTag("SOLO / MUTE", 150, 19);
-        drawParameterTag("LEVEL", 178);
-        drawParameterTag("PANORAMA", 294);
-        drawParameterTag("TRANSPOSE BY OCTAVE",324);
-        drawParameterTag("INSTRUMENT", 354);
+        drawParameterTag("PANORAMA", 335);
+        drawParameterTag("TRANSPOSE BY OCTAVE", 367);
+        drawParameterTag("INSTRUMENT", 388);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
         g.setColour(palette.primaryText);
         g.drawText("ARRANGER TRACKS", static_cast<int>(trackStartX), 74, static_cast<int>(arrangerWidth), 20, juce::Justification::left);
@@ -2626,7 +2641,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         for (int i = 0; i < slotCount; ++i) {
             const int trk = getBoundTrackForSlot(i);
             const float cx = trackStartX + i * colW;
-            const juce::Rectangle<float> slot(cx + 2.0f, scr2.getY() + 40.0f, colW - 4.0f, scr2.getHeight() - 52.0f);
+            const juce::Rectangle<float> slot(cx + 2.0f, scr2.getY() + 40.0f, colW - 4.0f, scr2.getHeight() - 42.0f);
             g.setColour(i >= arrangerCount ? palette.soloTrack : palette.styleTrack);
             g.fillRoundedRectangle(slot, 5.0f);
             g.setColour(i == arrangerCount ? skinAccent() : skinAccent().darker(0.45f));
@@ -2782,7 +2797,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     }
 
     constexpr float x = 68.0f;
-    constexpr float y = 428.0f;
+    constexpr float y = 458.0f;
     constexpr float totalWidth = 645.0f;
     constexpr float gapX = 3.0f;
     constexpr float tileHeight = 36.0f;
@@ -2846,17 +2861,17 @@ void GalaxyHunterOneEditor::resized() {
     // Dynamic section buttons are positioned and shown by rebuildVisibleSectionTiles().
 
     breakBtnRect = {};
-    chordModeButton.setBounds(toScreen(960.0f, 430.0f, 108.0f, 30.0f));
-    startModeButton.setBounds(toScreen(1072.0f, 430.0f, 116.0f, 30.0f));
-    startStopBtn.setBounds(toScreen(790.0f, 427.0f, 90.0f, 38.0f));
-    panicBtn.setBounds(toScreen(884.0f, 428.0f, 68.0f, 36.0f));
+    chordModeButton.setBounds(toScreen(960.0f, 460.0f, 108.0f, 30.0f));
+    startModeButton.setBounds(toScreen(1072.0f, 460.0f, 116.0f, 30.0f));
+    startStopBtn.setBounds(toScreen(790.0f, 457.0f, 90.0f, 38.0f));
+    panicBtn.setBounds(toScreen(884.0f, 458.0f, 68.0f, 36.0f));
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(1340.0f, 430.0f, 90.0f, 32.0f));
-    tempoSlider.setBounds(toScreen(1400.0f, 422.0f, 1.0f, 1.0f));
-    tempoUpButton.setBounds(toScreen(1514.0f, 411.0f, 22.0f, 20.0f));
-    tempoDownButton.setBounds(toScreen(1514.0f, 455.0f, 22.0f, 20.0f));
+    dawSyncButton.setBounds(toScreen(1340.0f, 460.0f, 90.0f, 32.0f));
+    tempoSlider.setBounds(toScreen(1400.0f, 452.0f, 1.0f, 1.0f));
+    tempoUpButton.setBounds(toScreen(1514.0f, 441.0f, 22.0f, 20.0f));
+    tempoDownButton.setBounds(toScreen(1514.0f, 485.0f, 22.0f, 20.0f));
 
     // Keep the interactive controls aligned with the two painted wheel wells.
     pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
@@ -2884,7 +2899,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // Combined mixer with a fixed left-hand label rail.
     const int activeCount = getActiveStyleTrackCount() + 3;
-    const float mixX = 564.0f, mixY = 112.0f, mixW = 962.0f, mixH = 276.0f;
+    const float mixX = 564.0f, mixY = 112.0f, mixW = 962.0f, mixH = 306.0f;
     const float colW = mixW / static_cast<float>(juce::jmax(1, activeCount));
     for (int i = 0; i < activeCount; ++i) {
         const int trk = getBoundTrackForSlot(i);
@@ -2922,7 +2937,7 @@ void GalaxyHunterOneEditor::resized() {
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
         volumeValueLabels[i].setVisible(true);
         volumeValueLabels[i].setText(juce::String(juce::roundToInt(volSliders[i].getValue() * 127.0)), juce::dontSendNotification);
-        volumeValueLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 171.0f, colW - 4.0f, 11.0f));
+        volumeValueLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 210.0f, colW - 4.0f, 11.0f));
         if (isArranger) {
             const int channel = trk - 8;
             const int program = processor.styleParser.channelPrograms[static_cast<size_t>(channel)];
@@ -2933,8 +2948,8 @@ void GalaxyHunterOneEditor::resized() {
         } else {
             volSliders[i].setTooltip("Solo layer volume");
         }
-        // Match the visible volume track to the LED meter, excluding the fader cap.
-        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 102.0f));
+        // Extend the Volume fader travel by 30%; the LED meter remains independently sized.
+        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 133.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         const float pan = static_cast<float>(panSliders[i].getValue());
@@ -2942,21 +2957,21 @@ void GalaxyHunterOneEditor::resized() {
         panValueLabels[i].setText(panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount),
                                   juce::dontSendNotification);
         panValueLabels[i].setVisible(true);
-        panSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 184.0f, colW - 10.0f, 20.0f));
-        panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 204.0f, colW - 6.0f, 12.0f));
+        panSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 223.0f, colW - 10.0f, 20.0f));
+        panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 243.0f, colW - 6.0f, 12.0f));
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
         const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
-        octaveDownButtons[i].setBounds(toScreen(tx+3.0f,mixY+216.0f,tw,18.0f));
-        octaveUpButtons[i].setBounds(toScreen(tx+5.0f+tw,mixY+216.0f,tw,18.0f));
+        octaveDownButtons[i].setBounds(toScreen(tx+3.0f,mixY+255.0f,tw,18.0f));
+        octaveUpButtons[i].setBounds(toScreen(tx+5.0f+tw,mixY+255.0f,tw,18.0f));
         pluginSelectButtons[i].setVisible(true);
         pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
-        pluginSelectButtons[i].setBounds(toScreen(tx + 25.0f, mixY + 239.0f, juce::jmax(1.0f, colW - 28.0f), 20.0f));
+        pluginSelectButtons[i].setBounds(toScreen(tx + 25.0f, mixY + 276.0f, juce::jmax(1.0f, colW - 28.0f), 18.0f));
         pluginOpenButtons[i].setVisible(true);
-        pluginOpenButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 239.0f, 20.0f, 20.0f));
+        pluginOpenButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 276.0f, 20.0f, 18.0f));
         const bool hasStyleNotes = isArranger && styleTrackIndices[static_cast<size_t>(i)] >= 8 && styleTrackIndices[static_cast<size_t>(i)] <= 23;
         styleEditButtons[i].setVisible(hasStyleNotes);
         styleEditButtons[i].setEnabled(hasStyleNotes);
-        if (hasStyleNotes) styleEditButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 260.0f, colW - 6.0f, 16.0f));
+        if (hasStyleNotes) styleEditButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 297.0f, colW - 6.0f, 16.0f));
     }
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window

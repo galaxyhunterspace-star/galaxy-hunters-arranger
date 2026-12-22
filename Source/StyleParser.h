@@ -55,7 +55,10 @@ public:
     std::array<bool, 16> channelIsPercussion{};
  
     bool isPercussionChannel(int midiChannel) const {
-        return channelIsPercussion[static_cast<size_t>(juce::jlimit(0, 15, midiChannel - 1))];
+        const auto index = static_cast<size_t>(juce::jlimit(0, 15, midiChannel - 1));
+        // MIDI channel 10 is the standard drum channel. Some Yamaha styles also
+        // place a percussion bank (MSB 127) on channel 9 or another channel.
+        return midiChannel == 10 || channelIsPercussion[index] || channelBankMsb[index] == 127;
     }
 
     bool hasSection(SectionType section) const {

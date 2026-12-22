@@ -1140,31 +1140,69 @@ void GalaxyHunterOneProcessor::recalculateAutomaticOctaveTransposition() {
         for (const auto& event : section.events) {
             const int channelIndex = juce::jlimit(0, 15, event.midiChannel - 1);
             if (styleParser.isPercussionChannel(event.midiChannel)) continue;
-            // CHD1, CHD2 and PAD are aligned per hit against their source voicing below.
-            if (event.midiChannel >= 12 && event.midiChannel <= 14) continue;
             channelNotes[static_cast<size_t>(channelIndex)].push_back(event.noteNumber);
         }
     }
 
+    auto sortedNotesFor = [&](int channel) {
+        auto notes = channelNotes[static_cast<size_t>(channel - 1)];
+        std::sort(notes.begin(), notes.end());
+        return notes;
+    };
+
     for (int channel = 1; channel <= 16; ++channel) {
         const int index = channel - 1;
         int correction = 0;
-        auto& notes = channelNotes[static_cast<size_t>(index)];
+        const auto notes = sortedNotesFor(channel);
         if (!notes.empty() && !styleParser.isPercussionChannel(channel)) {
-            const auto middle = notes.begin() + static_cast<std::ptrdiff_t>(notes.size() / 2);
-            std::nth_element(notes.begin(), middle, notes.end());
-            const int medianNote = *middle;
+            // CHD1, CHD2 and PAD are aligned per hit against their source voicing.
+            if (channel >= 12 && channel <= 14) {
+                automaticOctaveTranspose[static_cast<size_t>(index)].store(0);
+                continue;
+            }
 
-            // Yamaha style channel convention: 11=Bass, 12/13=Chord, 14=Pad,
-            // 15/16=Phrase. Unknown melodic channels use a conservative mid-register.
+            // Yamaha styles may use channels 2-7 for Intro/Ending material and
+            // channels 11-16 for Main/Fill material. Reuse a paired part's role
+            // only when patch identity and the actual note-register distributions
+            // agree. Events and octave corrections remain separate per channel.
+            int roleChannel = channel;
+            if (channel >= 2 && channel <= 7) {
+                const int pairedChannel = channel + 9;
+                const int pairedIndex = pairedChannel - 1;
+                const bool samePatch =
+                    styleParser.channelPrograms[static_cast<size_t>(index)] >= 0
+                    && styleParser.channelPrograms[static_cast<size_t>(index)]
+                        == styleParser.channelPrograms[static_cast<size_t>(pairedIndex)]
+                    && styleParser.channelBankMsb[static_cast<size_t>(index)]
+                        == styleParser.channelBankMsb[static_cast<size_t>(pairedIndex)]
+                    && styleParser.channelBankLsb[static_cast<size_t>(index)]
+                        == styleParser.channelBankLsb[static_cast<size_t>(pairedIndex)];
+                if (samePatch) {
+                    const auto pairedNotes = sortedNotesFor(pairedChannel);
+                    if (!pairedNotes.empty()) {
+                        const int medianA = notes[notes.size() / 2];
+                        const int medianB = pairedNotes[pairedNotes.size() / 2];
+                        const int lowA = notes[notes.size() / 10];
+                        const int highA = notes[(notes.size() * 9) / 10];
+                        const int lowB = pairedNotes[pairedNotes.size() / 10];
+                        const int highB = pairedNotes[(pairedNotes.size() * 9) / 10];
+                        const int overlap = juce::jmax(0, juce::jmin(highA, highB) - juce::jmax(lowA, lowB));
+                        const int narrowerSpan = juce::jmax(1, juce::jmin(highA - lowA, highB - lowB));
+                        if (std::abs(medianA - medianB) <= 12 && overlap * 2 >= narrowerSpan)
+                            roleChannel = pairedChannel;
+                    }
+                }
+            }
+
+            // Yamaha style role ranges: 11=Bass, 12/13=Chord, 14=Pad,
+            // 15/16=Phrase. Unknown melodic channels use a conservative range.
             int lowestExpected = 48;
             int highestExpected = 84;
-            if (channel == 11) { lowestExpected = 28; highestExpected = 55; }
-            else if (channel == 14) { lowestExpected = 45; highestExpected = 76; }
-            else if (channel == 15 || channel == 16) { lowestExpected = 52; highestExpected = 88; }
+            if (roleChannel == 11) { lowestExpected = 28; highestExpected = 55; }
+            else if (roleChannel == 14) { lowestExpected = 45; highestExpected = 76; }
+            else if (roleChannel == 15 || roleChannel == 16) { lowestExpected = 52; highestExpected = 88; }
 
-            // Shift by whole octaves only when the median of the actual style notes
-            // lies outside the expected playable register for that part.
+            const int medianNote = notes[notes.size() / 2];
             while (medianNote + correction * 12 < lowestExpected) ++correction;
             while (medianNote + correction * 12 > highestExpected) --correction;
         }
@@ -1247,9 +1285,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             chordDebounceSamplesRemaining -= numSamples;
             if (chordDebounceSamplesRemaining <= 0) {
                 chordUpdatePending = false;
-                const bool keepLastChord = heldLeftHandNotes.empty()
-                    && arrangerStartMode.load() == static_cast<int>(ArrangerStartMode::PlayUntilStop)
-                    && isPlaying.load();
+                // Keep the most recently confirmed chord in every Start Mode while
+                // the arranger is running. A new held chord replaces it after debounce.
+                const bool keepLastChord = heldLeftHandNotes.empty() && isPlaying.load();
                 if (!keepLastChord)
                     updateCurrentChordLocked();
             }
@@ -1346,7 +1384,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     if ((startMode == ArrangerStartMode::SyncStart ||
          startMode == ArrangerStartMode::PlayUntilStop) && leftHandNoteOn) {
         // Both keyboard-triggered modes start on the first left-hand note.
-        // PLAY UNTIL STOP retains the last chord after all keys are released.
+        // The last confirmed chord is retained after key release in every Start Mode.
         if (!isPlaying.load())
             setPlaying(true);
     }
