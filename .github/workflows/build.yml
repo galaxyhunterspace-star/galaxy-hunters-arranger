@@ -22,7 +22,7 @@ jobs:
       - name: Stage VST3 bundle contents
         shell: pwsh
         run: |
-          $source = "build/GalaxyHunterOneVST_artefacts/Release/VST3/Galaxy Hunter One.vst3/Contents"
+          $source = "build/GalaxyHunterOneVST_artefacts/Release/VST3/Galaxy Hunter One.vst3"
           $package = "build/package"
           New-Item -ItemType Directory -Path $package -Force | Out-Null
           Copy-Item -Path $source -Destination $package -Recurse -Force
