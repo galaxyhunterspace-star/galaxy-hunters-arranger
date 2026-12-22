@@ -37,14 +37,14 @@ private:
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {
 public:
-    VstPathsOptionsWindow(TyrosArrangerProcessor& proc, Pa1000LookAndFeel& lookAndFeel,
+    VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc, Pa1000LookAndFeel& lookAndFeel,
                           std::function<void(bool)> onScanRequested);
     void closeButtonPressed() override;
 
 private:
     class ContentComponent : public juce::Component {
     public:
-        ContentComponent(TyrosArrangerProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested);
+        ContentComponent(GalaxyHunterOneProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested);
         void paint(juce::Graphics& g) override;
         void resized() override;
 
@@ -52,7 +52,7 @@ private:
         void refreshLists();
         void addFolder(bool forVst3);
 
-        TyrosArrangerProcessor& processor;
+        GalaxyHunterOneProcessor& processor;
         VstPathsOptionsWindow& ownerWindow;
         std::function<void(bool)> scanCallback;
 
@@ -187,27 +187,27 @@ public:
 
 class ZoneRoutingWindow : public juce::DocumentWindow {
 public:
-    explicit ZoneRoutingWindow(TyrosArrangerProcessor& processor);
+    explicit ZoneRoutingWindow(GalaxyHunterOneProcessor& processor);
     void closeButtonPressed() override;
     void refresh();
 
 private:
     class Content : public juce::Component {
     public:
-        explicit Content(TyrosArrangerProcessor& p) : processor(p) {}
+        explicit Content(GalaxyHunterOneProcessor& p) : processor(p) {}
         void paint(juce::Graphics& g) override;
     private:
-        TyrosArrangerProcessor& processor;
+        GalaxyHunterOneProcessor& processor;
     };
     Content* content = nullptr;
 };
 
-class TyrosArrangerEditor : public juce::AudioProcessorEditor,
+class GalaxyHunterOneEditor : public juce::AudioProcessorEditor,
                             public juce::KeyListener,
                             private juce::Timer {
 public:
-    explicit TyrosArrangerEditor(TyrosArrangerProcessor&);
-    ~TyrosArrangerEditor() override;
+    explicit GalaxyHunterOneEditor(GalaxyHunterOneProcessor&);
+    ~GalaxyHunterOneEditor() override;
 
     void paint(juce::Graphics&) override;
     void paintOverChildren(juce::Graphics&) override;
@@ -232,7 +232,7 @@ private:
     int mapComputerKeyToNote(int keyCode) const;
     juce::String getSectionName(SectionType s) const;
 
-    TyrosArrangerProcessor& processor;
+    GalaxyHunterOneProcessor& processor;
     Pa1000LookAndFeel paLookAndFeel;
 
     juce::TextButton startStopBtn{"START / STOP"};
@@ -313,5 +313,5 @@ private:
     std::unique_ptr<juce::DocumentWindow> styleEditorWindow;
     std::array<std::unique_ptr<HostedPluginEditorWindow>, 24> pluginEditorWindows;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TyrosArrangerEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GalaxyHunterOneEditor)
 };

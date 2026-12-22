@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UniversalArrangerVST VERSION 1.0.0 LANGUAGES C CXX)
+project(GalaxyHunterOneVST VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,7 +46,7 @@ if(ENABLE_VST2_HOSTING)
     endif()
 endif()
 
-juce_add_plugin(UniversalArrangerVST
+juce_add_plugin(GalaxyHunterOneVST
     COMPANY_NAME "YourStudio"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -55,12 +55,12 @@ juce_add_plugin(UniversalArrangerVST
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE UnAr
-    PLUGIN_CODE Uarr
+    PLUGIN_CODE GhO1
     FORMATS VST3 Standalone
     PRODUCT_NAME "Galaxy Hunter One"
 )
 
- target_sources(UniversalArrangerVST PRIVATE
+ target_sources(GalaxyHunterOneVST PRIVATE
     Source/ChordDetector.h
     Source/StyleParser.h
     Source/StyParser.h
@@ -83,9 +83,9 @@ else()
     list(APPEND PLUGIN_DEFS JUCE_PLUGINHOST_VST=0 UNIVERSAL_ARRANGER_HAS_VST2=0)
 endif()
 
-target_compile_definitions(UniversalArrangerVST PRIVATE ${PLUGIN_DEFS})
+target_compile_definitions(GalaxyHunterOneVST PRIVATE ${PLUGIN_DEFS})
 
-target_link_libraries(UniversalArrangerVST
+target_link_libraries(GalaxyHunterOneVST
     PRIVATE
         juce::juce_audio_utils
         juce::juce_audio_processors

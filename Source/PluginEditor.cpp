@@ -385,7 +385,7 @@ void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
 
 }
 
-ZoneRoutingWindow::ZoneRoutingWindow(TyrosArrangerProcessor& processor)
+ZoneRoutingWindow::ZoneRoutingWindow(GalaxyHunterOneProcessor& processor)
     : juce::DocumentWindow("KEYBOARD ZONES", juce::Colour(0xff101923),
                            juce::DocumentWindow::closeButton)
 {
@@ -430,7 +430,7 @@ void ZoneRoutingWindow::Content::paint(juce::Graphics& g)
 }
 
 VstPathsOptionsWindow::ContentComponent::ContentComponent(
-    TyrosArrangerProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested)
+    GalaxyHunterOneProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested)
     : processor(proc), ownerWindow(owner), scanCallback(std::move(onScanRequested))
 {
     setSize(620, 510);
@@ -555,7 +555,7 @@ juce::Font Pa1000LookAndFeel::getComboBoxFont(juce::ComboBox& comboBox) {
     return juce::Font(juce::FontOptions(juce::jlimit(7.0f, 9.5f, h * 0.36f)).withStyle("Bold"));
 }
 
-VstPathsOptionsWindow::VstPathsOptionsWindow(TyrosArrangerProcessor& proc,
+VstPathsOptionsWindow::VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc,
                                              Pa1000LookAndFeel& lookAndFeel,
                                              std::function<void(bool)> onScanRequested)
     : DocumentWindow("VST3 / VST2 Instrument Scan Options", themePalette().panelBottom, DocumentWindow::closeButton) {
@@ -860,7 +860,7 @@ void FiveOctaveKeyboard::mouseExit(const juce::MouseEvent&) { updateHeldNote(-1)
 namespace {
 class StyleEditorWindow final : public juce::DocumentWindow {
 public:
-    StyleEditorWindow(TyrosArrangerProcessor& processor, int initialChannel, int initialSection, std::function<void()> onChanged)
+    StyleEditorWindow(GalaxyHunterOneProcessor& processor, int initialChannel, int initialSection, std::function<void()> onChanged)
         : juce::DocumentWindow("YAMAHA STYLE EDITOR", juce::Colour(0xff111820),
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(true);
@@ -1129,7 +1129,7 @@ private:
     };
 
     public:
-        Content(TyrosArrangerProcessor& p, int initialChannel, int initialSection, std::function<void()> onChanged)
+        Content(GalaxyHunterOneProcessor& p, int initialChannel, int initialSection, std::function<void()> onChanged)
             : proc(p), changed(std::move(onChanged)) {
             addAndMakeVisible(sectionLabel); sectionLabel.setText("SECTION", juce::dontSendNotification);
             addAndMakeVisible(sectionBox);
@@ -1450,7 +1450,7 @@ private:
         }
 
 
-        TyrosArrangerProcessor& proc;
+        GalaxyHunterOneProcessor& proc;
         std::function<void()> changed;
         juce::Label sectionLabel, trackLabel, programLabel;
         juce::ComboBox sectionBox,trackBox,programBox;
@@ -1463,12 +1463,12 @@ private:
         std::vector<size_t> visibleEvents;
         std::unique_ptr<juce::FileChooser> chooser;
     };
-    TyrosArrangerProcessor& proc;
+    GalaxyHunterOneProcessor& proc;
 };
 } // namespace
 
 
-TyrosArrangerEditor::TyrosArrangerEditor(TyrosArrangerProcessor& p)
+GalaxyHunterOneEditor::GalaxyHunterOneEditor(GalaxyHunterOneProcessor& p)
     : AudioProcessorEditor(&p), processor(p),
       pianoKeyboard([this](int note, bool isDown) { processor.handleVirtualKeyNote(note, isDown); }),
       pluginOpenButtons{
@@ -1851,7 +1851,7 @@ setResizable(true, true);
     startTimerHz(15);
 }
 
-void TyrosArrangerEditor::openStyleEditorWindow(int midiChannel) {
+void GalaxyHunterOneEditor::openStyleEditorWindow(int midiChannel) {
     // Open the editor on the arranger part currently selected by the player, not
     // on the first part that happens to contain a note for this MIDI channel.
     int initialSection = static_cast<int>(processor.currentSection);
@@ -1876,7 +1876,7 @@ void TyrosArrangerEditor::openStyleEditorWindow(int midiChannel) {
     styleEditorWindow->toFront(true);
 }
 
-TyrosArrangerEditor::~TyrosArrangerEditor() {
+GalaxyHunterOneEditor::~GalaxyHunterOneEditor() {
     processor.requestStopPluginScan();
     styleEditorWindow.reset();
     for (auto& window : pluginEditorWindows) window.reset();
@@ -1885,7 +1885,7 @@ TyrosArrangerEditor::~TyrosArrangerEditor() {
     removeKeyListener(this);
 }
 
-void TyrosArrangerEditor::applyTheme() {
+void GalaxyHunterOneEditor::applyTheme() {
     gArrangerSkin = currentSkin;
     paLookAndFeel.setSkin(currentSkin);
     const auto& palette = themePalette();
@@ -1933,10 +1933,10 @@ void TyrosArrangerEditor::applyTheme() {
     repaint();
 }
 
-void TyrosArrangerEditor::triggerAsyncScan(bool onlyNew) {
+void GalaxyHunterOneEditor::triggerAsyncScan(bool onlyNew) {
     scanPluginsBtn.setEnabled(true);
     scanPluginsBtn.setButtonText("STOP SCAN");
-    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+    juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     processor.scanDefaultVst3PluginsAsync(onlyNew, [safeThis]() {
         if (safeThis == nullptr) return;
         safeThis->scanPluginsBtn.setEnabled(true);
@@ -1953,14 +1953,14 @@ void TyrosArrangerEditor::triggerAsyncScan(bool onlyNew) {
     });
 }
 
-void TyrosArrangerEditor::openVstOptionsDialog() {
-    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+void GalaxyHunterOneEditor::openVstOptionsDialog() {
+    juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     optionsWindow = std::make_unique<VstPathsOptionsWindow>(processor, paLookAndFeel, [safeThis](bool onlyNew) {
         if (safeThis != nullptr) safeThis->triggerAsyncScan(onlyNew);
     });
 }
 
-void TyrosArrangerEditor::openPluginEditorForTrack(int trackIndex) {
+void GalaxyHunterOneEditor::openPluginEditorForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     auto* plugin = processor.tracks[trackIndex].pluginInstance.get();
     if (plugin == nullptr) return;
@@ -1973,7 +1973,7 @@ void TyrosArrangerEditor::openPluginEditorForTrack(int trackIndex) {
     window->toFront(true);
 }
 
-void TyrosArrangerEditor::openPluginBatchSelectionMenu(bool drums) {
+void GalaxyHunterOneEditor::openPluginBatchSelectionMenu(bool drums) {
     if (processor.isScanningPlugins.load()) {
         scanStatusLabel.setText("Wait for the VSTi scan to finish before selecting an instrument.", juce::dontSendNotification);
         return;
@@ -1981,7 +1981,7 @@ void TyrosArrangerEditor::openPluginBatchSelectionMenu(bool drums) {
 
     std::vector<juce::PluginDescription> descriptions;
     for (const auto& desc : processor.knownPlugins.getTypes()) {
-        if (TyrosArrangerProcessor::isInstrumentPlugin(desc))
+        if (GalaxyHunterOneProcessor::isInstrumentPlugin(desc))
             descriptions.push_back(desc);
     }
     std::stable_sort(descriptions.begin(), descriptions.end(), [](const auto& a, const auto& b) {
@@ -2000,7 +2000,7 @@ void TyrosArrangerEditor::openPluginBatchSelectionMenu(bool drums) {
         menu.addItem(100 + static_cast<int>(index), desc.name + " [" + desc.pluginFormatName + "]");
     }
 
-    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+    juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto& targetButton = drums ? loadDrumsVstiBtn : loadSelectedVstiBtn;
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&targetButton),
         [safeThis, descriptions = std::move(descriptions), drums](int result) {
@@ -2011,7 +2011,7 @@ void TyrosArrangerEditor::openPluginBatchSelectionMenu(bool drums) {
         });
 }
 
-void TyrosArrangerEditor::applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums) {
+void GalaxyHunterOneEditor::applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums) {
     if (processor.isScanningPlugins.load()) {
         scanStatusLabel.setText("Wait for the VSTi scan to finish before loading the instrument.", juce::dontSendNotification);
         return;
@@ -2059,7 +2059,7 @@ void TyrosArrangerEditor::applyPluginToInstrumentTracks(const juce::PluginDescri
     auto presetMatched = std::make_shared<int>(0);
     const int total = static_cast<int>(targets.size());
     const juce::String selectedName = selectedDescription.name;
-    juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+    juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
 
     for (const auto& target : targets) {
         processor.loadPluginForTrack(target.trackIndex, selectedDescription,
@@ -2088,7 +2088,7 @@ void TyrosArrangerEditor::applyPluginToInstrumentTracks(const juce::PluginDescri
     }
 }
 
-void TyrosArrangerEditor::openPluginMenuForTrack(int trackIndex) {
+void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     juce::PopupMenu menu;
     const bool hasPlugin = processor.tracks[trackIndex].pluginInstance != nullptr;
@@ -2097,7 +2097,7 @@ void TyrosArrangerEditor::openPluginMenuForTrack(int trackIndex) {
     menu.addSeparator();
     std::vector<juce::PluginDescription> descs;
     for (const auto& desc : processor.knownPlugins.getTypes()) {
-        if (!TyrosArrangerProcessor::isInstrumentPlugin(desc)) continue;
+        if (!GalaxyHunterOneProcessor::isInstrumentPlugin(desc)) continue;
         descs.push_back(desc);
     }
     std::stable_sort(descs.begin(), descs.end(), [](const auto& a, const auto& b) {
@@ -2117,7 +2117,7 @@ void TyrosArrangerEditor::openPluginMenuForTrack(int trackIndex) {
                 const auto desc = descs[static_cast<size_t>(result - 100)];
                 pluginEditorWindows[trackIndex].reset();
                 pluginSelectButtons[trackIndex].setButtonText("...");
-                juce::Component::SafePointer<TyrosArrangerEditor> safeThis(this);
+                juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
                 processor.loadPluginForTrack(trackIndex, desc, [safeThis, trackIndex, desc](bool ok, juce::String) {
                     if (safeThis != nullptr) {
                         safeThis->pluginSelectButtons[trackIndex].setButtonText(ok ? desc.name : "INT");
@@ -2129,7 +2129,7 @@ void TyrosArrangerEditor::openPluginMenuForTrack(int trackIndex) {
         });
 }
 
-juce::String TyrosArrangerEditor::getSectionName(SectionType s) const {
+juce::String GalaxyHunterOneEditor::getSectionName(SectionType s) const {
     switch (s) {
         case SectionType::Intro1: return "INTRO A"; case SectionType::Intro2: return "INTRO B"; case SectionType::Intro3: return "INTRO C";
         case SectionType::MainA:  return "MAIN A";  case SectionType::MainB:  return "MAIN B";
@@ -2142,7 +2142,7 @@ juce::String TyrosArrangerEditor::getSectionName(SectionType s) const {
     }
 }
 
-int TyrosArrangerEditor::mapComputerKeyToNote(int keyCode) const {
+int GalaxyHunterOneEditor::mapComputerKeyToNote(int keyCode) const {
     switch (juce::CharacterFunctions::toLowerCase(static_cast<juce::juce_wchar>(keyCode))) {
         case 'z': return 48; case 's': return 49; case 'x': return 50; case 'd': return 51;
         case 'c': return 52; case 'v': return 53; case 'g': return 54; case 'b': return 55;
@@ -2151,12 +2151,12 @@ int TyrosArrangerEditor::mapComputerKeyToNote(int keyCode) const {
     }
 }
 
-bool TyrosArrangerEditor::keyPressed(const juce::KeyPress& key, juce::Component*) {
+bool GalaxyHunterOneEditor::keyPressed(const juce::KeyPress& key, juce::Component*) {
     int note = mapComputerKeyToNote(key.getKeyCode());
     if (note >= 0 && pressedKeys.find(note) == pressedKeys.end()) { pressedKeys.insert(note); processor.handleVirtualKeyNote(note, true); return true; }
     return false;
 }
-bool TyrosArrangerEditor::keyStateChanged(bool, juce::Component*) {
+bool GalaxyHunterOneEditor::keyStateChanged(bool, juce::Component*) {
     static const char* keys = "zsxdcvgbhnjm";
     for (int i = 0; keys[i] != 0; ++i) {
         int note = 48 + i;
@@ -2165,7 +2165,7 @@ bool TyrosArrangerEditor::keyStateChanged(bool, juce::Component*) {
     }
     return false;
 }
-int TyrosArrangerEditor::getActiveStyleTrackCount() const {
+int GalaxyHunterOneEditor::getActiveStyleTrackCount() const {
     std::array<bool, 16> seen{};
     for (const auto& sec : processor.styleParser.sections) {
         for (const auto& ev : sec.events) {
@@ -2178,7 +2178,7 @@ int TyrosArrangerEditor::getActiveStyleTrackCount() const {
     return detected == 0 ? 8 : detected;
 }
 
-void TyrosArrangerEditor::refreshStyleTrackLabels() {
+void GalaxyHunterOneEditor::refreshStyleTrackLabels() {
      std::array<bool, 16> seen{};
     for (const auto& sec : processor.styleParser.sections) {
         for (const auto& ev : sec.events) {
@@ -2212,7 +2212,7 @@ void TyrosArrangerEditor::refreshStyleTrackLabels() {
     }
 }
 
-int TyrosArrangerEditor::getBoundTrackForSlot(int slotIndex) const {
+int GalaxyHunterOneEditor::getBoundTrackForSlot(int slotIndex) const {
     const int arrangerCount = getActiveStyleTrackCount();
     if (slotIndex < arrangerCount) {
         const int slot = juce::jlimit(0, 15, slotIndex);
@@ -2223,7 +2223,7 @@ int TyrosArrangerEditor::getBoundTrackForSlot(int slotIndex) const {
     return juce::jlimit(0, 7, processor.soloZoneTrack[static_cast<size_t>(layer)].load());
 }
 
-void TyrosArrangerEditor::timerCallback() {
+void GalaxyHunterOneEditor::timerCallback() {
     const int transparency = juce::jlimit(0, 50, processor.windowTransparencyPercent.load());
     setAlpha(1.0f - static_cast<float>(transparency) / 100.0f);
     // Tempo-following beat display for the rhythm/transition monitor.
@@ -2394,7 +2394,7 @@ void TyrosArrangerEditor::timerCallback() {
     repaint();
 }
 
-void TyrosArrangerEditor::paint(juce::Graphics& g) {
+void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const auto& palette = themePalette();
     const float virtH = 704.0f;
     const float scaleX = getWidth() / 1600.0f;
@@ -2656,7 +2656,7 @@ void TyrosArrangerEditor::paint(juce::Graphics& g) {
 
 }
 
-void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
+void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const auto& palette = themePalette();
     const float scaleX = getWidth() / 1600.0f;
     const float scaleY = getHeight() / 704.0f;
@@ -2734,11 +2734,11 @@ void TyrosArrangerEditor::paintOverChildren(juce::Graphics& g) {
     }
 }
 
-void TyrosArrangerEditor::mouseDown(const juce::MouseEvent&) {
+void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent&) {
     // Arranger section controls are child TextButtons; no parent hit-testing is needed.
 }
 
-void TyrosArrangerEditor::rebuildVisibleSectionTiles() {
+void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     for (auto& tile : partTiles) tile = {};
     visibleSectionCount = 0;
 
@@ -2781,7 +2781,7 @@ void TyrosArrangerEditor::rebuildVisibleSectionTiles() {
     }
 }
 
-void TyrosArrangerEditor::resized() {
+void GalaxyHunterOneEditor::resized() {
     const float virtH = 704.0f;
     const float scaleX = getWidth() / 1600.0f;
     const float scaleY = getHeight() / virtH;

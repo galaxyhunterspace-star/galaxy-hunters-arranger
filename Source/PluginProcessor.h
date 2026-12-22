@@ -40,10 +40,10 @@ struct HostedTrackSlot {
     double recordedMidiOriginSeconds = -1.0;
 };
 
-class TyrosArrangerProcessor : public juce::AudioProcessor {
+class GalaxyHunterOneProcessor : public juce::AudioProcessor {
 public:
-    TyrosArrangerProcessor();
-    ~TyrosArrangerProcessor() override;
+    GalaxyHunterOneProcessor();
+    ~GalaxyHunterOneProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -207,7 +207,7 @@ private:
     static juce::File getKnownPluginsFile();
     static juce::File getRememberSettingFile();
     static juce::String getTrackLabel(int trackIndex);
-    static juce::String getTyrosTrackLabel(int trackIndex);
+    static juce::String getGalaxyTrackLabel(int trackIndex);
     void triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn);
     int transposeNoteSTT(int note, int channel, int trackIndex) const;
     void advanceSectionAtBarBoundary();

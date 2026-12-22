@@ -8,7 +8,7 @@ namespace {
 class LambdaThreadPoolJob final : public juce::ThreadPoolJob {
 public:
     explicit LambdaThreadPoolJob(std::function<void()> function)
-        : juce::ThreadPoolJob("Tyros Arranger VSTi loader"), task(std::move(function)) {}
+        : juce::ThreadPoolJob("Galaxy Hunter One hosted VSTi loader"), task(std::move(function)) {}
 
     JobStatus runJob() override {
         if (task)
@@ -97,17 +97,17 @@ bool looksLikeEffectPluginName(const juce::String& nameOrPath) {
 }
 }
 
-void TyrosArrangerProcessor::setCurrentScanningPlugin(const juce::String& name) {
+void GalaxyHunterOneProcessor::setCurrentScanningPlugin(const juce::String& name) {
     const juce::ScopedLock lock(scanStatusLock);
     currentScanningPlugin = name;
 }
 
-juce::String TyrosArrangerProcessor::getCurrentScanningPlugin() const {
+juce::String GalaxyHunterOneProcessor::getCurrentScanningPlugin() const {
     const juce::ScopedLock lock(scanStatusLock);
     return currentScanningPlugin;
 }
 
-TyrosArrangerProcessor::TyrosArrangerProcessor()
+GalaxyHunterOneProcessor::GalaxyHunterOneProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
     pluginFormatManager.addDefaultFormats();
@@ -126,7 +126,7 @@ TyrosArrangerProcessor::TyrosArrangerProcessor()
     loadKnownPluginsFromDisk();
 }
 
-TyrosArrangerProcessor::~TyrosArrangerProcessor() {
+GalaxyHunterOneProcessor::~GalaxyHunterOneProcessor() {
     // Prevent new work first, then cancel scanning and loading before touching hosted instances.
     shuttingDown.store(true);
     requestStopPluginScan();
@@ -135,7 +135,7 @@ TyrosArrangerProcessor::~TyrosArrangerProcessor() {
     clearAllHostedPlugins();
 }
 
-void TyrosArrangerProcessor::scanDefaultVst3PluginsAsync(bool onlyNew, std::function<void()> completion) {
+void GalaxyHunterOneProcessor::scanDefaultVst3PluginsAsync(bool onlyNew, std::function<void()> completion) {
     if (shuttingDown.load())
         return;
 
@@ -151,7 +151,7 @@ void TyrosArrangerProcessor::scanDefaultVst3PluginsAsync(bool onlyNew, std::func
     });
 }
 
-void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
+void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
     if (shuttingDown.load() || isScanningPlugins.exchange(true))
         return;
 
@@ -431,29 +431,29 @@ void TyrosArrangerProcessor::scanDefaultVst3Plugins(bool onlyNew) {
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
-    return new TyrosArrangerProcessor();
+    return new GalaxyHunterOneProcessor();
 }
 
 
-juce::File TyrosArrangerProcessor::getScanConfigFile() {
+juce::File GalaxyHunterOneProcessor::getScanConfigFile() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("UniversalArranger")
         .getChildFile("scan_folders.xml");
 }
 
-juce::File TyrosArrangerProcessor::getKnownPluginsFile() {
+juce::File GalaxyHunterOneProcessor::getKnownPluginsFile() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("UniversalArranger")
         .getChildFile("known_plugins.xml");
 }
 
-juce::File TyrosArrangerProcessor::getRememberSettingFile() {
+juce::File GalaxyHunterOneProcessor::getRememberSettingFile() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("UniversalArranger")
         .getChildFile("remember_plugins.txt");
 }
 
-juce::String TyrosArrangerProcessor::getTrackLabel(int trackIndex) {
+juce::String GalaxyHunterOneProcessor::getTrackLabel(int trackIndex) {
     static constexpr const char* labels[24] = {
         "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8",
         "MIDI 1", "MIDI 2", "MIDI 3", "MIDI 4", "MIDI 5", "MIDI 6", "MIDI 7", "MIDI 8",
@@ -462,25 +462,25 @@ juce::String TyrosArrangerProcessor::getTrackLabel(int trackIndex) {
     return labels[juce::jlimit(0, 23, trackIndex)];
 }
 
-juce::String TyrosArrangerProcessor::getTyrosTrackLabel(int trackIndex) {
+juce::String GalaxyHunterOneProcessor::getGalaxyTrackLabel(int trackIndex) {
     return getTrackLabel(trackIndex);
 }
 
-void TyrosArrangerProcessor::addVst3ScanFolder(const juce::File& folder) {
+void GalaxyHunterOneProcessor::addVst3ScanFolder(const juce::File& folder) {
     if (!folder.isDirectory()) return;
     const juce::ScopedLock lock(pluginLoadLock);
     vst3ScanFolders.addIfNotAlreadyThere(folder.getFullPathName());
     saveScanFoldersToDisk();
 }
 
-void TyrosArrangerProcessor::addVst2ScanFolder(const juce::File& folder) {
+void GalaxyHunterOneProcessor::addVst2ScanFolder(const juce::File& folder) {
     if (!folder.isDirectory()) return;
     const juce::ScopedLock lock(pluginLoadLock);
     vst2ScanFolders.addIfNotAlreadyThere(folder.getFullPathName());
     saveScanFoldersToDisk();
 }
 
-void TyrosArrangerProcessor::removeScanFolder(bool isVst3, int index) {
+void GalaxyHunterOneProcessor::removeScanFolder(bool isVst3, int index) {
     const juce::ScopedLock lock(pluginLoadLock);
     auto& arr = isVst3 ? vst3ScanFolders : vst2ScanFolders;
     if (index >= 0 && index < arr.size()) {
@@ -489,7 +489,7 @@ void TyrosArrangerProcessor::removeScanFolder(bool isVst3, int index) {
     }
 }
 
-void TyrosArrangerProcessor::saveScanFoldersToDisk() const {
+void GalaxyHunterOneProcessor::saveScanFoldersToDisk() const {
     const auto file = getScanConfigFile();
     file.getParentDirectory().createDirectory();
     juce::XmlElement root("ScanFolders");
@@ -506,7 +506,7 @@ void TyrosArrangerProcessor::saveScanFoldersToDisk() const {
     root.writeTo(file);
 }
 
-void TyrosArrangerProcessor::loadScanFoldersFromDisk() {
+void GalaxyHunterOneProcessor::loadScanFoldersFromDisk() {
     const auto file = getScanConfigFile();
     if (!file.existsAsFile()) return;
     auto xml = juce::parseXML(file);
@@ -528,7 +528,7 @@ void TyrosArrangerProcessor::loadScanFoldersFromDisk() {
     }
 }
 
-void TyrosArrangerProcessor::setRememberScannedPlugins(bool shouldRemember) {
+void GalaxyHunterOneProcessor::setRememberScannedPlugins(bool shouldRemember) {
     rememberScannedPlugins.store(shouldRemember);
     const auto file = getRememberSettingFile();
     file.getParentDirectory().createDirectory();
@@ -541,7 +541,7 @@ void TyrosArrangerProcessor::setRememberScannedPlugins(bool shouldRemember) {
     }
 }
 
-void TyrosArrangerProcessor::saveKnownPluginsToDisk() const {
+void GalaxyHunterOneProcessor::saveKnownPluginsToDisk() const {
     if (!rememberScannedPlugins.load()) return;
     const auto file = getKnownPluginsFile();
     file.getParentDirectory().createDirectory();
@@ -549,7 +549,7 @@ void TyrosArrangerProcessor::saveKnownPluginsToDisk() const {
         xml->writeTo(file);
 }
 
-void TyrosArrangerProcessor::loadKnownPluginsFromDisk() {
+void GalaxyHunterOneProcessor::loadKnownPluginsFromDisk() {
     if (!rememberScannedPlugins.load()) return;
     const auto file = getKnownPluginsFile();
     if (!file.existsAsFile()) return;
@@ -559,11 +559,11 @@ void TyrosArrangerProcessor::loadKnownPluginsFromDisk() {
     }
 }
 
-bool TyrosArrangerProcessor::isInstrumentPlugin(const juce::PluginDescription& desc) {
+bool GalaxyHunterOneProcessor::isInstrumentPlugin(const juce::PluginDescription& desc) {
     return desc.isInstrument;
 }
 
-void TyrosArrangerProcessor::filterKnownPluginsToInstrumentsOnly() {
+void GalaxyHunterOneProcessor::filterKnownPluginsToInstrumentsOnly() {
     std::vector<juce::PluginDescription> toRemove;
     for (const auto& desc : knownPlugins.getTypes()) {
         if (!desc.isInstrument || looksLikeEffectPluginName(desc.name))
@@ -573,7 +573,7 @@ void TyrosArrangerProcessor::filterKnownPluginsToInstrumentsOnly() {
         knownPlugins.removeType(desc);
 }
 
-bool TyrosArrangerProcessor::loadPluginForTrack(int trackIndex, const juce::PluginDescription& desc,
+bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::PluginDescription& desc,
                                                 std::function<void(bool, juce::String)> completion) {
     if (trackIndex < 0 || trackIndex >= 24 || shuttingDown.load()) {
         if (completion) completion(false, "Plugin loading is unavailable during shutdown.");
@@ -648,7 +648,7 @@ bool TyrosArrangerProcessor::loadPluginForTrack(int trackIndex, const juce::Plug
     return true;
 }
 
-bool TyrosArrangerProcessor::selectBestProgramForTrack(int trackIndex, const juce::String& instrumentHint,
+bool GalaxyHunterOneProcessor::selectBestProgramForTrack(int trackIndex, const juce::String& instrumentHint,
                                                                           juce::String* selectedProgramName, int* matchScore) {
     if (trackIndex < 0 || trackIndex >= 24) return false;
     const juce::ScopedLock lock(pluginInstanceLock);
@@ -757,7 +757,7 @@ bool TyrosArrangerProcessor::selectBestProgramForTrack(int trackIndex, const juc
 }
 
 
-juce::String TyrosArrangerProcessor::getProgramInventoryInfoForTrack(int trackIndex) {
+juce::String GalaxyHunterOneProcessor::getProgramInventoryInfoForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= static_cast<int>(tracks.size()))
         return "Invalid track.";
 
@@ -795,7 +795,7 @@ juce::String TyrosArrangerProcessor::getProgramInventoryInfoForTrack(int trackIn
     return result;
 }
 
-bool TyrosArrangerProcessor::selectFirstMatchingProgramForTrack(int trackIndex, const juce::String& instrumentHint) {
+bool GalaxyHunterOneProcessor::selectFirstMatchingProgramForTrack(int trackIndex, const juce::String& instrumentHint) {
     if (trackIndex < 0 || trackIndex >= 24) return false;
     const juce::ScopedLock lock(pluginInstanceLock);
     auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
@@ -835,7 +835,7 @@ bool TyrosArrangerProcessor::selectFirstMatchingProgramForTrack(int trackIndex, 
     return false;
 }
 
-bool TyrosArrangerProcessor::queueProgramChangeForTrack(int trackIndex, int bankMsb, int bankLsb, int program) {
+bool GalaxyHunterOneProcessor::queueProgramChangeForTrack(int trackIndex, int bankMsb, int bankLsb, int program) {
     if (trackIndex < 0 || trackIndex >= static_cast<int>(tracks.size())
         || program < 0 || program > 127)
         return false;
@@ -853,7 +853,7 @@ bool TyrosArrangerProcessor::queueProgramChangeForTrack(int trackIndex, int bank
 }
 
 
-int TyrosArrangerProcessor::queueStyleProgramChanges(bool includeBankSelect) {
+int GalaxyHunterOneProcessor::queueStyleProgramChanges(bool includeBankSelect) {
     int queuedChannels = 0;
     const juce::ScopedLock lock(virtualMidiLock);
     for (int channel = 0; channel < 16; ++channel) {
@@ -873,12 +873,12 @@ int TyrosArrangerProcessor::queueStyleProgramChanges(bool includeBankSelect) {
     return queuedChannels;
 }
 
-bool TyrosArrangerProcessor::isPluginLoadingForTrack(int trackIndex) const {
+bool GalaxyHunterOneProcessor::isPluginLoadingForTrack(int trackIndex) const {
     if (trackIndex < 0 || trackIndex >= 24) return false;
     return pluginLoading[static_cast<size_t>(trackIndex)].load();
 }
 
-void TyrosArrangerProcessor::clearPluginForTrack(int trackIndex) {
+void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     const auto index = static_cast<size_t>(trackIndex);
     // Invalidate any in-flight load before acquiring the instance lock. The loader rechecks
@@ -900,12 +900,12 @@ void TyrosArrangerProcessor::clearPluginForTrack(int trackIndex) {
     slot.hostedPluginIdentifier.clear();
 }
 
-void TyrosArrangerProcessor::clearAllHostedPlugins() {
+void GalaxyHunterOneProcessor::clearAllHostedPlugins() {
     for (int i = 0; i < 24; ++i)
         clearPluginForTrack(i);
 }
 
-bool TyrosArrangerProcessor::exportRecordedMidi(int trackIndex, const juce::File& destination) {
+bool GalaxyHunterOneProcessor::exportRecordedMidi(int trackIndex, const juce::File& destination) {
     if (trackIndex < 0 || trackIndex >= 24) return false;
     const juce::ScopedLock lock(stateLock);
     const auto& seq = tracks[trackIndex].recordedMidi;
@@ -920,14 +920,14 @@ bool TyrosArrangerProcessor::exportRecordedMidi(int trackIndex, const juce::File
     return midiFile.writeTo(out);
 }
 
-void TyrosArrangerProcessor::clearRecordedMidi(int trackIndex) {
+void GalaxyHunterOneProcessor::clearRecordedMidi(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     const juce::ScopedLock lock(stateLock);
     tracks[trackIndex].recordedMidi.clear();
     tracks[trackIndex].recordedMidiOriginSeconds = -1.0;
 }
 
-void TyrosArrangerProcessor::resetSectionSelectionToFirstAvailable() {
+void GalaxyHunterOneProcessor::resetSectionSelectionToFirstAvailable() {
     const juce::ScopedLock lock(stateLock);
     for (int i = 0; i < kStyleSectionCount; ++i) {
         const auto candidate = static_cast<SectionType>(i);
@@ -947,7 +947,7 @@ void TyrosArrangerProcessor::resetSectionSelectionToFirstAvailable() {
     playingFillBeforeNext = false;
 }
 
-void TyrosArrangerProcessor::requestSection(SectionType next) {
+void GalaxyHunterOneProcessor::requestSection(SectionType next) {
     const juce::ScopedLock lock(stateLock);
     if (!styleParser.hasSection(next)) return;
 
@@ -1000,7 +1000,7 @@ void TyrosArrangerProcessor::requestSection(SectionType next) {
     sectionChangePending = true;
 }
 
-void TyrosArrangerProcessor::setPlaying(bool play) {
+void GalaxyHunterOneProcessor::setPlaying(bool play) {
     const bool wasPlaying = isPlaying.exchange(play);
     if (play && !wasPlaying) {
         currentBeat = 0.0;
@@ -1027,7 +1027,7 @@ void TyrosArrangerProcessor::setPlaying(bool play) {
     }
 }
 
-void TyrosArrangerProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
+void GalaxyHunterOneProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
     const juce::ScopedLock lock(virtualMidiLock);
     const int split = splitPoint.load();
     const int solo1 = juce::jmax(split + 1, soloSplitPoint1.load());
@@ -1065,7 +1065,7 @@ void TyrosArrangerProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
     }
 }
 
-void TyrosArrangerProcessor::triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn) {
+void GalaxyHunterOneProcessor::triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     if (noteOn) {
         for (auto& v : voices) {
@@ -1097,7 +1097,7 @@ void TyrosArrangerProcessor::triggerInternalVoice(int trackIndex, int channel, i
     }
 }
 
-void TyrosArrangerProcessor::updateCurrentChordLocked() {
+void GalaxyHunterOneProcessor::updateCurrentChordLocked() {
     if (heldLeftHandNotes.empty()) {
         currentChord = DetectedChord{};
         oneFingerRootNote = -1;
@@ -1134,7 +1134,7 @@ void TyrosArrangerProcessor::updateCurrentChordLocked() {
     currentChord = chordDetector.detect(heldLeftHandNotes, ChordRecognitionMode::Chord);
 }
 
-int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
+int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
     if (styleParser.isPercussionChannel(channel)) return note; // Preserve rhythm parts identified in the loaded style
     const int idx = juce::jlimit(0, 23, trackIndex);
     int chordShift = 0;
@@ -1153,7 +1153,7 @@ int TyrosArrangerProcessor::transposeNoteSTT(int note, int channel, int trackInd
     return static_cast<int>(juce::jlimit<int64_t>(0, 127, transposedNote));
 }
 
-void TyrosArrangerProcessor::advanceSectionAtBarBoundary() {
+void GalaxyHunterOneProcessor::advanceSectionAtBarBoundary() {
     if (!sectionChangePending) return;
     if (playingFillBeforeNext) {
         currentSection = pendingSection;
@@ -1168,7 +1168,7 @@ void TyrosArrangerProcessor::advanceSectionAtBarBoundary() {
     currentSectionStartBeat = std::floor(currentBeat / beatsPerBar) * beatsPerBar;
 }
 
-void TyrosArrangerProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+void GalaxyHunterOneProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
     currentBlockSize = samplesPerBlock > 0 ? samplesPerBlock : 512;
     const juce::ScopedLock lock(pluginInstanceLock);
@@ -1184,7 +1184,7 @@ void TyrosArrangerProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     }
 }
 
-void TyrosArrangerProcessor::releaseResources() {
+void GalaxyHunterOneProcessor::releaseResources() {
     const juce::ScopedLock lock(pluginInstanceLock);
     for (auto& t : tracks) {
         if (t.pluginInstance != nullptr && t.pluginPrepared) {
@@ -1194,7 +1194,7 @@ void TyrosArrangerProcessor::releaseResources() {
     }
 }
 
-void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
@@ -1619,11 +1619,11 @@ void TyrosArrangerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     juce::ignoreUnused(clockTickCounter);
 }
 
-juce::AudioProcessorEditor* TyrosArrangerProcessor::createEditor() {
-    return new TyrosArrangerEditor(*this);
+juce::AudioProcessorEditor* GalaxyHunterOneProcessor::createEditor() {
+    return new GalaxyHunterOneEditor(*this);
 }
 
-void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
+void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::XmlElement state("UniversalArrangerState");
     state.setAttribute("stateVersion", 2);
     state.setAttribute("tempo", tempoBPM.load());
@@ -1695,7 +1695,7 @@ void TyrosArrangerProcessor::getStateInformation(juce::MemoryBlock& destData) {
     copyXmlToBinary(state, destData);
 }
 
-void TyrosArrangerProcessor::setStateInformation(const void* data, int sizeInBytes) {
+void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInBytes) {
     auto state = getXmlFromBinary(data, sizeInBytes);
     if (state == nullptr) return;
     tempoBPM.store(state->getDoubleAttribute("tempo", 120.0));
