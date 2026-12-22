@@ -57,7 +57,7 @@ juce_add_plugin(UniversalArrangerVST
     PLUGIN_MANUFACTURER_CODE UnAr
     PLUGIN_CODE Uarr
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Galaxy Hunter One"
+    PRODUCT_NAME "Universal Arranger"
 )
 
  target_sources(UniversalArrangerVST PRIVATE
