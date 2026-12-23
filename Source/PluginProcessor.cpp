@@ -127,10 +127,20 @@ GalaxyHunterOneProcessor::GalaxyHunterOneProcessor()
 }
 
 GalaxyHunterOneProcessor::~GalaxyHunterOneProcessor() {
-    // Prevent new work first, then cancel scanning and loading before touching hosted instances.
+    // Close every entry point before waiting for worker jobs. Invalidate queued loads
+    // so a worker that finishes a slow VSTi initialisation cannot publish it at shutdown.
     stopTimer();
+    pluginRestoreRequested.store(false);
+    audioDevicePrepared.store(false);
     shuttingDown.store(true);
     requestStopPluginScan();
+    for (size_t i = 0; i < pluginLoadGeneration.size(); ++i) {
+        pluginLoadGeneration[i].fetch_add(1);
+        pluginLoading[i].store(false);
+    }
+
+    // Jobs capture this processor, so they must finish before its members are destroyed.
+    // Keep this lifetime barrier; abandoning these jobs would cause use-after-free.
     pluginScanThread.removeAllJobs(true, -1);
     pluginLoadThread.removeAllJobs(true, -1);
     clearAllHostedPlugins();
@@ -600,6 +610,7 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
     pluginLoadThread.addJob([this, trackIndex, index, generation, desc, completion = std::move(completion)]() mutable {
         juce::String errorMessage;
         std::unique_ptr<juce::AudioPluginInstance> instance;
+        bool instancePrepared = false;
 
         if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
             const juce::ScopedLock formatLock(pluginLoadLock);
@@ -608,44 +619,59 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
         }
 
         bool ok = false;
+        std::unique_ptr<juce::AudioPluginInstance> previousInstance;
+        bool previousWasPrepared = false;
+
         if (instance != nullptr && !shuttingDown.load()
             && pluginLoadGeneration[index].load() == generation) {
             instance->enableAllBuses();
             instance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
             instance->prepareToPlay(currentSampleRate, currentBlockSize);
+            instancePrepared = true;
 
-            const juce::ScopedLock instanceLock(pluginInstanceLock);
-            auto& slot = tracks[index];
-            // A remove/reload request may have arrived while createPluginInstance/prepareToPlay ran.
-            if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
-                if (slot.pluginInstance != nullptr) {
-                    if (slot.pluginPrepared)
-                        slot.pluginInstance->releaseResources();
+            {
+                const juce::ScopedLock instanceLock(pluginInstanceLock);
+                auto& slot = tracks[index];
+                // A remove/reload request may have arrived while createPluginInstance/prepareToPlay ran.
+                if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
+                    // Detach the old VSTi while protected, but release/destroy it after
+                    // unlocking: third-party plug-in teardown must not block audio-side users
+                    // of the processor-wide instance mutex.
+                    previousInstance = std::move(slot.pluginInstance);
+                    previousWasPrepared = slot.pluginPrepared;
                     slot.pluginPrepared = false;
-                    slot.pluginInstance.reset();
-                }
 
-                const auto identifier = desc.createIdentifierString();
-                if (slot.pendingPluginStateBase64.isNotEmpty()
-                    && (slot.pendingPluginStateIdentifier.isEmpty()
-                        || slot.pendingPluginStateIdentifier == identifier)) {
-                    juce::MemoryOutputStream decoded;
-                    if (juce::Base64::convertFromBase64(decoded, slot.pendingPluginStateBase64)) {
-                        instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
-                        slot.pendingPluginStateBase64.clear();
+                    const auto identifier = desc.createIdentifierString();
+                    if (slot.pendingPluginStateBase64.isNotEmpty()
+                        && (slot.pendingPluginStateIdentifier.isEmpty()
+                            || slot.pendingPluginStateIdentifier == identifier)) {
+                        juce::MemoryOutputStream decoded;
+                        if (juce::Base64::convertFromBase64(decoded, slot.pendingPluginStateBase64)) {
+                            instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
+                            slot.pendingPluginStateBase64.clear();
+                        }
                     }
+                    slot.pluginInstance = std::move(instance);
+                    slot.pluginPrepared = true;
+                    slot.hostedPluginName = desc.name;
+                    slot.hostedPluginIdentifier = identifier;
+                    ok = true;
                 }
-                slot.pluginInstance = std::move(instance);
-                slot.pluginPrepared = true;
-                slot.hostedPluginName = desc.name;
-                slot.hostedPluginIdentifier = identifier;
-                ok = true;
             }
         }
 
-        // If this request became stale, release its prepared instance without publishing it.
+        if (previousInstance != nullptr) {
+            if (previousWasPrepared)
+                previousInstance->releaseResources();
+            previousInstance.reset();
+        }
+
+        // If this request became stale, release only if prepareToPlay actually ran.
+        // Calling releaseResources on an instance that was never prepared can itself
+        // trigger faulty third-party VSTi shutdown paths.
         if (instance != nullptr) {
-            instance->releaseResources();
+            if (instancePrepared)
+                instance->releaseResources();
             instance.reset();
         }
 
@@ -899,18 +925,27 @@ void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
     pluginLoadGeneration[index].fetch_add(1);
     pluginLoading[index].store(false);
 
-    const juce::ScopedLock lock(pluginInstanceLock);
-    auto& slot = tracks[index];
-    if (slot.pluginInstance != nullptr) {
-        if (slot.pluginPrepared)
-            slot.pluginInstance->releaseResources();
+    std::unique_ptr<juce::AudioPluginInstance> instanceToRelease;
+    bool wasPrepared = false;
+    {
+        const juce::ScopedLock lock(pluginInstanceLock);
+        auto& slot = tracks[index];
+        instanceToRelease = std::move(slot.pluginInstance);
+        wasPrepared = slot.pluginPrepared;
         slot.pluginPrepared = false;
-        slot.pluginInstance.reset();
+        slot.pendingMidi.clear();
+        slot.pendingProgramChange.store(false);
+        slot.hostedPluginName = "INT";
+        slot.hostedPluginIdentifier.clear();
     }
-    slot.pendingMidi.clear();
-    slot.pendingProgramChange.store(false);
-    slot.hostedPluginName = "INT";
-    slot.hostedPluginIdentifier.clear();
+
+    // Third-party VSTi code may block while releasing or destroying itself.
+    // Never hold the processor-wide instance mutex across those external calls.
+    if (instanceToRelease != nullptr) {
+        if (wasPrepared)
+            instanceToRelease->releaseResources();
+        instanceToRelease.reset();
+    }
 }
 
 void GalaxyHunterOneProcessor::clearAllHostedPlugins() {
