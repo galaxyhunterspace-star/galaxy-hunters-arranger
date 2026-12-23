@@ -592,8 +592,10 @@ VstPathsOptionsWindow::VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc,
 }
 void VstPathsOptionsWindow::closeButtonPressed() { setVisible(false); }
 
-HostedPluginEditorWindow::HostedPluginEditorWindow(juce::AudioPluginInstance& plugin, bool startPinned)
-    : DocumentWindow(plugin.getName(), juce::Colour(0xff141a22), DocumentWindow::allButtons) {
+HostedPluginEditorWindow::HostedPluginEditorWindow(juce::AudioPluginInstance& plugin, bool startPinned,
+                                                   std::function<void()> onClose)
+    : DocumentWindow(plugin.getName(), juce::Colour(0xff141a22), DocumentWindow::allButtons),
+      onCloseCallback(std::move(onClose)) {
     setUsingNativeTitleBar(false);
     setResizable(true, true);
     pluginEditor = plugin.createEditorIfNeeded();
@@ -614,7 +616,15 @@ HostedPluginEditorWindow::HostedPluginEditorWindow(juce::AudioPluginInstance& pl
     }
 }
 HostedPluginEditorWindow::~HostedPluginEditorWindow() { setContentNonOwned(nullptr, false); pluginEditor = nullptr; }
-void HostedPluginEditorWindow::closeButtonPressed() { setVisible(false); }
+void HostedPluginEditorWindow::closeButtonPressed() {
+    setVisible(false);
+    if (onCloseCallback) {
+        auto callback = std::move(onCloseCallback);
+        juce::MessageManager::callAsync([callback = std::move(callback)]() mutable {
+            if (callback) callback();
+        });
+    }
+}
 void HostedPluginEditorWindow::setPinned(bool pinned) {
     pinnedState = pinned;
     pinButton.setToggleState(pinned, juce::dontSendNotification);
@@ -3072,8 +3082,14 @@ void GalaxyHunterOneEditor::openPluginEditorForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     auto* plugin = processor.tracks[trackIndex].pluginInstance.get();
     if (plugin == nullptr) return;
-    if (pluginEditorWindows[trackIndex] == nullptr)
-        pluginEditorWindows[trackIndex] = std::make_unique<HostedPluginEditorWindow>(*plugin, true);
+    if (pluginEditorWindows[trackIndex] == nullptr) {
+        juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
+        pluginEditorWindows[trackIndex] = std::make_unique<HostedPluginEditorWindow>(*plugin, true,
+            [safeThis, trackIndex]() {
+                if (safeThis != nullptr)
+                    safeThis->pluginEditorWindows[static_cast<size_t>(trackIndex)].reset();
+            });
+    }
     auto& window = pluginEditorWindows[trackIndex];
     if (!window->hasPluginEditor()) { window.reset(); return; }
     window->setPinned(true);
