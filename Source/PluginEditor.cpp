@@ -3537,7 +3537,7 @@ int GalaxyHunterOneEditor::getBoundTrackForSlot(int slotIndex) const {
 }
 
 void GalaxyHunterOneEditor::updateHostedPluginResidency() {
-    if (processor.shuttingDown.load() || processor.pluginRestoreRequested.load()
+    if (processor.isShuttingDown() || processor.isPluginRestorePending()
         || processor.isScanningPlugins.load())
         return;
 
@@ -3572,11 +3572,11 @@ void GalaxyHunterOneEditor::updateHostedPluginResidency() {
         requiredTracks[static_cast<size_t>(liveTrack)] = true;
 
     if (processor.isStyleRecordArmedOrActive()) {
-        const int channel = juce::jlimit(1, 16, processor.styleRecordChannel.load());
+        const int channel = juce::jlimit(1, 16, processor.getStyleRecordChannel());
         requiredTracks[static_cast<size_t>(8 + channel - 1)] = true;
     }
     if (processor.isStylePlaybackActive()) {
-        const int channel = juce::jlimit(1, 16, processor.stylePlaybackChannel.load());
+        const int channel = juce::jlimit(1, 16, processor.getStylePlaybackChannel());
         requiredTracks[static_cast<size_t>(8 + channel - 1)] = true;
     }
 
