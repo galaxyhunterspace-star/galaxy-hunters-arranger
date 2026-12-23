@@ -1871,6 +1871,7 @@ private:
                 proc.styleParser = StyleParser{};
                 proc.styleParser.tempoBPM = proc.tempoBPM.load();
                 proc.styleParser.sections[static_cast<size_t>(SectionType::MainA)].present = true;
+                proc.recalculateAutomaticOctaveTransposition();
                 refreshTimeSignatureBox();
                 proc.loadedStyleName = "New Style";
                 proc.loadedStylePath.clear();
@@ -2190,7 +2191,6 @@ private:
                         redoHistory.clear();
                         lastHistoryState = proc.styleParser;
                         updateHistoryButtons();
-                        proc.recalculateAutomaticOctaveTransposition();
                         proc.notifyStateChanged();
                         if (changed) changed();
                         refreshList(true);
@@ -2266,7 +2266,6 @@ private:
                 lastHistoryState = proc.styleParser;
             }
             updateHistoryButtons();
-            proc.recalculateAutomaticOctaveTransposition();
             proc.notifyStateChanged();
             if (changed) changed();
         }
@@ -2277,7 +2276,6 @@ private:
             refreshList(true);
             refreshSectionLength();
             updateHistoryButtons();
-            proc.recalculateAutomaticOctaveTransposition();
             proc.notifyStateChanged();
             if (changed) changed();
         }
@@ -2390,6 +2388,9 @@ private:
                     const auto file = fc.getResult();
                     if (!file.existsAsFile()) return;
                     if (proc.styleParser.loadFromFile(file)) {
+                        // Calculate the source style's baseline register once on load.
+                        // Subsequent piano-roll edits must not silently cancel pitch changes.
+                        proc.recalculateAutomaticOctaveTransposition();
                         proc.loadedStyleName = file.getFileName();
                         proc.loadedStylePath = file.getFullPathName();
                         int firstAvailable = static_cast<int>(SectionType::MainA);
@@ -2664,6 +2665,8 @@ setResizable(true, true);
                 auto file = fc.getResult();
                 if (file.existsAsFile()) {
                     if (processor.styParser.loadFromFile(file)) {
+                        // Establish the automatic octave baseline from the imported source style.
+                        processor.recalculateAutomaticOctaveTransposition();
                         processor.loadedStyleName = file.getFileName();
                         processor.loadedStylePath = file.getFullPathName();
                         // Initialize each arranger channel from the style's MIDI CC7 value.

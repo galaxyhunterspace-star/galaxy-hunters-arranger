@@ -1174,8 +1174,17 @@ void GalaxyHunterOneProcessor::stopStyleRecording() {
 }
 
 void GalaxyHunterOneProcessor::startStylePlayback(int midiChannel, int sectionIndex) {
-    stylePlaybackChannel.store(juce::jlimit(1, 16, midiChannel));
+    const int channel = juce::jlimit(1, 16, midiChannel);
+    const int trackIndex = 8 + channel - 1;
+    stylePlaybackChannel.store(channel);
     stylePlaybackSection.store(juce::jlimit(0, kStyleSectionCount - 1, sectionIndex));
+    // Snapshot the pitch offset for the whole audition so NoteOff always matches
+    // its NoteOn even if the user changes a transpose control during playback.
+    const int auditionTranspose = styleParser.isPercussionChannel(channel) ? 0
+        : masterTranspose.load()
+            + (automaticOctaveTranspose[static_cast<size_t>(channel - 1)].load()
+               + tracks[static_cast<size_t>(trackIndex)].octaveTranspose.load()) * 12;
+    stylePlaybackTransposeSemitones.store(auditionTranspose);
     isPlaying.store(false);
     flushStyleNotesRequested.store(true);
     stylePlaybackStopRequested.store(false);
@@ -2094,10 +2103,15 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     continue;
                 const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
                     juce::roundToInt((absoluteBeat - previousBeat) / juce::jmax(1.0e-12, beatsPerSample)));
+                // Match the arranger's global, automatic-register and manual
+                // track-octave offsets while keeping Style Editor audition isolated
+                // from chord-following and accompaniment processing.
+                const int previewNote = juce::jlimit(0, 127,
+                    event.noteNumber + stylePlaybackTransposeSemitones.load());
                 const auto message = noteOn
-                    ? juce::MidiMessage::noteOn(channel, event.noteNumber,
+                    ? juce::MidiMessage::noteOn(channel, previewNote,
                         static_cast<juce::uint8>(juce::jlimit(1, 127, event.velocity)))
-                    : juce::MidiMessage::noteOff(channel, event.noteNumber);
+                    : juce::MidiMessage::noteOff(channel, previewNote);
                 tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(message, sampleOffset);
             }
         };

@@ -227,6 +227,7 @@ private:
     std::atomic<double> styleRecordBeat{0.0}, styleRecordCountInElapsed{0.0};
     std::atomic<bool> stylePlaybackActive{false}, stylePlaybackStartRequested{false}, stylePlaybackStopRequested{false};
     std::atomic<int> stylePlaybackChannel{1}, stylePlaybackSection{3};
+    std::atomic<int> stylePlaybackTransposeSemitones{0};
     double stylePlaybackBeat = 0.0; // audio-thread owned, in beats
     std::array<StyleRecordEvent, 2048> styleRecordQueue{};
     std::atomic<std::uint32_t> styleRecordWrite{0}, styleRecordRead{0};
