@@ -627,7 +627,7 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
                 const auto identifier = desc.createIdentifierString();
                 if (slot.pendingPluginStateBase64.isNotEmpty()
                     && (slot.pendingPluginStateIdentifier.isEmpty()
-                        || slot.pendingPluginStateIdentifier == identifier)) {
+                        || desc.matchesIdentifierString(slot.pendingPluginStateIdentifier))) {
                     juce::MemoryOutputStream decoded;
                     if (juce::Base64::convertFromBase64(decoded, slot.pendingPluginStateBase64)) {
                         instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
@@ -638,6 +638,8 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
                 slot.pluginPrepared = true;
                 slot.hostedPluginName = desc.name;
                 slot.hostedPluginIdentifier = identifier;
+                if (auto descriptionXml = desc.createXml())
+                    slot.hostedPluginDescriptionXml = descriptionXml->toString();
                 ok = true;
             }
         }
@@ -648,6 +650,10 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
             instance.reset();
         }
 
+        if (!ok && errorMessage.isNotEmpty()) {
+            if (lastPluginError.isNotEmpty()) lastPluginError += " | ";
+            lastPluginError += "Could not load " + desc.name + ": " + errorMessage;
+        }
         if (pluginLoadGeneration[index].load() == generation)
             pluginLoading[index].store(false);
 
@@ -910,6 +916,9 @@ void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
     slot.pendingProgramChange.store(false);
     slot.hostedPluginName = "INT";
     slot.hostedPluginIdentifier.clear();
+    slot.hostedPluginDescriptionXml.clear();
+    slot.pendingPluginStateIdentifier.clear();
+    slot.pendingPluginStateBase64.clear();
 }
 
 void GalaxyHunterOneProcessor::clearAllHostedPlugins() {
@@ -1886,7 +1895,7 @@ juce::AudioProcessorEditor* GalaxyHunterOneProcessor::createEditor() {
 
 void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::XmlElement state("UniversalArrangerState");
-    state.setAttribute("stateVersion", 2);
+    state.setAttribute("stateVersion", 3);
     state.setAttribute("tempo", tempoBPM.load());
     state.setAttribute("arrangerStartMode", arrangerStartMode.load());
     state.setAttribute("chordMode", chordMode.load());
@@ -1945,8 +1954,9 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
         t->setAttribute("transposeOctaves",tracks[i].octaveTranspose.load());
         t->setAttribute("pluginName", tracks[i].hostedPluginName);
         t->setAttribute("pluginIdentifier", tracks[i].hostedPluginIdentifier);
+        t->setAttribute("pluginDescriptionXml", tracks[i].hostedPluginDescriptionXml);
         juce::String pluginState = tracks[i].pendingPluginStateBase64;
-        if (tracks[i].pluginInstance != nullptr) {
+        if (tracks[i].pluginInstance != nullptr && !pluginLoading[static_cast<size_t>(i)].load()) {
             juce::MemoryBlock pluginData;
             tracks[i].pluginInstance->getStateInformation(pluginData);
             pluginState = juce::Base64::toBase64(pluginData.getData(), pluginData.getSize());
@@ -2052,23 +2062,85 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
         tracks[idx].octaveTranspose.store(octaves);
         tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", "INT");
-        tracks[idx].pendingPluginStateIdentifier = t->getStringAttribute("pluginIdentifier");
+        tracks[idx].hostedPluginIdentifier = t->getStringAttribute("pluginIdentifier");
+        tracks[idx].hostedPluginDescriptionXml = t->getStringAttribute("pluginDescriptionXml");
+        tracks[idx].pendingPluginStateIdentifier = tracks[idx].hostedPluginIdentifier;
         tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
     }
-    {
-        const juce::ScopedLock pluginLock(pluginInstanceLock);
-        for (int i = 0; i < 24; ++i) {
-            auto& track = tracks[static_cast<size_t>(i)];
-            if (track.pluginInstance == nullptr || track.pendingPluginStateBase64.isEmpty()) continue;
-            const auto currentIdentifier = track.hostedPluginIdentifier;
-            if (track.pendingPluginStateIdentifier.isNotEmpty()
-                && currentIdentifier.isNotEmpty()
-                && track.pendingPluginStateIdentifier != currentIdentifier) continue;
-            juce::MemoryOutputStream decoded;
-            if (juce::Base64::convertFromBase64(decoded, track.pendingPluginStateBase64)) {
-                track.pluginInstance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
-                track.pendingPluginStateBase64.clear();
+
+    // Recreate saved plug-ins automatically. The description XML contains the exact
+    // format, UID and module path, so this does not depend on the user pressing either
+    // batch-load button or rescanning the plug-in list first.
+    lastPluginError.clear();
+    for (int i = 0; i < 24; ++i) {
+        juce::String savedName, savedIdentifier, savedDescriptionXml;
+        {
+            const juce::ScopedLock pluginLock(pluginInstanceLock);
+            const auto& track = tracks[static_cast<size_t>(i)];
+            savedName = track.hostedPluginName;
+            savedIdentifier = track.pendingPluginStateIdentifier;
+            savedDescriptionXml = track.hostedPluginDescriptionXml;
+        }
+
+        juce::PluginDescription description;
+        bool haveDescription = false;
+        if (savedDescriptionXml.isNotEmpty()) {
+            if (auto xml = juce::parseXML(savedDescriptionXml))
+                haveDescription = description.loadFromXml(*xml);
+        }
+
+        // Compatibility with older project states that saved an identifier but no
+        // full description: resolve it from the locally remembered scan database.
+        if (!haveDescription && (savedIdentifier.isNotEmpty() || savedName != "INT")) {
+            const juce::ScopedLock formatLock(pluginLoadLock);
+            for (const auto& known : knownPlugins.getTypes()) {
+                const bool matches = savedIdentifier.isNotEmpty()
+                    ? known.matchesIdentifierString(savedIdentifier)
+                    : known.name.equalsIgnoreCase(savedName);
+                if (matches) {
+                    description = known;
+                    haveDescription = true;
+                    break;
+                }
             }
+        }
+
+        bool stateAppliedToExistingInstance = false;
+        {
+            const juce::ScopedLock pluginLock(pluginInstanceLock);
+            auto& track = tracks[static_cast<size_t>(i)];
+            const bool sameSavedPlugin = savedName != "INT"
+                && (savedIdentifier.isEmpty()
+                    ? track.hostedPluginName == savedName
+                    : (haveDescription
+                        ? description.matchesIdentifierString(track.hostedPluginIdentifier)
+                        : track.hostedPluginIdentifier == savedIdentifier));
+            if (track.pluginInstance != nullptr && sameSavedPlugin) {
+                if (track.pendingPluginStateBase64.isNotEmpty()) {
+                    juce::MemoryOutputStream decoded;
+                    if (juce::Base64::convertFromBase64(decoded, track.pendingPluginStateBase64)) {
+                        track.pluginInstance->setStateInformation(decoded.getData(),
+                            static_cast<int>(decoded.getDataSize()));
+                        track.pendingPluginStateBase64.clear();
+                    }
+                }
+                stateAppliedToExistingInstance = true;
+            }
+        }
+
+        if (stateAppliedToExistingInstance)
+            continue;
+
+        if (haveDescription) {
+            loadPluginForTrack(i, description);
+        } else if (savedName.isNotEmpty() && savedName != "INT") {
+            if (lastPluginError.isNotEmpty()) lastPluginError += " | ";
+            lastPluginError += "Could not restore " + savedName
+                + " on track " + juce::String(i + 1)
+                + ": plug-in is not installed or its saved description is unavailable.";
+        } else {
+            // The saved slot is the built-in instrument; remove any stale hosted instance.
+            clearPluginForTrack(i);
         }
     }
     notifyStateChanged();
