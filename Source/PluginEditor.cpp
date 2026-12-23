@@ -253,7 +253,7 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
         || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
     const float top = volumeFader ? static_cast<float>(y) : static_cast<float>(y + 7);
     const float bottom = volumeFader ? static_cast<float>(y + height) : static_cast<float>(y + height - 7);
-    const float trackW = pitch ? 12.0f : 10.0f;
+    const float trackW = volumeFader ? 5.0f : (pitch ? 12.0f : 10.0f);
 
     g.setColour(palette.wheelInset);
     g.fillRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
@@ -274,12 +274,13 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
                    cx + trackW * 0.5f + 2.0f + len, ty, 0.9f);
     }
 
-    const float capW = juce::jmin(static_cast<float>(width) * 0.72f,
-                                  static_cast<float>(height) * 0.32f);
+    const float baseCapW = juce::jmin(static_cast<float>(width) * 0.72f,
+                                      static_cast<float>(height) * 0.32f);
+    const float capW = baseCapW * (volumeFader ? 0.70f : 1.0f);
     const float capAspect = capImage.isValid()
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
         : 224.0f / 384.0f;
-    const float capH = capW * capAspect;
+    const float capH = baseCapW * capAspect;
     const float capPosition = juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, sliderPos);
     const juce::Rectangle<float> cap(cx - capW * 0.5f, capPosition - capH * 0.5f, capW, capH);
     g.setOpacity(1.0f);
@@ -929,10 +930,13 @@ private:
         using ChannelProvider = std::function<int()>;
         using SelectionCallback = std::function<void(int)>;
         using ChangeCallback = std::function<void()>;
+        using PreviewCallback = std::function<void(int, bool)>;
 
-        void setCallbacks(EventsProvider e, ChannelProvider c, SelectionCallback s, ChangeCallback ch) {
+        void setCallbacks(EventsProvider e, ChannelProvider c, SelectionCallback s,
+                          ChangeCallback ch, PreviewCallback preview) {
             getEvents = std::move(e); getChannel = std::move(c);
             onSelection = std::move(s); onChanged = std::move(ch);
+            onPreviewNote = std::move(preview);
         }
         void setSectionBars(int bars) {
             sectionBeats = juce::jlimit(1, 255, bars) * 4;
@@ -1070,6 +1074,10 @@ private:
         }
 
         void mouseExit(const juce::MouseEvent&) override {
+            if (previewedNote >= 0 && onPreviewNote) {
+                onPreviewNote(previewedNote, false);
+                previewedNote = -1;
+            }
             hoveredEvent = -1;
             if (tool == Tool::Pencil) setMouseCursor(juce::MouseCursor::CrosshairCursor);
             else if (tool == Tool::Eraser) setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -1078,6 +1086,17 @@ private:
         }
 
         void mouseDown(const juce::MouseEvent& e) override {
+            if (previewedNote >= 0 && onPreviewNote) {
+                onPreviewNote(previewedNote, false);
+                previewedNote = -1;
+            }
+            if (e.x >= 0 && e.x < keyWidth && e.y >= headerHeight
+                && e.y < headerHeight + 128 * rowHeight) {
+                previewedNote = juce::jlimit(0, 127,
+                    127 - static_cast<int>((e.y - headerHeight) / rowHeight));
+                if (onPreviewNote) onPreviewNote(previewedNote, true);
+                return;
+            }
             auto* events = getEvents ? getEvents() : nullptr;
             if (events == nullptr || e.x < keyWidth || e.y < headerHeight || sectionBeats < 1) return;
             const int channel = getChannel ? getChannel() : 1;
@@ -1131,10 +1150,7 @@ private:
                 selectedEvents.insert(hit);
             }
             selectedEvent = hit;
-            if (onResizeEdge && selectedEvents.size() > 1) {
-                selectedEvents.clear();
-                selectedEvents.insert(hit);
-            }
+            // Keep the full lasso selection when resizing from the edge of a selected note.
             dragging = true;
             dragMode = onResizeEdge ? DragMode::Resize : DragMode::Move;
             dragStart = e.position;
@@ -1177,11 +1193,18 @@ private:
             const double beatDelta = (e.position.x - dragStart.x) / static_cast<double>(beatWidth);
             const int noteDelta = juce::roundToInt((dragStart.y - e.position.y) / static_cast<float>(rowHeight));
             if (dragMode == DragMode::Resize) {
-                auto& event = (*events)[static_cast<size_t>(selectedEvent)];
-                event.beatOffset = originalEvent.beatOffset;
-                const double maxLength = juce::jmax(0.0625, static_cast<double>(sectionBeats) - event.beatOffset);
-                event.durationBeats = juce::jlimit(0.0625, maxLength,
+                const double anchorLength = juce::jmax(0.0625, originalEvent.durationBeats);
+                const double resizedAnchor = juce::jmax(0.0625,
                     snapBeat(originalEvent.durationBeats + beatDelta));
+                const double lengthScale = resizedAnchor / anchorLength;
+                for (const auto& original : dragOriginalEvents) {
+                    auto& event = (*events)[static_cast<size_t>(original.first)];
+                    event.beatOffset = original.second.beatOffset;
+                    const double maxLength = juce::jmax(0.0625,
+                        static_cast<double>(sectionBeats) - event.beatOffset);
+                    event.durationBeats = juce::jlimit(0.0625, maxLength,
+                        snapBeat(original.second.durationBeats * lengthScale));
+                }
             } else {
                 for (const auto& original : dragOriginalEvents) {
                     auto& event = (*events)[static_cast<size_t>(original.first)];
@@ -1197,6 +1220,10 @@ private:
         }
 
         void mouseUp(const juce::MouseEvent& e) override {
+            if (previewedNote >= 0 && onPreviewNote) {
+                onPreviewNote(previewedNote, false);
+                previewedNote = -1;
+            }
             dragging = false;
             lassoSelecting = false;
             lassoRect = {};
@@ -1235,6 +1262,8 @@ private:
         ChannelProvider getChannel;
         SelectionCallback onSelection;
         ChangeCallback onChanged;
+        PreviewCallback onPreviewNote;
+        int previewedNote = -1;
         int selectedEvent = -1;
         int hoveredEvent = -1;
         std::set<int> selectedEvents;
@@ -1372,7 +1401,10 @@ private:
                 [this]()->std::vector<StyleEvent>*{return &proc.styleParser.sections[(size_t)selectedSection()].events;},
                 [this](){return juce::jlimit(1,16,trackBox.getSelectedId());},
                 [this](int index){selectedEventIndex=index;loadSelectedEvent();},
-                [this](){markChanged();});
+                [this](){markChanged();},
+                [this](int note, bool isDown) {
+                    proc.queueStylePreviewNote(juce::jlimit(1, 16, trackBox.getSelectedId()), note, isDown);
+                });
             pianoRoll.setSectionBars(1);
             addAndMakeVisible(pencilToolButton);
             addAndMakeVisible(eraserToolButton);
@@ -1382,7 +1414,7 @@ private:
             addButton(selectToolButton, "MOVE / SCALE");
             pencilToolButton.setTooltip("Insert Note — click in the Piano Roll to add a note");
             eraserToolButton.setTooltip("Erase Note — click an existing note to delete it");
-            selectToolButton.setTooltip("Move Scale Note — drag to move a note or a lasso selection; drag its right edge to change its length");
+            selectToolButton.setTooltip("Move / Scale — drag to move all selected notes; drag the right edge of a selected note to scale their lengths together");
             for (auto* toolButton : { &pencilToolButton, &eraserToolButton, &selectToolButton }) {
                 toolButton->getProperties().set("styleEditorTool", true);
                 toolButton->setClickingTogglesState(true);
@@ -3319,9 +3351,9 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // Tempo controls sit below the taller arranger/solo mixer area.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 1308, 418, 110, 14, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 1308, 414, 102, 14, juce::Justification::centred);
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(1431.0f, 447.0f, 6.0f, 6.0f);
+    g.fillEllipse(1417.0f, 439.0f, 6.0f, 6.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -3335,7 +3367,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 1444.0f, dy = 440.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const float dx = 1428.0f, dy = 432.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -3360,7 +3392,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 1442, 423, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 1426, 414, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -3370,11 +3402,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({1486.0f, 440.0f, 8.0f, 5.0f}, true);
-        triangle({1486.0f, 456.0f, 8.0f, 5.0f}, false);
+        triangle({1470.0f, 434.0f, 7.0f, 4.5f}, true);
+        triangle({1470.0f, 448.0f, 7.0f, 4.5f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(1440.0f, 412.0f, 42.0f, 18.0f);
+        const auto popup = juce::Rectangle<float>(1424.0f, 408.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -3393,7 +3425,7 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     if (sx <= 0.0f || sy <= 0.0f) return;
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
-    if (vx < 1439.0f || vx > 1478.0f || vy < 434.0f || vy > 461.0f) return;
+    if (vx < 1424.0f || vx > 1462.0f || vy < 427.0f || vy > 453.0f) return;
     juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
                                          juce::AlertWindow::NoIcon, this);
@@ -3495,10 +3527,10 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(1318.0f, 432.0f, 92.0f, 30.0f));
-    tempoSlider.setBounds(toScreen(1400.0f, 465.0f, 1.0f, 1.0f));
-    tempoUpButton.setBounds(toScreen(1480.0f, 435.0f, 20.0f, 16.0f));
-    tempoDownButton.setBounds(toScreen(1480.0f, 451.0f, 20.0f, 16.0f));
+    dawSyncButton.setBounds(toScreen(1308.0f, 432.0f, 102.0f, 28.0f));
+    tempoSlider.setBounds(toScreen(1424.0f, 452.0f, 1.0f, 1.0f));
+    tempoUpButton.setBounds(toScreen(1464.0f, 429.0f, 18.0f, 13.0f));
+    tempoDownButton.setBounds(toScreen(1464.0f, 443.0f, 18.0f, 13.0f));
     tempoUpButton.setAlpha(0.0f);
     tempoDownButton.setAlpha(0.0f);
 
@@ -3580,7 +3612,7 @@ void GalaxyHunterOneEditor::resized() {
             volSliders[i].setTooltip("Solo layer volume");
         }
         // Match the Volume fader's top edge and 133 px height to its LED ladder.
-        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 133.0f));
+        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 77.0f, colW - 19.0f, 133.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         const float pan = static_cast<float>(panSliders[i].getValue());

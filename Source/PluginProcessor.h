@@ -169,6 +169,7 @@ public:
     void resetSectionSelectionToFirstAvailable();
     void setPlaying(bool play);
     void handleVirtualKeyNote(int midiNote, bool isDown);
+    void queueStylePreviewNote(int midiChannel, int midiNote, bool isDown);
 
     juce::String loadedStyleName = "None (use .sty import)";
     juce::String loadedStylePath;
@@ -202,6 +203,7 @@ private:
     int chordDebounceSamplesRemaining = 0;
     bool chordUpdatePending = false;
     juce::MidiBuffer virtualMidiInput;
+    std::array<juce::MidiBuffer, 24> stylePreviewMidi;
     juce::CriticalSection virtualMidiLock;
     juce::CriticalSection stateLock;
     juce::CriticalSection pluginInstanceLock;

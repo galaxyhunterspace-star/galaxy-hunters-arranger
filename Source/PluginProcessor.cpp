@@ -1132,6 +1132,17 @@ void GalaxyHunterOneProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
     }
 }
 
+void GalaxyHunterOneProcessor::queueStylePreviewNote(int midiChannel, int midiNote, bool isDown) {
+    const int channel = juce::jlimit(1, 16, midiChannel);
+    const int trackIndex = 8 + channel - 1;
+    const int note = juce::jlimit(0, 127, midiNote);
+    const juce::ScopedLock lock(virtualMidiLock);
+    const auto message = isDown
+        ? juce::MidiMessage::noteOn(channel, note, 0.8f)
+        : juce::MidiMessage::noteOff(channel, note);
+    stylePreviewMidi[static_cast<size_t>(trackIndex)].addEvent(message, 0);
+}
+
 void GalaxyHunterOneProcessor::triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     if (noteOn) {
@@ -2013,6 +2024,12 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     juce::AudioBuffer<float> trackBuf(2, numSamples);
     for (int i = 0; i < 24; ++i) {
         trackBuf.clear();
+        juce::MidiBuffer stylePreviewForTrack;
+        {
+            const juce::ScopedLock previewLock(virtualMidiLock);
+            stylePreviewForTrack.addEvents(stylePreviewMidi[static_cast<size_t>(i)], 0, numSamples, 0);
+            stylePreviewMidi[static_cast<size_t>(i)].clear();
+        }
         const bool audible = (!tracks[i].muted.load()) && (!anySolo || tracks[i].solo.load());
         const float vol = tracks[i].volume.load() * masterVolume.load();
         const float pan = juce::jlimit(-1.0f, 1.0f, tracks[i].pan.load());
@@ -2040,6 +2057,16 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     }
                 }
                 tracks[i].pendingMidi.clear();
+                for (const auto metadata : stylePreviewForTrack) {
+                    const auto msg = metadata.getMessage();
+                    const int pos = metadata.samplePosition;
+                    slotMidi.addEvent(msg, pos);
+                    if (msg.isNoteOnOrOff() && msg.getChannel() != 1) {
+                        auto ch1Msg = msg;
+                        ch1Msg.setChannel(1);
+                        slotMidi.addEvent(ch1Msg, pos);
+                    }
+                }
                 for (int z = 0; z < 3; ++z) {
                     if (i == zoneTrack[z])
                         slotMidi.addEvents(zoneMidi[z], 0, numSamples, 0);
@@ -2069,6 +2096,13 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
                 }
                 tracks[i].pendingMidi.clear();
+                for (const auto metadata : stylePreviewForTrack) {
+                    const auto msg = metadata.getMessage();
+                    if (msg.isNoteOn())
+                        triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
+                    else if (msg.isNoteOff())
+                        triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
+                }
                 for (int z = 0; z < 3; ++z) {
                     if (i != zoneTrack[z]) continue;
                     for (const auto metadata : zoneMidi[z]) {
