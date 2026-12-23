@@ -120,6 +120,27 @@ private:
     void layoutPinButton();
 };
 
+class VstiStatusWindow : public juce::DocumentWindow {
+public:
+    VstiStatusWindow(GalaxyHunterOneProcessor& processor, Pa1000LookAndFeel& lookAndFeel,
+                     std::function<juce::String(int)> trackNameProvider);
+    void closeButtonPressed() override;
+    void visibilityChanged() override;
+    void refresh();
+private:
+    class Content : public juce::Component, private juce::Timer {
+    public:
+        Content(GalaxyHunterOneProcessor& processor, std::function<juce::String(int)> trackNameProvider);
+        void paint(juce::Graphics& g) override;
+        void setMonitoring(bool shouldMonitor);
+    private:
+        void timerCallback() override;
+        GalaxyHunterOneProcessor& processor;
+        std::function<juce::String(int)> getTrackName;
+    };
+    std::unique_ptr<Content> content;
+};
+
 class PanelResizeGrip : public juce::Component {
 public:
     explicit PanelResizeGrip(std::function<void(float, float)> dragCallback);
@@ -274,6 +295,7 @@ private:
     juce::Label styleEditorLabel{"styleEditorLabel", "STYLE EDITOR"};
     std::array<juce::TextButton, 24> styleEditButtons;
     juce::TextButton arrangerMixerBtn{"ARRANGER MIXER"};
+    juce::TextButton showVstiStatusBtn{"SHOW VSTi STATUS"};
     juce::TextButton soloSoundsBtn{"SOLO SOUNDS"};
     int nextFillIndex = 0;
     juce::ComboBox startModeSelector;
@@ -360,6 +382,7 @@ private:
     std::unique_ptr<VstPathsOptionsWindow> optionsWindow;
     std::unique_ptr<juce::DocumentWindow> styleEditorWindow;
     std::array<std::unique_ptr<HostedPluginEditorWindow>, 24> pluginEditorWindows;
+    std::unique_ptr<VstiStatusWindow> vstiStatusWindow;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GalaxyHunterOneEditor)
 };

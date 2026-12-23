@@ -579,6 +579,75 @@ juce::Font Pa1000LookAndFeel::getComboBoxFont(juce::ComboBox& comboBox) {
     return juce::Font(juce::FontOptions(juce::jlimit(7.0f, 9.5f, h * 0.36f)).withStyle("Bold"));
 }
 
+VstiStatusWindow::Content::Content(GalaxyHunterOneProcessor& proc,
+                                   std::function<juce::String(int)> trackNameProvider)
+    : processor(proc), getTrackName(std::move(trackNameProvider)) {}
+void VstiStatusWindow::Content::setMonitoring(bool shouldMonitor) {
+    if (shouldMonitor) startTimerHz(2);
+    else stopTimer();
+}
+void VstiStatusWindow::Content::timerCallback() { repaint(); }
+void VstiStatusWindow::Content::paint(juce::Graphics& g) {
+    const auto& palette = themePalette();
+    auto bounds = getLocalBounds().toFloat();
+    g.fillAll(palette.panelBottom);
+    g.setColour(palette.primaryText);
+    g.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
+    g.drawText("HOSTED VSTi MEMORY STATUS", 18, 12, getWidth() - 36, 25, juce::Justification::centredLeft);
+    g.setFont(juce::Font(juce::FontOptions(10.5f)));
+    g.setColour(palette.secondaryText);
+    g.drawText("Live view of all 24 track slots. Loaded means the VSTi instance currently exists in memory.",
+               18, 39, getWidth() - 36, 20, juce::Justification::centredLeft);
+    const float margin = 18.0f, gap = 14.0f, top = 72.0f;
+    const float columnWidth = (bounds.getWidth() - margin * 2.0f - gap) * 0.5f;
+    const float rowHeight = juce::jmax(27.0f, (bounds.getHeight() - top - 18.0f) / 12.0f);
+    for (int track = 0; track < 24; ++track) {
+        const int column = track / 12, row = track % 12;
+        const float x = margin + column * (columnWidth + gap), y = top + row * rowHeight;
+        const auto rowBounds = juce::Rectangle<float>(x, y, columnWidth, rowHeight - 4.0f);
+        const bool loading = processor.isPluginLoadingForTrack(track);
+        const bool loaded = processor.isPluginLoadedForTrack(track);
+        const auto& assignedName = processor.tracks[static_cast<size_t>(track)].hostedPluginName;
+        const bool isInternal = assignedName == "INT";
+        juce::String status;
+        juce::Colour statusColour;
+        if (loading) { status = "LOADING"; statusColour = juce::Colour(0xfffbbf24); }
+        else if (loaded) { status = "LOADED"; statusColour = juce::Colour(0xff34d399); }
+        else if (isInternal) { status = "INT / BUILT-IN"; statusColour = palette.secondaryText; }
+        else { status = "UNLOADED"; statusColour = juce::Colour(0xfff59e0b); }
+        g.setColour(palette.cardTop); g.fillRoundedRectangle(rowBounds, 5.0f);
+        g.setColour(palette.cardEdge); g.drawRoundedRectangle(rowBounds, 5.0f, 1.0f);
+        const juce::String trackName = getTrackName ? getTrackName(track) : juce::String("TRACK ") + juce::String(track + 1);
+        g.setColour(palette.primaryText);
+        g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+        g.drawText(trackName, rowBounds.getX() + 8.0f, rowBounds.getY() + 3.0f,
+                   rowBounds.getWidth() - 16.0f, 13.0f, juce::Justification::centredLeft, true);
+        const juce::String detail = isInternal ? juce::String("Built-in instrument") : assignedName;
+        g.setColour(palette.secondaryText); g.setFont(juce::Font(juce::FontOptions(9.0f)));
+        g.drawText(detail, rowBounds.getX() + 8.0f, rowBounds.getY() + 15.0f,
+                   rowBounds.getWidth() - 100.0f, 11.0f, juce::Justification::centredLeft, true);
+        g.setColour(statusColour); g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        g.drawText(status, rowBounds.getRight() - 96.0f, rowBounds.getY() + 7.0f,
+                   88.0f, 14.0f, juce::Justification::centredRight, true);
+    }
+}
+VstiStatusWindow::VstiStatusWindow(GalaxyHunterOneProcessor& proc, Pa1000LookAndFeel& lookAndFeel,
+                                   std::function<juce::String(int)> trackNameProvider)
+    : DocumentWindow("Galaxy Hunter's Arranger - VSTi Status", themePalette().panelBottom,
+                     DocumentWindow::allButtons) {
+    setLookAndFeel(&lookAndFeel);
+    content = std::make_unique<Content>(proc, std::move(trackNameProvider));
+    setContentNonOwned(content.get(), true);
+    setResizable(true, true);
+    centreWithSize(780, 530);
+}
+void VstiStatusWindow::closeButtonPressed() { setVisible(false); }
+void VstiStatusWindow::visibilityChanged() {
+    if (content != nullptr)
+        content->setMonitoring(isVisible());
+}
+void VstiStatusWindow::refresh() { if (content != nullptr) content->repaint(); }
+
 VstPathsOptionsWindow::VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc,
                                              Pa1000LookAndFeel& lookAndFeel,
                                              std::function<void(bool)> onScanRequested)
@@ -2717,6 +2786,31 @@ setResizable(true, true);
     styleEditorLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(styleEditorLabel);
 
+    showVstiStatusBtn.setTooltip("Show live loaded / unloaded / built-in VSTi status for all 24 track slots");
+    showVstiStatusBtn.onClick = [this]() {
+        if (vstiStatusWindow == nullptr) {
+            vstiStatusWindow = std::make_unique<VstiStatusWindow>(processor, paLookAndFeel,
+                [this](int trackIndex) {
+                    if (trackIndex >= 8) {
+                        const int midiChannel = trackIndex - 8;
+                        for (int slot = 0; slot < static_cast<int>(styleTrackIndices.size()); ++slot) {
+                            if (styleTrackIndices[static_cast<size_t>(slot)] == trackIndex) {
+                                auto label = styleTrackLabels[static_cast<size_t>(slot)];
+                                label = label.replace("\n", " - ");
+                                return "MIDI CH " + juce::String(midiChannel + 1) + "  " + label;
+                            }
+                        }
+                        return "MIDI CH " + juce::String(midiChannel + 1) + "  TRACK " + juce::String(trackIndex + 1);
+                    }
+                    return "LIVE LAYER " + juce::String(trackIndex + 1);
+                });
+        }
+        vstiStatusWindow->refresh();
+        vstiStatusWindow->setVisible(true);
+        vstiStatusWindow->toFront(true);
+    };
+    addAndMakeVisible(showVstiStatusBtn);
+
     panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
     panicBtn.getProperties().set("redOutline", true);
     panicBtn.onClick = [this]() { processor.requestMidiPanic(); };
@@ -2921,6 +3015,7 @@ setResizable(true, true);
         registerShortcutButton(styleEditButtons[static_cast<size_t>(i)],
             "editor.style.track." + juce::String(i + 1), "STYLE EDITOR");
     registerShortcutButton(arrangerMixerBtn, "view.arrangerMixer", "ARRANGER MIXER");
+    registerShortcutButton(showVstiStatusBtn, "view.vstiStatus", "SHOW VSTi STATUS");
     registerShortcutButton(soloSoundsBtn, "view.soloSounds", "SOLO SOUNDS");
     registerShortcutButton(chordModeButton, "mode.chord", "CHORD MODE");
     registerShortcutButton(startModeButton, "mode.start", "START MODE");
@@ -2992,6 +3087,7 @@ GalaxyHunterOneEditor::~GalaxyHunterOneEditor() {
     stopTimer();
     processor.requestStopPluginScan();
     styleEditorWindow.reset();
+    vstiStatusWindow.reset();
     for (auto& window : pluginEditorWindows) window.reset();
     optionsWindow.reset();
     updateHostedPluginResidency();
@@ -4426,6 +4522,8 @@ void GalaxyHunterOneEditor::resized() {
             styleEditButtons[i].setBounds(0, 0, 0, 0);
         }
     }
+
+    showVstiStatusBtn.setBounds(toScreen(1350.0f, 444.0f, 176.0f, 23.0f));
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
     styleEditorLabel.setBounds(toScreen(478.0f, 417.0f, 82.0f, 18.0f));
