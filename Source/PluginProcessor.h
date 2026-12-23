@@ -119,8 +119,11 @@ public:
     void requestMidiPanic() { panicRequested.store(true); }
     std::atomic<double> tempoBPM{120.0};
     std::atomic<int> splitPoint{60};
+    // Legacy split values remain for migration from older saved projects.
     std::atomic<int> soloSplitPoint1{72};
     std::atomic<int> soloSplitPoint2{84};
+    std::array<std::atomic<int>, 3> soloLayerLow{{ std::atomic<int>{60}, std::atomic<int>{72}, std::atomic<int>{84} }};
+    std::array<std::atomic<int>, 3> soloLayerHigh{{ std::atomic<int>{71}, std::atomic<int>{83}, std::atomic<int>{108} }};
     std::array<std::atomic<int>, 3> soloZoneTrack{{ std::atomic<int>{0}, std::atomic<int>{1}, std::atomic<int>{2} }};
     std::array<std::atomic<bool>, 3> soloLayerEnabled{{ std::atomic<bool>{true}, std::atomic<bool>{true}, std::atomic<bool>{true} }};
     std::atomic<int> liveInputTrack{0};
@@ -245,6 +248,9 @@ private:
         float env = 0.0f;
     };
     std::array<SynthVoice, 32> voices;
+    struct SoloHeldNoteRoute { std::array<int, 8> outputNoteByTrack{{ -1, -1, -1, -1, -1, -1, -1, -1 }}; };
+    // Audio-thread snapshot preserves exact NoteOn destinations and transposed pitches for NoteOff.
+    std::array<std::array<SoloHeldNoteRoute, 128>, 16> soloHeldNoteRoutes{};
     double metronomeOscillatorPhase = 0.0;
 
     static juce::File getScanConfigFile();

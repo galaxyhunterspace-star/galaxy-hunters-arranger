@@ -142,8 +142,8 @@ private:
 
 class SplitPointMarker : public juce::Component {
 public:
-    explicit SplitPointMarker(std::function<void(int, int, int)> changed);
-    void setSplitPoints(int chordSplit, int solo1, int solo2);
+    explicit SplitPointMarker(std::function<void(int, const std::array<int, 3>&, const std::array<int, 3>&)> changed);
+    void setLayerRanges(int chordSplit, const std::array<int, 3>& lows, const std::array<int, 3>& highs);
     void setKeySpan(int firstMidiNote, int whiteKeyCount);
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -156,10 +156,10 @@ private:
     int firstMidiNote = 36;
     int whiteKeyCount = 42;
     int chordSplitNote = 60;
-    int solo1Note = 72;
-    int solo2Note = 84;
-    int activeHandle = 0; // 0=chord, 1=solo1, 2=solo2
-    std::function<void(int, int, int)> onChanged;
+    std::array<int, 3> layerLow{{ 60, 72, 84 }};
+    std::array<int, 3> layerHigh{{ 71, 83, 108 }};
+    int activeHandle = 0; // 0=chord split, 1..6=layer low/high handles
+    std::function<void(int, const std::array<int, 3>&, const std::array<int, 3>&)> onChanged;
 };
 
 class FiveOctaveKeyboard : public juce::Component {
@@ -168,7 +168,7 @@ public:
     void setHighlightedPitchClasses(const std::array<bool, 12>& activePC, int splitNote);
     void setLivePressedNotes(const std::array<bool, 128>& pressed);
     void setKeySpan(int firstMidiNote, int whiteKeyCount);
-    void setZoneSplits(int leftEnd, int mainEnd, int inst2End);
+    void setSoloLayerRanges(int chordSplit, const std::array<int, 3>& lows, const std::array<int, 3>& highs);
     int getFirstMidiNote() const { return firstNote; }
     int getWhiteKeyCount() const { return numWhiteKeys; }
     void paint(juce::Graphics& g) override;
@@ -184,7 +184,9 @@ private:
     int splitMidiNote = 60;
     int firstNote = 36;
     int numWhiteKeys = 46;
-    int leftZoneEnd = 60, mainZoneEnd = 72, inst2ZoneEnd = 84;
+    int layerChordSplit = 60;
+    std::array<int, 3> layerLow{{ 60, 72, 84 }};
+    std::array<int, 3> layerHigh{{ 71, 83, 108 }};
     std::array<bool, 12> chordPitchClasses{};
     std::array<bool, 128> livePressedNotes{};
 };
@@ -276,10 +278,17 @@ private:
     juce::TextButton chordModeButton{"CHORD MODE"};
     juce::TextButton startModeButton{"START MODE"};
     juce::TextButton holdModeBtn{"HOLD"};
-    SplitPointMarker splitPointMarker{[this](int chordSplit, int solo1, int solo2) {
+    SplitPointMarker splitPointMarker{[this](int chordSplit, const std::array<int, 3>& lows, const std::array<int, 3>& highs) {
         processor.splitPoint.store(chordSplit);
-        processor.soloSplitPoint1.store(solo1);
-        processor.soloSplitPoint2.store(solo2);
+        for (int i = 0; i < 3; ++i) {
+            const int low = juce::jlimit(chordSplit, 108, lows[static_cast<size_t>(i)]);
+            const int high = juce::jlimit(low, 108, highs[static_cast<size_t>(i)]);
+            processor.soloLayerLow[static_cast<size_t>(i)].store(low);
+            processor.soloLayerHigh[static_cast<size_t>(i)].store(high);
+        }
+        processor.soloSplitPoint1.store(processor.soloLayerLow[1].load());
+        processor.soloSplitPoint2.store(processor.soloLayerLow[2].load());
+        processor.notifyStateChanged();
     }};
     juce::TextButton loadStyBtn{"SELECT STYLE"};
     juce::TextButton scanPluginsBtn{"SCAN VSTi"};

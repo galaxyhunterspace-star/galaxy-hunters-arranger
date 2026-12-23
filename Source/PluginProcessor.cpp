@@ -1097,39 +1097,27 @@ void GalaxyHunterOneProcessor::setPlaying(bool play) {
 
 void GalaxyHunterOneProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
     const juce::ScopedLock lock(virtualMidiLock);
+    const int noteIndex = static_cast<size_t>(juce::jlimit(0, 127, midiNote));
+    const bool wasSoloKeyDown = livePressedNotes[noteIndex].load();
     const int split = splitPoint.load();
-    const int solo1 = juce::jmax(split + 1, soloSplitPoint1.load());
-    const int solo2 = juce::jmax(solo1 + 1, soloSplitPoint2.load());
-    if (midiNote < split) {
-        // Left hand exclusively controls chord recognition and arranger start modes.
+    // If the chord split is moved while a right-hand key is held, still send its NoteOff
+    // through the Solo Sounds route snapshot instead of leaving the instrument note hanging.
+    if (midiNote < split && (isDown || !wasSoloKeyDown)) {
         const juce::ScopedLock stateGuard(stateLock);
-        if (isDown) {
-            leftHandStartRequest.store(true);
-            heldLeftHandNotes.insert(midiNote);
-        } else {
-            heldLeftHandNotes.erase(midiNote);
-        }
+        if (isDown) { leftHandStartRequest.store(true); heldLeftHandNotes.insert(midiNote); }
+        else heldLeftHandNotes.erase(midiNote);
         chordUpdatePending = true;
         chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.065));
         return;
     }
     if (isDown) {
-        livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, midiNote))].store(true);
+        livePressedNotes[noteIndex].store(true);
         lastPressedMidiNote.store(midiNote);
+        // Keep original pitch/channel; processBlock fans it out to every overlapping layer.
+        virtualMidiInput.addEvent(juce::MidiMessage::noteOn(1, midiNote, 0.8f), 0);
     } else {
-        livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, midiNote))].store(false);
-    }
-    int z = -1;
-    if (midiNote >= split && midiNote < solo1) z = 0;
-    else if (midiNote >= solo1 && midiNote < solo2) z = 1;
-    else if (midiNote >= solo2) z = 2;
-    if (z >= 0 && soloLayerEnabled[static_cast<size_t>(z)].load()) {
-        const int targetTrack = juce::jlimit(0, 7, soloZoneTrack[static_cast<size_t>(z)].load());
-        const int ch = juce::jlimit(1, 16, targetTrack + 1);
-        if (isDown)
-            virtualMidiInput.addEvent(juce::MidiMessage::noteOn(ch, midiNote, 0.8f), 0);
-        else
-            virtualMidiInput.addEvent(juce::MidiMessage::noteOff(ch, midiNote), 0);
+        livePressedNotes[noteIndex].store(false);
+        virtualMidiInput.addEvent(juce::MidiMessage::noteOff(1, midiNote), 0);
     }
 }
 
@@ -1684,6 +1672,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         lastPressedMidiNote.store(-1);
         for (auto& note : livePressedNotes) note.store(false);
         lastTransposedBassNote = -1;
+        for (auto& channelRoutes : soloHeldNoteRoutes)
+            for (auto& noteRoute : channelRoutes)
+                noteRoute.outputNoteByTrack.fill(-1);
         pitchBendValue.store(8192);
         modulationValue.store(0);
         lastSentPitchBend = 8192;
@@ -2099,10 +2090,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         stylePlaybackBeat = nextBeat;
     }
 
-    // Split live MIDI into Left (chords < split) and 3 Solo zones (Main / Instrument 2 / Instrument 3)
-    const int solo1 = juce::jmax(split + 1, soloSplitPoint1.load());
-    const int solo2 = juce::jmax(solo1 + 1, soloSplitPoint2.load());
-    juce::MidiBuffer zoneMidi[3];
+    // Three independently overlapping Solo Sounds ranges fan out to their assigned slots.
+    const int layerChordSplit = splitPoint.load();
+    juce::MidiBuffer soloMidiByTrack[8];
     const int zoneTrack[3] = {
         juce::jlimit(0, 7, soloZoneTrack[0].load()),
         juce::jlimit(0, 7, soloZoneTrack[1].load()),
@@ -2113,65 +2103,75 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         const int pos = metadata.samplePosition;
         if (msg.isNoteOnOrOff()) {
             const int n = juce::jlimit(0, 127, msg.getNoteNumber());
+            const int sourceChannel = juce::jlimit(1, 16, msg.getChannel()) - 1;
             const bool isOn = msg.isNoteOn() && msg.getVelocity() > 0;
             livePressedNotes[static_cast<size_t>(n)].store(isOn);
-            if (isOn)
-                lastPressedMidiNote.store(n);
-            if (n < split) {
-                // Left hand ONLY drives style chords/arrangement; never sent to solo layers
-                continue;
-            }
-            int z = -1;
-            if (n >= split && n < solo1) z = 0;
-            else if (n >= solo1 && n < solo2) z = 1;
-            else z = 2;
-            if (soloLayerEnabled[static_cast<size_t>(z)].load()) {
-                auto m = msg;
-                const int targetTrack = zoneTrack[z];
-                const int liveTranspose = masterTranspose.load()
-                    + tracks[static_cast<size_t>(targetTrack)].octaveTranspose.load() * 12;
-                // Solo Sounds are melodic layers: transpose both NoteOn and NoteOff
-                // identically so note releases always match their shifted note-ons.
-                m.setNoteNumber(juce::jlimit(0, 127, m.getNoteNumber() + liveTranspose));
-                m.setChannel(juce::jlimit(1, 16, targetTrack + 1));
-                zoneMidi[z].addEvent(m, pos);
+            if (isOn) lastPressedMidiNote.store(n);
+            auto& route = soloHeldNoteRoutes[static_cast<size_t>(sourceChannel)][static_cast<size_t>(n)];
+            if (isOn) {
+                for (int track = 0; track < 8; ++track) {
+                    const int previousNote = route.outputNoteByTrack[static_cast<size_t>(track)];
+                    if (previousNote >= 0) soloMidiByTrack[track].addEvent(juce::MidiMessage::noteOff(track + 1, previousNote), pos);
+                    route.outputNoteByTrack[static_cast<size_t>(track)] = -1;
+                }
+                if (n < layerChordSplit) continue;
+                for (int layer = 0; layer < 3; ++layer) {
+                    if (!soloLayerEnabled[static_cast<size_t>(layer)].load()) continue;
+                    const int low = juce::jlimit(layerChordSplit, 108, soloLayerLow[static_cast<size_t>(layer)].load());
+                    const int high = juce::jlimit(low, 108, soloLayerHigh[static_cast<size_t>(layer)].load());
+                    if (n < low || n > high) continue;
+                    const int targetTrack = zoneTrack[layer];
+                    if (route.outputNoteByTrack[static_cast<size_t>(targetTrack)] >= 0) continue;
+                    const int transpose = masterTranspose.load() + tracks[static_cast<size_t>(targetTrack)].octaveTranspose.load() * 12;
+                    const int outputNote = juce::jlimit(0, 127, n + transpose);
+                    route.outputNoteByTrack[static_cast<size_t>(targetTrack)] = outputNote;
+                    auto forwarded = msg;
+                    forwarded.setNoteNumber(outputNote);
+                    forwarded.setChannel(targetTrack + 1);
+                    soloMidiByTrack[targetTrack].addEvent(forwarded, pos);
+                }
+            } else {
+                // NoteOff follows the stored NoteOn destinations even after ranges/slots move.
+                for (int track = 0; track < 8; ++track) {
+                    const int outputNote = route.outputNoteByTrack[static_cast<size_t>(track)];
+                    if (outputNote < 0) continue;
+                    soloMidiByTrack[track].addEvent(juce::MidiMessage::noteOff(track + 1, outputNote), pos);
+                    route.outputNoteByTrack[static_cast<size_t>(track)] = -1;
+                }
             }
         } else {
-            // Reflect incoming hardware/DAW performance-wheel messages in the on-screen controls.
-            // Pitch Wheel is a 14-bit message (0..16383); CC1 is the 7-bit modulation wheel.
             if (msg.isPitchWheel()) {
-                const int incomingPitch = juce::jlimit(0, 16383, msg.getPitchWheelValue());
-                pitchBendValue.store(incomingPitch);
-                lastSentPitchBend = incomingPitch;
+                pitchBendValue.store(juce::jlimit(0, 16383, msg.getPitchWheelValue()));
+                lastSentPitchBend = juce::jlimit(0, 16383, msg.getPitchWheelValue());
             }
             if (msg.isController() && msg.getControllerNumber() == 1)
                 modulationValue.store(juce::jlimit(0, 127, msg.getControllerValue()));
-
-            for (int z = 0; z < 3; ++z) {
-                if (!soloLayerEnabled[static_cast<size_t>(z)].load())
-                    continue;
-
+            bool forwardedTracks[8]{};
+            for (int layer = 0; layer < 3; ++layer) {
+                if (!soloLayerEnabled[static_cast<size_t>(layer)].load()) continue;
+                const int targetTrack = zoneTrack[layer];
+                if (forwardedTracks[targetTrack]) continue;
+                forwardedTracks[targetTrack] = true;
                 auto forwarded = msg;
-                // Each live layer may listen on its own configured MIDI channel.
-                if (forwarded.isPitchWheel())
-                    forwarded.setChannel(juce::jlimit(1, 16, zoneTrack[z] + 1));
-                zoneMidi[z].addEvent(forwarded, pos);
+                if (forwarded.isPitchWheel()) forwarded.setChannel(targetTrack + 1);
+                soloMidiByTrack[targetTrack].addEvent(forwarded, pos);
             }
         }
     }
-
-    // Send GUI performance-wheel changes to the three live keyboard layers only.
-    // Pitch bend is 14-bit MIDI; modulation is standard MIDI CC1.
     const int currentPitchBend = juce::jlimit(0, 16383, pitchBendValue.load());
     const int currentModulation = juce::jlimit(0, 127, modulationValue.load());
     if (currentPitchBend != lastSentPitchBend || currentModulation != lastSentModulation) {
-        for (int z = 0; z < 3; ++z) {
-            if (!soloLayerEnabled[static_cast<size_t>(z)].load()) continue;
-            const int channel = juce::jlimit(1, 16, zoneTrack[z] + 1);
+        bool sentTracks[8]{};
+        for (int layer = 0; layer < 3; ++layer) {
+            if (!soloLayerEnabled[static_cast<size_t>(layer)].load()) continue;
+            const int targetTrack = zoneTrack[layer];
+            if (sentTracks[targetTrack]) continue;
+            sentTracks[targetTrack] = true;
+            const int channel = targetTrack + 1;
             if (currentPitchBend != lastSentPitchBend)
-                zoneMidi[z].addEvent(juce::MidiMessage::pitchWheel(channel, currentPitchBend), 0);
+                soloMidiByTrack[targetTrack].addEvent(juce::MidiMessage::pitchWheel(channel, currentPitchBend), 0);
             if (currentModulation != lastSentModulation)
-                zoneMidi[z].addEvent(juce::MidiMessage::controllerEvent(channel, 1, currentModulation), 0);
+                soloMidiByTrack[targetTrack].addEvent(juce::MidiMessage::controllerEvent(channel, 1, currentModulation), 0);
         }
         lastSentPitchBend = currentPitchBend;
         lastSentModulation = currentModulation;
@@ -2195,11 +2195,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         }
     };
     recordIntoTrack(liveIdx, midiMessages);
-    for (int z = 0; z < 3; ++z) {
-        const int soloTrk = zoneTrack[z];
-        if (soloTrk != liveIdx)
-            recordIntoTrack(soloTrk, zoneMidi[z]);
-    }
+    for (int soloTrack = 0; soloTrack < 8; ++soloTrack)
+        if (soloTrack != liveIdx)
+            recordIntoTrack(soloTrack, soloMidiByTrack[soloTrack]);
     recordingTimeSeconds += blockSeconds;
 
     // Render internal synth voices & hosted plugins
@@ -2252,10 +2250,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         slotMidi.addEvent(ch1Msg, pos);
                     }
                 }
-                for (int z = 0; z < 3; ++z) {
-                    if (i == zoneTrack[z])
-                        slotMidi.addEvents(zoneMidi[z], 0, numSamples, 0);
-                }
+                if (i < 8)
+                    slotMidi.addEvents(soloMidiByTrack[i], 0, numSamples, 0);
 
                 // Apply queued style Program Change messages on channel 1 of each
                 // hosted instrument. Each arranger slot owns its own plugin instance,
@@ -2291,9 +2287,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         else if (msg.isNoteOff())
                             triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
                     }
-                    for (int z = 0; z < 3; ++z) {
-                        if (i != zoneTrack[z]) continue;
-                        for (const auto metadata : zoneMidi[z]) {
+                    if (i < 8) {
+                        for (const auto metadata : soloMidiByTrack[i]) {
                             const auto msg = metadata.getMessage();
                             if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
                             else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
@@ -2391,7 +2386,7 @@ juce::AudioProcessorEditor* GalaxyHunterOneProcessor::createEditor() {
 
 void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::XmlElement state("UniversalArrangerState");
-    state.setAttribute("stateVersion", 3);
+    state.setAttribute("stateVersion", 4);
     state.setAttribute("tempo", tempoBPM.load());
     state.setAttribute("arrangerStartMode", arrangerStartMode.load());
     {
@@ -2402,6 +2397,10 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
     state.setAttribute("splitPoint", splitPoint.load());
     state.setAttribute("soloSplitPoint1", soloSplitPoint1.load());
     state.setAttribute("soloSplitPoint2", soloSplitPoint2.load());
+    for (int layer = 0; layer < 3; ++layer) {
+        state.setAttribute("soloLayerLow" + juce::String(layer), soloLayerLow[static_cast<size_t>(layer)].load());
+        state.setAttribute("soloLayerHigh" + juce::String(layer), soloLayerHigh[static_cast<size_t>(layer)].load());
+    }
     state.setAttribute("soloZoneTrack0", soloZoneTrack[0].load());
     state.setAttribute("soloZoneTrack1", soloZoneTrack[1].load());
     state.setAttribute("soloZoneTrack2", soloZoneTrack[2].load());
@@ -2498,9 +2497,21 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     }
     const int savedChordMode = state->getIntAttribute("chordMode", 0);
     chordMode.store(savedChordMode == 1 ? 1 : 0);
-    splitPoint.store(state->getIntAttribute("splitPoint", 60));
+    splitPoint.store(juce::jlimit(36, 108, state->getIntAttribute("splitPoint", 60)));
     soloSplitPoint1.store(state->getIntAttribute("soloSplitPoint1", 72));
     soloSplitPoint2.store(state->getIntAttribute("soloSplitPoint2", 84));
+    const int legacySolo1 = juce::jlimit(splitPoint.load(), 108, state->getIntAttribute("soloSplitPoint1", 72));
+    const int legacySolo2 = juce::jlimit(legacySolo1, 108, state->getIntAttribute("soloSplitPoint2", 84));
+    for (int layer = 0; layer < 3; ++layer) {
+        const int oldLow = layer == 0 ? splitPoint.load() : (layer == 1 ? legacySolo1 : legacySolo2);
+        const int oldHigh = layer == 0 ? legacySolo1 - 1 : (layer == 1 ? legacySolo2 - 1 : 108);
+        const juce::String lowName = "soloLayerLow" + juce::String(layer);
+        const juce::String highName = "soloLayerHigh" + juce::String(layer);
+        const int low = state->hasAttribute(lowName) ? state->getIntAttribute(lowName, oldLow) : oldLow;
+        const int high = state->hasAttribute(highName) ? state->getIntAttribute(highName, oldHigh) : oldHigh;
+        soloLayerLow[static_cast<size_t>(layer)].store(juce::jlimit(splitPoint.load(), 108, low));
+        soloLayerHigh[static_cast<size_t>(layer)].store(juce::jlimit(soloLayerLow[static_cast<size_t>(layer)].load(), 108, high));
+    }
     soloZoneTrack[0].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack0", 0)));
     soloZoneTrack[1].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack1", 1)));
     soloZoneTrack[2].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack2", 2)));

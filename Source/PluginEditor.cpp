@@ -655,27 +655,26 @@ void PanelMoveGrip::paint(juce::Graphics& g) {
 void PanelMoveGrip::mouseDown(const juce::MouseEvent& e) { lastPosition = e.position; }
 void PanelMoveGrip::mouseDrag(const juce::MouseEvent& e) { auto d = e.position - lastPosition; lastPosition = e.position; if (callback) callback(d.x, d.y); }
 
-SplitPointMarker::SplitPointMarker(std::function<void(int, int, int)> changed) : onChanged(std::move(changed)) {
-    setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
-}
+SplitPointMarker::SplitPointMarker(
+    std::function<void(int, const std::array<int, 3>&, const std::array<int, 3>&)> changed)
+    : onChanged(std::move(changed)) { setMouseCursor(juce::MouseCursor::LeftRightResizeCursor); }
 void SplitPointMarker::setKeySpan(int firstMidiNoteIn, int whiteKeyCountIn) {
     firstMidiNote = juce::jlimit(21, 60, firstMidiNoteIn);
     whiteKeyCount = juce::jlimit(21, 64, whiteKeyCountIn);
     repaint();
 }
-void SplitPointMarker::setSplitPoints(int chordSplit, int solo1, int solo2) {
-    chordSplitNote = juce::jlimit(firstMidiNote, 96, chordSplit);
-    solo1Note = juce::jlimit(chordSplitNote + 1, 102, solo1);
-    solo2Note = juce::jlimit(solo1Note + 1, 108, solo2);
+void SplitPointMarker::setLayerRanges(int chordSplit, const std::array<int, 3>& lows, const std::array<int, 3>& highs) {
+    chordSplitNote = juce::jlimit(firstMidiNote, 108, chordSplit);
+    for (int i = 0; i < 3; ++i) {
+        layerLow[static_cast<size_t>(i)] = juce::jlimit(chordSplitNote, 108, lows[static_cast<size_t>(i)]);
+        layerHigh[static_cast<size_t>(i)] = juce::jlimit(layerLow[static_cast<size_t>(i)], 108, highs[static_cast<size_t>(i)]);
+    }
     repaint();
 }
 juce::String SplitPointMarker::noteName(int midiNote) {
-    static constexpr const char* names[12] = {
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
-    };
+    static constexpr const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     const int n = juce::jlimit(0, 127, midiNote);
-    const int octave = (n / 12) - 1;
-    return juce::String(names[n % 12]) + juce::String(octave);
+    return juce::String(names[n % 12]) + juce::String((n / 12) - 1);
 }
 float SplitPointMarker::xForNote(int midiNote) const {
     static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
@@ -684,9 +683,10 @@ float SplitPointMarker::xForNote(int midiNote) const {
     const int octave = relative / 12, semitone = relative % 12;
     for (int i = 0; i < 7; ++i) {
         if (whiteSemitones[i] == semitone) return juce::jlimit(0.0f, static_cast<float>(getWidth()), (octave * 7 + i) * whiteWidth);
-        if (i < 6 && whiteSemitones[i] < semitone && semitone < whiteSemitones[i + 1]) return juce::jlimit(0.0f, static_cast<float>(getWidth()), (octave * 7 + i + 0.5f) * whiteWidth);
+        if (i < 6 && whiteSemitones[i] < semitone && semitone < whiteSemitones[i + 1])
+            return juce::jlimit(0.0f, static_cast<float>(getWidth()), (octave * 7 + i + 0.5f) * whiteWidth);
     }
-    return juce::jlimit(0.0f, static_cast<float>(getWidth()), semitone == 11 ? (octave * 7 + 7) * whiteWidth : 0.0f);
+    return juce::jlimit(0.0f, static_cast<float>(getWidth()), (octave * 7 + 7) * whiteWidth);
 }
 int SplitPointMarker::noteFromX(float x) const {
     static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
@@ -699,79 +699,70 @@ int SplitPointMarker::noteFromX(float x) const {
         if (degree != 2 && degree != 6) return firstMidiNote + octave * 12 + whiteSemitones[degree] + 1;
     }
     const int nearest = juce::jlimit(0, whiteKeyCount - 1, static_cast<int>(std::round(position)));
-    return juce::jlimit(firstMidiNote, 127, firstMidiNote + (nearest / 7) * 12 + whiteSemitones[nearest % 7]);
+    return juce::jlimit(firstMidiNote, 108, firstMidiNote + (nearest / 7) * 12 + whiteSemitones[nearest % 7]);
 }
 void SplitPointMarker::paint(juce::Graphics& g) {
-    const float w = static_cast<float>(getWidth());
-    const float h = static_cast<float>(getHeight());
-    const auto& palette = themePalette();
-    const float x0 = juce::jlimit(0.0f, w, xForNote(chordSplitNote));
-    const float x1 = juce::jlimit(x0, w, xForNote(solo1Note));
-    const float x2 = juce::jlimit(x1, w, xForNote(solo2Note));
-
-    struct Zone {
-        float x0, x1;
-        juce::Colour fill;
-        juce::Colour border;
-        juce::String label;
-    };
-    const Zone zones[4] = {
-        { 0.0f, x0, palette.accent, juce::Colour(0xff7dd3fc), "LEFT (CHORD)  C2-" + noteName(chordSplitNote - 1) },
-        { x0,   x1, juce::Colour(0xfff59e0b), juce::Colour(0xfffcd34d), "MAIN  " + noteName(chordSplitNote) + "-" + noteName(solo1Note - 1) },
-        { x1,   x2, juce::Colour(0xff34d399), juce::Colour(0xff6ee7b7), "INST 2  " + noteName(solo1Note) + "-" + noteName(solo2Note - 1) },
-        { x2,   w,  juce::Colour(0xffa78bfa), juce::Colour(0xffc4b5fd), "INST 3  " + noteName(solo2Note) + "-C8" }
-    };
-
-    for (const auto& z : zones) {
-        if (z.x1 - z.x0 <= 2.0f) continue;
-        juce::Rectangle<float> r(z.x0 + 1.0f, 2.0f, juce::jmax(1.0f, z.x1 - z.x0 - 2.0f), h - 4.0f);
-        g.setColour(z.fill.withAlpha(0.24f));
-        g.fillRoundedRectangle(r, 4.0f);
-        g.setColour(z.border.withAlpha(0.85f));
-        g.drawRoundedRectangle(r, 4.0f, 1.2f);
-        if (r.getWidth() > 48.0f) {
-            g.setColour(palette.primaryText.withAlpha(0.95f));
-            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-            g.drawText(z.label, r.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
+    const juce::Colour colours[3] = { juce::Colour(0xfff59e0b), juce::Colour(0xff34d399), juce::Colour(0xffa78bfa) };
+    const float splitX = xForNote(chordSplitNote);
+    g.setColour(skinAccent()); g.fillRoundedRectangle(splitX - 3.0f, 0.0f, 6.0f, 6.0f, 2.0f);
+    g.setColour(skinAccent().withAlpha(0.85f)); g.drawLine(splitX, 5.0f, splitX, static_cast<float>(getHeight()), 1.4f);
+    g.setColour(themePalette().secondaryText); g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+    g.drawText("CHORD SPLIT " + noteName(chordSplitNote), 2, 0, 112, 10, juce::Justification::centredLeft);
+    for (int layer = 0; layer < 3; ++layer) {
+        const float y = 12.0f + layer * 12.0f, h = 10.0f;
+        const float xLow = xForNote(layerLow[static_cast<size_t>(layer)]);
+        const float xHigh = xForNote(layerHigh[static_cast<size_t>(layer)] + 1);
+        juce::Rectangle<float> range(xLow, y, juce::jmax(3.0f, xHigh - xLow), h);
+        g.setColour(colours[layer].withAlpha(0.23f)); g.fillRoundedRectangle(range, 3.0f);
+        g.setColour(colours[layer]); g.drawRoundedRectangle(range, 3.0f, 1.0f);
+        for (int edge = 0; edge < 2; ++edge) {
+            const float x = edge == 0 ? xLow : xHigh;
+            juce::Rectangle<float> grip(x - 4.0f, y - 1.0f, 8.0f, h + 2.0f);
+            g.setColour(colours[layer].brighter(0.15f)); g.fillRoundedRectangle(grip, 2.0f);
+            g.setColour(juce::Colour(0xff101820));
+            g.drawLine(x - 1.0f, y + 2.0f, x - 1.0f, y + h - 2.0f, 1.0f);
+            g.drawLine(x + 1.0f, y + 2.0f, x + 1.0f, y + h - 2.0f, 1.0f);
+        }
+        if (range.getWidth() > 46.0f) {
+            g.setColour(juce::Colour(0xff101820)); g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+            g.drawText("L" + juce::String(layer + 1) + " " + noteName(layerLow[static_cast<size_t>(layer)])
+                + "-" + noteName(layerHigh[static_cast<size_t>(layer)]),
+                range.reduced(5.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
         }
     }
-
-    auto drawHandle = [&](float x, juce::Colour c, int handleId) {
-        const bool isActive = (activeHandle == handleId) && isMouseButtonDown();
-        g.setColour(c);
-        g.drawLine(x, 1.0f, x, h - 1.0f, isActive ? 3.0f : 2.0f);
-
-        juce::Rectangle<float> grip(x - 10.0f, 2.0f, 20.0f, h - 4.0f);
-        g.setColour(isActive ? c : c.withAlpha(0.92f));
-        g.fillRoundedRectangle(grip, 3.0f);
-        g.setColour(juce::Colour(0xff081018));
-        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.drawText("||", grip.toNearestInt(), juce::Justification::centred);
-    };
-
-    drawHandle(x0, skinAccent(), 0);
-    drawHandle(x1, juce::Colour(0xfff59e0b), 1);
-    drawHandle(x2, juce::Colour(0xff34d399), 2);
 }
 void SplitPointMarker::mouseDown(const juce::MouseEvent& e) {
-    const float x = e.position.x;
-    const float d0 = std::abs(x - xForNote(chordSplitNote));
-    const float d1 = std::abs(x - xForNote(solo1Note));
-    const float d2 = std::abs(x - xForNote(solo2Note));
-    activeHandle = (d0 <= d1 && d0 <= d2) ? 0 : (d1 <= d2 ? 1 : 2);
+    const float splitX = xForNote(chordSplitNote);
+    if (e.position.y < 8.0f && std::abs(e.position.x - splitX) < 14.0f) activeHandle = 0;
+    else {
+        const int layer = juce::jlimit(0, 2, static_cast<int>((e.position.y - 12.0f) / 12.0f));
+        const float x = e.position.x;
+        const float dl = std::abs(x - xForNote(layerLow[static_cast<size_t>(layer)]));
+        const float dh = std::abs(x - xForNote(layerHigh[static_cast<size_t>(layer)] + 1));
+        activeHandle = 1 + layer * 2 + (dh < dl ? 1 : 0);
+    }
     mouseDrag(e);
 }
 void SplitPointMarker::mouseDrag(const juce::MouseEvent& e) {
-    const int n = noteFromX(e.position.x);
-    if (activeHandle == 0) chordSplitNote = juce::jlimit(36, solo1Note - 1, n);
-    else if (activeHandle == 1) solo1Note = juce::jlimit(chordSplitNote + 1, solo2Note - 1, n);
-    else solo2Note = juce::jlimit(solo1Note + 1, 108, n);
-    if (onChanged) onChanged(chordSplitNote, solo1Note, solo2Note);
+    const int note = noteFromX(e.position.x);
+    if (activeHandle == 0) {
+        chordSplitNote = juce::jlimit(firstMidiNote, 108, note);
+        for (int i = 0; i < 3; ++i) {
+            layerLow[static_cast<size_t>(i)] = juce::jmax(chordSplitNote, layerLow[static_cast<size_t>(i)]);
+            layerHigh[static_cast<size_t>(i)] = juce::jmax(layerLow[static_cast<size_t>(i)], layerHigh[static_cast<size_t>(i)]);
+        }
+    } else {
+        const int layer = (activeHandle - 1) / 2;
+        const bool highEnd = ((activeHandle - 1) % 2) != 0;
+        auto& low = layerLow[static_cast<size_t>(layer)];
+        auto& high = layerHigh[static_cast<size_t>(layer)];
+        if (highEnd) high = juce::jlimit(low, 108, note);
+        else low = juce::jlimit(chordSplitNote, high, note);
+    }
+    if (onChanged) onChanged(chordSplitNote, layerLow, layerHigh);
     repaint();
 }
-void SplitPointMarker::mouseUp(const juce::MouseEvent&) {
-    repaint();
-}
+void SplitPointMarker::mouseUp(const juce::MouseEvent&) { repaint(); }
 
 FiveOctaveKeyboard::FiveOctaveKeyboard(std::function<void(int, bool)> noteCallback) : callback(std::move(noteCallback)) {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -790,10 +781,12 @@ void FiveOctaveKeyboard::setKeySpan(int firstMidiNote, int whiteKeyCount) {
     numWhiteKeys = juce::jlimit(21, 64, whiteKeyCount);
     repaint();
 }
-void FiveOctaveKeyboard::setZoneSplits(int leftEnd, int mainEnd, int inst2End) {
-    leftZoneEnd = leftEnd;
-    mainZoneEnd = juce::jmax(leftEnd + 1, mainEnd);
-    inst2ZoneEnd = juce::jmax(mainZoneEnd + 1, inst2End);
+void FiveOctaveKeyboard::setSoloLayerRanges(int chordSplit, const std::array<int, 3>& lows, const std::array<int, 3>& highs) {
+    layerChordSplit = chordSplit;
+    for (int i = 0; i < 3; ++i) {
+        layerLow[static_cast<size_t>(i)] = juce::jlimit(chordSplit, 108, lows[static_cast<size_t>(i)]);
+        layerHigh[static_cast<size_t>(i)] = juce::jlimit(layerLow[static_cast<size_t>(i)], 108, highs[static_cast<size_t>(i)]);
+    }
     repaint();
 }
 int FiveOctaveKeyboard::getNoteAt(juce::Point<float> pos) const {
@@ -830,11 +823,17 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
     const float whiteWidth = area.getWidth() / whiteKeyCount, blackWidth = whiteWidth * 0.58f, blackHeight = area.getHeight() * 0.62f;
     static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
     static constexpr bool hasBlackAfterWhite[7] = { true, true, false, true, true, true, false };
-    auto zoneColour = [this](int note) {
-        if (note < leftZoneEnd) return skinAccent(); // LEFT / chord input
-        if (note < mainZoneEnd) return juce::Colour(0xfff59e0b); // MAIN
-        if (note < inst2ZoneEnd) return juce::Colour(0xff34d399); // INST 2
-        return juce::Colour(0xffa78bfa); // INST 3
+    const juce::Colour layerColours[3] = { juce::Colour(0xfff59e0b), juce::Colour(0xff34d399), juce::Colour(0xffa78bfa) };
+    auto drawLayerIndicators = [&](juce::Rectangle<float> key, int note) {
+        if (note < layerChordSplit) {
+            g.setColour(skinAccent().withAlpha(0.18f)); g.fillRect(key.reduced(1.0f, 1.0f)); return;
+        }
+        for (int layer = 0; layer < 3; ++layer)
+            if (note >= layerLow[static_cast<size_t>(layer)] && note <= layerHigh[static_cast<size_t>(layer)]) {
+                g.setColour(layerColours[layer]);
+                g.fillRect(key.getX() + 1.0f, key.getBottom() - (layer + 1) * 2.0f - 1.0f,
+                           juce::jmax(1.0f, key.getWidth() - 2.0f), 2.0f);
+            }
     };
 
     for (int i = 0; i < whiteKeyCount; ++i) {
@@ -844,11 +843,8 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         g.setColour(pressed ? juce::Colour(0xffffb35c) : juce::Colour(0xfff0f0eb));
         g.fillRect(key.reduced(0.5f, 0.0f));
         if (!pressed) {
-            g.setColour(zoneColour(note).withAlpha(0.48f));
-            g.fillRect(key.reduced(1.0f, 1.0f));
-            g.setColour(zoneColour(note).darker(0.12f));
-            g.fillRect(key.withY(key.getBottom() - 7.0f).withHeight(7.0f));
-            g.setColour(zoneColour(note).brighter(0.25f).withAlpha(0.95f));
+            drawLayerIndicators(key, note);
+            g.setColour(juce::Colour(0xffaab4bf).withAlpha(0.65f));
             g.drawRect(key.reduced(1.0f, 0.5f), 1.0f);
         }
         g.setColour(juce::Colour(0xff55585d)); g.drawRect(key, 0.7f);
@@ -868,9 +864,8 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         g.setColour(pressed ? skinAccent() : juce::Colour(0xff17191d));
         g.fillRoundedRectangle(key, 2.0f);
         if (!pressed) {
-            g.setColour(zoneColour(note).brighter(0.35f));
-            g.fillRoundedRectangle(key.withY(key.getBottom() - 7.0f).withHeight(7.0f), 1.5f);
-            g.setColour(zoneColour(note).withAlpha(0.95f));
+            drawLayerIndicators(key, note);
+            g.setColour(juce::Colour(0xff56616d));
             g.drawRoundedRectangle(key, 1.8f, 1.0f);
         }
     }
@@ -2302,8 +2297,15 @@ setResizable(true, true);
     tempoSlider.setEnabled(!processor.dawSync.load());
     addAndMakeVisible(dawSyncButton);
 
-    splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
-    pianoKeyboard.setZoneSplits(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    {
+        std::array<int, 3> lows{}, highs{};
+        for (int i = 0; i < 3; ++i) {
+            lows[static_cast<size_t>(i)] = processor.soloLayerLow[static_cast<size_t>(i)].load();
+            highs[static_cast<size_t>(i)] = processor.soloLayerHigh[static_cast<size_t>(i)].load();
+        }
+        splitPointMarker.setLayerRanges(processor.splitPoint.load(), lows, highs);
+        pianoKeyboard.setSoloLayerRanges(processor.splitPoint.load(), lows, highs);
+    }
     if (dawSyncButton.getToggleState() != processor.dawSync.load())
         dawSyncButton.setToggleState(processor.dawSync.load(), juce::dontSendNotification);
     tempoSlider.setEnabled(!processor.dawSync.load());
@@ -3357,8 +3359,15 @@ void GalaxyHunterOneEditor::timerCallback() {
     const int currentChordMode = juce::jlimit(0, 1, processor.chordMode.load());
     if (chordModeSelector.getSelectedId() != currentChordMode + 1)
         chordModeSelector.setSelectedId(currentChordMode + 1, juce::dontSendNotification);
-    splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
-    pianoKeyboard.setZoneSplits(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    {
+        std::array<int, 3> lows{}, highs{};
+        for (int i = 0; i < 3; ++i) {
+            lows[static_cast<size_t>(i)] = processor.soloLayerLow[static_cast<size_t>(i)].load();
+            highs[static_cast<size_t>(i)] = processor.soloLayerHigh[static_cast<size_t>(i)].load();
+        }
+        splitPointMarker.setLayerRanges(processor.splitPoint.load(), lows, highs);
+        pianoKeyboard.setSoloLayerRanges(processor.splitPoint.load(), lows, highs);
+    }
     if (dawSyncButton.getToggleState() != processor.dawSync.load())
         dawSyncButton.setToggleState(processor.dawSync.load(), juce::dontSendNotification);
     tempoSlider.setEnabled(!processor.dawSync.load());
@@ -3958,12 +3967,26 @@ void GalaxyHunterOneEditor::resized() {
     // increases key width instead of extending past MIDI 108 and duplicating notes.
     pianoKeyboard.setKeySpan(36, 42);
     splitPointMarker.setKeySpan(36, 42);
-    pianoKeyboard.setZoneSplits(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    {
+        std::array<int, 3> lows{}, highs{};
+        for (int i = 0; i < 3; ++i) {
+            lows[static_cast<size_t>(i)] = processor.soloLayerLow[static_cast<size_t>(i)].load();
+            highs[static_cast<size_t>(i)] = processor.soloLayerHigh[static_cast<size_t>(i)].load();
+        }
+        pianoKeyboard.setSoloLayerRanges(processor.splitPoint.load(), lows, highs);
+    }
     const auto kbRect = toScreen(148.0f, 520.0f, 1404.0f, 184.0f);
     pianoKeyboard.setVisible(true);
     splitPointMarker.setVisible(true);
     pianoKeyboard.setBounds(kbRect);
-    splitPointMarker.setBounds(kbRect.getX(), kbRect.getY() - juce::roundToInt(25.0f * scaleY),
-                                kbRect.getWidth(), juce::roundToInt(23.0f * scaleY));
-    splitPointMarker.setSplitPoints(processor.splitPoint.load(), processor.soloSplitPoint1.load(), processor.soloSplitPoint2.load());
+    splitPointMarker.setBounds(kbRect.getX(), kbRect.getY() - juce::roundToInt(50.0f * scaleY),
+                                kbRect.getWidth(), juce::roundToInt(48.0f * scaleY));
+    {
+        std::array<int, 3> lows{}, highs{};
+        for (int i = 0; i < 3; ++i) {
+            lows[static_cast<size_t>(i)] = processor.soloLayerLow[static_cast<size_t>(i)].load();
+            highs[static_cast<size_t>(i)] = processor.soloLayerHigh[static_cast<size_t>(i)].load();
+        }
+        splitPointMarker.setLayerRanges(processor.splitPoint.load(), lows, highs);
+    }
 }
