@@ -599,6 +599,7 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
     // This ensures a DAW save made while loading is in progress still contains enough
     // information to recreate the slot on the next project load.
     {
+        const juce::ScopedLock useLock(tracks[index].pluginUseLock);
         const juce::ScopedLock instanceLock(pluginInstanceLock);
         auto& slot = tracks[index];
         slot.hostedPluginName = desc.name;
@@ -630,6 +631,7 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
             instancePrepared = true;
 
             {
+                const juce::ScopedLock useLock(tracks[index].pluginUseLock);
                 const juce::ScopedLock instanceLock(pluginInstanceLock);
                 auto& slot = tracks[index];
                 // A remove/reload request may have arrived while createPluginInstance/prepareToPlay ran.
@@ -690,6 +692,7 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
 bool GalaxyHunterOneProcessor::selectBestProgramForTrack(int trackIndex, const juce::String& instrumentHint,
                                                                           juce::String* selectedProgramName, int* matchScore) {
     if (trackIndex < 0 || trackIndex >= 24) return false;
+    const juce::ScopedLock useLock(tracks[static_cast<size_t>(trackIndex)].pluginUseLock);
     const juce::ScopedLock lock(pluginInstanceLock);
     auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
     if (instance == nullptr) return false;
@@ -800,6 +803,7 @@ juce::String GalaxyHunterOneProcessor::getProgramInventoryInfoForTrack(int track
     if (trackIndex < 0 || trackIndex >= static_cast<int>(tracks.size()))
         return "Invalid track.";
 
+    const juce::ScopedLock useLock(tracks[static_cast<size_t>(trackIndex)].pluginUseLock);
     const juce::ScopedLock lock(pluginInstanceLock);
     auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
     if (instance == nullptr)
@@ -836,6 +840,7 @@ juce::String GalaxyHunterOneProcessor::getProgramInventoryInfoForTrack(int track
 
 bool GalaxyHunterOneProcessor::selectFirstMatchingProgramForTrack(int trackIndex, const juce::String& instrumentHint) {
     if (trackIndex < 0 || trackIndex >= 24) return false;
+    const juce::ScopedLock useLock(tracks[static_cast<size_t>(trackIndex)].pluginUseLock);
     const juce::ScopedLock lock(pluginInstanceLock);
     auto* instance = tracks[static_cast<size_t>(trackIndex)].pluginInstance.get();
     if (instance == nullptr) return false;
@@ -879,6 +884,7 @@ bool GalaxyHunterOneProcessor::queueProgramChangeForTrack(int trackIndex, int ba
         || program < 0 || program > 127)
         return false;
 
+    const juce::ScopedLock useLock(tracks[static_cast<size_t>(trackIndex)].pluginUseLock);
     const juce::ScopedLock lock(pluginInstanceLock);
     auto& track = tracks[static_cast<size_t>(trackIndex)];
     if (track.pluginInstance == nullptr || !track.hostedPluginName.containsIgnoreCase("Jade"))
@@ -925,11 +931,12 @@ void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
     pluginLoadGeneration[index].fetch_add(1);
     pluginLoading[index].store(false);
 
+    auto& slot = tracks[index];
+    const juce::ScopedLock useLock(slot.pluginUseLock);
     std::unique_ptr<juce::AudioPluginInstance> instanceToRelease;
     bool wasPrepared = false;
     {
         const juce::ScopedLock lock(pluginInstanceLock);
-        auto& slot = tracks[index];
         instanceToRelease = std::move(slot.pluginInstance);
         wasPrepared = slot.pluginPrepared;
         slot.pluginPrepared = false;
@@ -1314,14 +1321,14 @@ void GalaxyHunterOneProcessor::timerCallback() {
     std::vector<std::pair<int, juce::PluginDescription>> restoreRequests;
     {
         const juce::ScopedLock loadLock(pluginLoadLock);
-        const juce::ScopedLock instanceLock(pluginInstanceLock);
-
         for (int channel = 0; channel < 16; ++channel) {
             if (!activeStyleChannels[static_cast<size_t>(channel)])
                 continue;
 
             const int trackIndex = 8 + channel;
             const auto& slot = tracks[static_cast<size_t>(trackIndex)];
+            const juce::ScopedLock useLock(slot.pluginUseLock);
+            const juce::ScopedLock instanceLock(pluginInstanceLock);
             if (slot.pluginInstance != nullptr
                 && slot.pluginInstance->getPluginDescription().createIdentifierString()
                     == slot.hostedPluginIdentifier)
@@ -1374,26 +1381,44 @@ void GalaxyHunterOneProcessor::prepareToPlay(double sampleRate, int samplesPerBl
     audioDevicePrepared.store(true);
     if (pluginRestoreRequested.load())
         startTimer(1200);
-    const juce::ScopedLock lock(pluginInstanceLock);
     for (auto& t : tracks) {
-        if (t.pluginInstance != nullptr) {
-            if (t.pluginPrepared)
-                t.pluginInstance->releaseResources();
-            t.pluginInstance->enableAllBuses();
-            t.pluginInstance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
-            t.pluginInstance->prepareToPlay(currentSampleRate, currentBlockSize);
-            t.pluginPrepared = true;
+        const juce::ScopedLock useLock(t.pluginUseLock);
+        juce::AudioPluginInstance* instance = nullptr;
+        bool wasPrepared = false;
+        {
+            const juce::ScopedLock pointerLock(pluginInstanceLock);
+            instance = t.pluginInstance.get();
+            wasPrepared = t.pluginPrepared;
+            t.pluginPrepared = false;
+        }
+        if (instance != nullptr) {
+            if (wasPrepared)
+                instance->releaseResources();
+            instance->enableAllBuses();
+            instance->setPlayConfigDetails(0, 2, currentSampleRate, currentBlockSize);
+            instance->prepareToPlay(currentSampleRate, currentBlockSize);
+            const juce::ScopedLock pointerLock(pluginInstanceLock);
+            if (t.pluginInstance.get() == instance)
+                t.pluginPrepared = true;
         }
     }
 }
 
 void GalaxyHunterOneProcessor::releaseResources() {
-    const juce::ScopedLock lock(pluginInstanceLock);
+    audioDevicePrepared.store(false);
+    stopTimer();
     for (auto& t : tracks) {
-        if (t.pluginInstance != nullptr && t.pluginPrepared) {
-            t.pluginInstance->releaseResources();
-            t.pluginPrepared = false;
+        const juce::ScopedLock useLock(t.pluginUseLock);
+        juce::AudioPluginInstance* instance = nullptr;
+        {
+            const juce::ScopedLock pointerLock(pluginInstanceLock);
+            if (t.pluginInstance != nullptr && t.pluginPrepared) {
+                instance = t.pluginInstance.get();
+                t.pluginPrepared = false;
+            }
         }
+        if (instance != nullptr)
+            instance->releaseResources();
     }
 }
 
@@ -1907,8 +1932,14 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         const float rightPanGain = pan < 0.0f ? (1.0f + pan) : 1.0f;
 
         {
-            const juce::ScopedLock lock(pluginInstanceLock);
-            if (tracks[i].pluginInstance != nullptr) {
+            auto& slot = tracks[static_cast<size_t>(i)];
+            const juce::ScopedLock useLock(slot.pluginUseLock);
+            juce::AudioPluginInstance* inst = nullptr;
+            {
+                const juce::ScopedLock pointerLock(pluginInstanceLock);
+                inst = slot.pluginInstance.get();
+            }
+            if (inst != nullptr) {
                 juce::MidiBuffer slotMidi;
                 for (const auto metadata : tracks[i].pendingMidi) {
                     const auto msg = metadata.getMessage();
@@ -1938,7 +1969,6 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     slotMidi.addEvent(juce::MidiMessage::programChange(1, program), 0);
                 }
 
-                auto* inst = tracks[i].pluginInstance.get();
                 const int totalCh = juce::jmax(inst->getTotalNumOutputChannels(), 2);
                 if (trackBuf.getNumChannels() < totalCh)
                     trackBuf.setSize(totalCh, numSamples, true, true, false);
@@ -2053,8 +2083,9 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
             note->setAttribute("velocity", event.velocity);
         }
     }
-    const juce::ScopedLock pluginLock(pluginInstanceLock);
     for (int i = 0; i < 24; ++i) {
+        const juce::ScopedLock useLock(tracks[static_cast<size_t>(i)].pluginUseLock);
+        const juce::ScopedLock pluginLock(pluginInstanceLock);
         auto* t = state.createNewChildElement("Track");
         t->setAttribute("index", i);
         t->setAttribute("muted", tracks[i].muted.load() ? 1 : 0);
@@ -2178,9 +2209,10 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
     }
     {
-        const juce::ScopedLock pluginLock(pluginInstanceLock);
         for (int i = 0; i < 24; ++i) {
             auto& track = tracks[static_cast<size_t>(i)];
+            const juce::ScopedLock useLock(track.pluginUseLock);
+            const juce::ScopedLock pluginLock(pluginInstanceLock);
             if (track.pluginInstance == nullptr || track.pendingPluginStateBase64.isEmpty()) continue;
             const auto currentIdentifier = track.pluginInstance->getPluginDescription().createIdentifierString();
             if (track.pendingPluginStateIdentifier.isNotEmpty()

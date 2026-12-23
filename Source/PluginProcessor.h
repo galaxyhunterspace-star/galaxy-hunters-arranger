@@ -30,6 +30,7 @@ struct HostedTrackSlot {
     juce::String pendingPluginStateIdentifier;
     juce::String pendingPluginStateBase64;
     std::unique_ptr<juce::AudioPluginInstance> pluginInstance;
+    juce::CriticalSection pluginUseLock; // serializes audio processing and VSTi lifecycle calls for this slot
     bool pluginPrepared = false; // guarded by pluginInstanceLock
     juce::MidiBuffer pendingMidi;
     std::atomic<int> pendingProgramBankMsb{0};
