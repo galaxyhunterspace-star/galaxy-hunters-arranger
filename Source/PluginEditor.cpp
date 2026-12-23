@@ -2665,6 +2665,8 @@ setResizable(true, true);
                 auto file = fc.getResult();
                 if (file.existsAsFile()) {
                     if (processor.styParser.loadFromFile(file)) {
+                        // Establish the automatic octave baseline from the imported source style.
+                        processor.recalculateAutomaticOctaveTransposition();
                         processor.loadedStyleName = file.getFileName();
                         processor.loadedStylePath = file.getFullPathName();
                         // Initialize each arranger channel from the style's MIDI CC7 value.
