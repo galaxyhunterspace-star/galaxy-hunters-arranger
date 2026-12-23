@@ -104,7 +104,8 @@ private:
 
 class HostedPluginEditorWindow : public juce::DocumentWindow {
 public:
-    explicit HostedPluginEditorWindow(juce::AudioPluginInstance& plugin, bool startPinned = true);
+    explicit HostedPluginEditorWindow(juce::AudioPluginInstance& plugin, bool startPinned = true,
+                                      std::function<void()> onClose = {});
     ~HostedPluginEditorWindow() override;
     void closeButtonPressed() override;
     bool hasPluginEditor() const { return pluginEditor != nullptr; }
@@ -113,6 +114,7 @@ public:
 
 private:
     juce::AudioProcessorEditor* pluginEditor = nullptr;
+    std::function<void()> onCloseCallback;
     juce::TextButton pinButton{"PIN"};
     bool pinnedState = true;
     void layoutPinButton();
@@ -257,6 +259,7 @@ private:
     void applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums);
     void openPluginEditorForTrack(int trackIndex);
     void refreshStyleTrackLabels();
+    void updateHostedPluginResidency();
     void applyTheme();
     int getBoundTrackForSlot(int slotIndex) const;
     int getActiveStyleTrackCount() const;
