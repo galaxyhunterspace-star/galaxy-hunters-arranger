@@ -939,11 +939,109 @@ bool GalaxyHunterOneProcessor::isPluginLoadingForTrack(int trackIndex) const {
     return pluginLoading[static_cast<size_t>(trackIndex)].load();
 }
 
+bool GalaxyHunterOneProcessor::unloadPluginInstanceForTrack(int trackIndex) {
+    if (trackIndex < 0 || trackIndex >= 24 || shuttingDown.load())
+        return false;
+
+    const auto index = static_cast<size_t>(trackIndex);
+    // Cancel a pending instantiation as well as preventing it from publishing after unload.
+    pluginLoadGeneration[index].fetch_add(1);
+    pluginLoading[index].store(false);
+
+    auto& slot = tracks[index];
+    const juce::ScopedLock useLock(slot.pluginUseLock);
+    juce::AudioPluginInstance* liveInstance = nullptr;
+    juce::String savedIdentifier;
+    {
+        const juce::ScopedLock lock(pluginInstanceLock);
+        liveInstance = slot.pluginInstance.get();
+        savedIdentifier = slot.hostedPluginIdentifier;
+    }
+    if (liveInstance == nullptr)
+        return false;
+
+    // Preserve the instrument's current patch/state before destroying its live instance.
+    // Existing pending state is retained if a plug-in does not provide a state blob.
+    try {
+        juce::MemoryBlock pluginState;
+        liveInstance->getStateInformation(pluginState);
+        if (pluginState.getSize() > 0) {
+            const auto encodedState = juce::Base64::toBase64(
+                pluginState.getData(), pluginState.getSize());
+            juce::String stateIdentifier = savedIdentifier;
+            if (stateIdentifier.isEmpty())
+                stateIdentifier = liveInstance->getPluginDescription().createIdentifierString();
+
+            const juce::ScopedLock lock(pluginInstanceLock);
+            if (slot.pluginInstance.get() == liveInstance) {
+                slot.pendingPluginStateBase64 = encodedState;
+                slot.pendingPluginStateIdentifier = stateIdentifier;
+            }
+        }
+    } catch (...) {
+        // A faulty third-party state callback must not prevent the instance from being released.
+    }
+
+    std::unique_ptr<juce::AudioPluginInstance> instanceToRelease;
+    bool wasPrepared = false;
+    {
+        const juce::ScopedLock lock(pluginInstanceLock);
+        if (slot.pluginInstance.get() != liveInstance)
+            return false;
+        instanceToRelease = std::move(slot.pluginInstance);
+        wasPrepared = slot.pluginPrepared;
+        slot.pluginPrepared = false;
+        slot.pendingMidi.clear();
+        slot.pendingProgramChange.store(false);
+        // Keep hostedPluginName, hostedPluginIdentifier, description XML and pending state.
+    }
+
+    // This method is called by the message-thread residency manager, never by processBlock.
+    // Do not hold the global instance mutex while entering third-party plug-in code.
+    if (instanceToRelease != nullptr) {
+        if (wasPrepared) {
+            try { instanceToRelease->releaseResources(); }
+            catch (...) {}
+        }
+        instanceToRelease.reset();
+    }
+    return true;
+}
+
+bool GalaxyHunterOneProcessor::isPluginLoadedForTrack(int trackIndex) const {
+    if (trackIndex < 0 || trackIndex >= 24)
+        return false;
+    const juce::ScopedLock lock(pluginInstanceLock);
+    return tracks[static_cast<size_t>(trackIndex)].pluginInstance != nullptr;
+}
+
+int GalaxyHunterOneProcessor::getLoadedHostedPluginCount() const {
+    const juce::ScopedLock lock(pluginInstanceLock);
+    int count = 0;
+    for (const auto& track : tracks)
+        if (track.pluginInstance != nullptr)
+            ++count;
+    return count;
+}
+
+int GalaxyHunterOneProcessor::getStoredUnloadedPluginCount() const {
+    const juce::ScopedLock lock(pluginInstanceLock);
+    int count = 0;
+    for (const auto& track : tracks) {
+        const bool hasSavedAssignment = track.hostedPluginName != "INT"
+            || track.hostedPluginIdentifier.isNotEmpty()
+            || track.hostedPluginDescriptionXml.isNotEmpty();
+        if (track.pluginInstance == nullptr && hasSavedAssignment)
+            ++count;
+    }
+    return count;
+}
+
 void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     const auto index = static_cast<size_t>(trackIndex);
-    // Invalidate any in-flight load before acquiring the instance lock. The loader rechecks
-    // this generation under the same lock before it can publish a newly created instrument.
+    // Clearing an assignment is different from unloading its live instance:
+    // invalidate in-flight loads and erase all saved identity/state only on explicit user action.
     pluginLoadGeneration[index].fetch_add(1);
     pluginLoading[index].store(false);
 
@@ -960,18 +1058,21 @@ void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
         slot.pendingProgramChange.store(false);
         slot.hostedPluginName = "INT";
         slot.hostedPluginIdentifier.clear();
+        slot.hostedPluginDescriptionXml.clear();
+        slot.pendingPluginStateIdentifier.clear();
+        slot.pendingPluginStateBase64.clear();
     }
 
-    // Third-party VSTi code may block while releasing or destroying itself.
-    // Never hold the processor-wide instance mutex across those external calls.
     if (instanceToRelease != nullptr) {
-        if (wasPrepared)
-            instanceToRelease->releaseResources();
+        if (wasPrepared) {
+            try { instanceToRelease->releaseResources(); }
+            catch (...) {}
+        }
         instanceToRelease.reset();
     }
 }
 
-void GalaxyHunterOneProcessor::clearAllHostedPlugins() {
+void GalaxyHunterOneProcessor::clearAllHostedPlugins(); {
     for (int i = 0; i < 24; ++i)
         clearPluginForTrack(i);
 }
