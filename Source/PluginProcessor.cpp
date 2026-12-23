@@ -1156,6 +1156,7 @@ void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionI
     styleRecordCountInElapsed.store(0.0);
     styleRecordBeat.store(0.0);
     styleRecordRead.store(styleRecordWrite.load());
+    // REC starts the metronome/count-in immediately; MIDI input only supplies notes to record.
     const int countIn = juce::jlimit(0, 2, countInBars);
     styleRecordCountingIn.store(countIn > 0);
     styleRecordActive.store(countIn == 0);
