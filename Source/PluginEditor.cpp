@@ -961,6 +961,7 @@ private:
             if (i >= 0) selectedEvents.insert(i);
             repaint();
         }
+        const std::set<int>& getSelectedEvents() const noexcept { return selectedEvents; }
         void refresh() { repaint(); }
 
         void updateCanvasSize() {
@@ -1255,8 +1256,11 @@ private:
     public:
         using EventsProvider = std::function<std::vector<StyleEvent>*()>;
         using ChannelProvider = std::function<int()>;
-        void setCallbacks(EventsProvider events, ChannelProvider channel, std::function<void()> changed) {
-            getEvents = std::move(events); getChannel = std::move(channel); onChanged = std::move(changed);
+        using SelectionProvider = std::function<std::set<int>()>;
+        void setCallbacks(EventsProvider events, ChannelProvider channel, SelectionProvider selection,
+                          std::function<void()> changed) {
+            getEvents = std::move(events); getChannel = std::move(channel);
+            getSelection = std::move(selection); onChanged = std::move(changed);
         }
         void setMetrics(int keyWidthValue, int beatWidthValue) {
             keyWidth = keyWidthValue; beatWidth = juce::jmax(1, beatWidthValue); repaint();
@@ -1302,12 +1306,21 @@ private:
             const float usableHeight = static_cast<float>(juce::jmax(12, getHeight() - 25));
             const int velocity = juce::jlimit(1, 127, juce::roundToInt(
                 (static_cast<float>(getHeight() - 7) - point.y) / usableHeight * 127.0f));
-            (*events)[static_cast<size_t>(best)].velocity = velocity;
+            const auto selected = getSelection ? getSelection() : std::set<int>{};
+            if (selected.size() > 1 && selected.find(best) != selected.end()) {
+                for (const int index : selected)
+                    if (index >= 0 && index < static_cast<int>(events->size())
+                        && (*events)[static_cast<size_t>(index)].midiChannel == channel)
+                        (*events)[static_cast<size_t>(index)].velocity = velocity;
+            } else {
+                (*events)[static_cast<size_t>(best)].velocity = velocity;
+            }
             if (onChanged) onChanged();
             repaint();
         }
         EventsProvider getEvents;
         ChannelProvider getChannel;
+        SelectionProvider getSelection;
         std::function<void()> onChanged;
         int keyWidth = 58, beatWidth = 42;
     };
@@ -1352,6 +1365,7 @@ private:
             velocityRoll.setCallbacks(
                 [this]()->std::vector<StyleEvent>*{return &proc.styleParser.sections[(size_t)selectedSection()].events;},
                 [this](){return juce::jlimit(1,16,trackBox.getSelectedId());},
+                [this](){return pianoRoll.getSelectedEvents();},
                 [this](){markChanged();});
             velocityRoll.setMetrics(pianoRoll.getKeyWidth(), pianoRoll.getBeatWidth());
             pianoRoll.setCallbacks(
@@ -1689,7 +1703,16 @@ private:
             e.durationBeats=juce::jlimit(0.0625,sectionBeats,durationEditor.getText().getDoubleValue());
             e.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,sectionBeats-e.durationBeats),beatEditor.getText().getDoubleValue());
             e.noteNumber = juce::jlimit(0, 127, noteEditor.getText().getIntValue());
-            e.velocity = juce::jlimit(1, 127, velocityEditor.getText().getIntValue());
+            const int editedVelocity = juce::jlimit(1, 127, velocityEditor.getText().getIntValue());
+            const auto& selected = pianoRoll.getSelectedEvents();
+            if (selected.size() > 1) {
+                for (const int index : selected)
+                    if (index >= 0 && index < static_cast<int>(events.size())
+                        && events[static_cast<size_t>(index)].midiChannel == e.midiChannel)
+                        events[static_cast<size_t>(index)].velocity = editedVelocity;
+            } else {
+                e.velocity = editedVelocity;
+            }
             e.midiChannel = juce::jlimit(1, 16, trackBox.getSelectedId());
             e.trackIndex = e.midiChannel - 1;
             pianoRoll.setSectionBars(section.lengthBars);
@@ -1991,11 +2014,10 @@ setResizable(true, true);
     };
     addAndMakeVisible(loadStyBtn);
     loadStyBtn.getProperties().set("redPulse", true);
-    styleEditorBtn.setButtonText("STYLE EDITOR");
-    styleEditorBtn.setTooltip("Open the shared Style Editor; choose the MIDI channel inside the editor.");
-    styleEditorBtn.onClick = [this]() { openStyleEditorWindow(1); };
-    styleEditorBtn.setEnabled(false);
-    addAndMakeVisible(styleEditorBtn);
+    styleEditorLabel.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+    styleEditorLabel.setColour(juce::Label::textColourId, skinAccent());
+    styleEditorLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(styleEditorLabel);
 
     panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
     panicBtn.getProperties().set("redOutline", true);
@@ -2018,8 +2040,10 @@ setResizable(true, true);
     loadSelectedVstiBtn.setTooltip("Choose one scanned VST instrument and load it on every non-percussion style track");
     addAndMakeVisible(loadSelectedVstiBtn);
 
-    globalTransposeLabel.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-    globalTransposeLabel.setColour(juce::Label::textColourId, skinAccent());
+    globalTransposeLabel.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+    globalTransposeLabel.setColour(juce::Label::textColourId, juce::Colour(0xffdce8f5));
+    globalTransposeLabel.setColour(juce::Label::backgroundColourId, juce::Colour(0xff18232e));
+    globalTransposeLabel.setColour(juce::Label::outlineColourId, juce::Colour(0xff65798a));
     globalTransposeLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(globalTransposeLabel);
     globalTransposeUpButton.setButtonText(juce::String::charToString(0x25B2));
@@ -2174,6 +2198,16 @@ setResizable(true, true);
         pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginSelectButtons[i]);
 
+        styleEditButtons[i].setButtonText("STYLE EDITOR");
+        styleEditButtons[i].setTooltip("Open the Style Editor for this arranger MIDI track");
+        styleEditButtons[i].onClick = [this, i]() {
+            const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)];
+            if (sourceIndex >= 8 && sourceIndex <= 23)
+                openStyleEditorWindow(sourceIndex - 8 + 1);
+        };
+        styleEditButtons[i].setVisible(false);
+        addAndMakeVisible(styleEditButtons[i]);
+
         auto normalImg = createSynthIconDrawable(juce::Colour(0xff9fb0c3));
         auto overImg   = createSynthIconDrawable(skinAccent());
         auto downImg   = createSynthIconDrawable(juce::Colour(0xff34d399));
@@ -2185,7 +2219,9 @@ setResizable(true, true);
 
     registerShortcutButton(startStopBtn, "transport.startStop", "START / STOP", juce::KeyPress::spaceKey);
     registerShortcutButton(panicBtn, "transport.panic", "MIDI PANIC");
-    registerShortcutButton(styleEditorBtn, "editor.style", "STYLE EDITOR");
+    for (int i = 0; i < 24; ++i)
+        registerShortcutButton(styleEditButtons[static_cast<size_t>(i)],
+            "editor.style.track." + juce::String(i + 1), "STYLE EDITOR TRACK " + juce::String(i + 1));
     registerShortcutButton(arrangerMixerBtn, "view.arrangerMixer", "ARRANGER MIXER");
     registerShortcutButton(soloSoundsBtn, "view.soloSounds", "SOLO SOUNDS");
     registerShortcutButton(chordModeButton, "mode.chord", "CHORD MODE");
@@ -3283,9 +3319,9 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // Tempo controls sit below the taller arranger/solo mixer area.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 1308, 449, 110, 14, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 1308, 418, 110, 14, juce::Justification::centred);
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(1420.0f, 453.0f, 6.0f, 6.0f);
+    g.fillEllipse(1431.0f, 447.0f, 6.0f, 6.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -3299,7 +3335,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 1444.0f, dy = 480.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const float dx = 1444.0f, dy = 440.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -3324,7 +3360,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 1442, 463, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 1442, 423, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -3334,11 +3370,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({1486.0f, 480.0f, 8.0f, 5.0f}, true);
-        triangle({1486.0f, 496.0f, 8.0f, 5.0f}, false);
+        triangle({1486.0f, 440.0f, 8.0f, 5.0f}, true);
+        triangle({1486.0f, 456.0f, 8.0f, 5.0f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(1440.0f, 452.0f, 42.0f, 18.0f);
+        const auto popup = juce::Rectangle<float>(1440.0f, 412.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -3357,7 +3393,7 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     if (sx <= 0.0f || sy <= 0.0f) return;
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
-    if (vx < 1439.0f || vx > 1478.0f || vy < 474.0f || vy > 501.0f) return;
+    if (vx < 1439.0f || vx > 1478.0f || vy < 434.0f || vy > 461.0f) return;
     juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
                                          juce::AlertWindow::NoIcon, this);
@@ -3459,10 +3495,12 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(1318.0f, 472.0f, 92.0f, 30.0f));
+    dawSyncButton.setBounds(toScreen(1318.0f, 432.0f, 92.0f, 30.0f));
     tempoSlider.setBounds(toScreen(1400.0f, 465.0f, 1.0f, 1.0f));
-    tempoUpButton.setBounds(toScreen(1480.0f, 475.0f, 20.0f, 16.0f));
-    tempoDownButton.setBounds(toScreen(1480.0f, 492.0f, 20.0f, 16.0f));
+    tempoUpButton.setBounds(toScreen(1480.0f, 435.0f, 20.0f, 16.0f));
+    tempoDownButton.setBounds(toScreen(1480.0f, 451.0f, 20.0f, 16.0f));
+    tempoUpButton.setAlpha(0.0f);
+    tempoDownButton.setAlpha(0.0f);
 
     // Keep the interactive controls aligned with the two painted wheel wells.
     pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
@@ -3470,20 +3508,19 @@ void GalaxyHunterOneEditor::resized() {
 
     // SELECT STYLE belongs inside the ARRANGER ENGINE card.
     loadStyBtn.setBounds(toScreen(290.0f, 102.0f, 90.0f, 32.0f));
-    styleEditorBtn.setBounds(0, 0, 0, 0);
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 18.0f, topH = 32.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeLabel.setBounds(toScreen(1000.0f, 1.0f, 180.0f, 15.0f));
-    globalTransposeUpButton.setBounds(toScreen(1050.0f, topY, 38.0f, topH));
-    globalTransposeDownButton.setBounds(toScreen(1092.0f, topY, 38.0f, topH));
     loadSelectedVstiBtn.setBounds(toScreen(1190.0f, topY, 90.0f, topH));
     loadDrumsVstiBtn.setBounds(toScreen(1288.0f, topY, 90.0f, topH));
     vstOptionsBtn.setBounds(toScreen(1386.0f, topY, 90.0f, topH));
+    globalTransposeLabel.setBounds(toScreen(1190.0f, 53.0f, 188.0f, 14.0f));
+    globalTransposeUpButton.setBounds(toScreen(1238.0f, 69.0f, 38.0f, 25.0f));
+    globalTransposeDownButton.setBounds(toScreen(1280.0f, 69.0f, 38.0f, 25.0f));
     skinButton.setBounds(toScreen(1500.0f, topY, 88.0f, 18.0f));
     scanPluginsBtn.setVisible(false);
-    scanStatusLabel.setBounds(toScreen(1190.0f, 52.0f, 398.0f, 14.0f));
+    scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
 
     // Single combined mixer; the former bank-switch buttons are no longer displayed.
     arrangerMixerBtn.setVisible(false);
@@ -3562,12 +3599,21 @@ void GalaxyHunterOneEditor::resized() {
         pluginSelectButtons[i].setBounds(toScreen(tx + 25.0f, mixY + 276.0f, juce::jmax(1.0f, colW - 28.0f), 18.0f));
         pluginOpenButtons[i].setVisible(true);
         pluginOpenButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 276.0f, 20.0f, 18.0f));
+        styleEditButtons[i].setVisible(isArranger);
+        if (isArranger) {
+            const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)];
+            const bool hasChannel = sourceIndex >= 8 && sourceIndex <= 23;
+            styleEditButtons[i].setEnabled(hasChannel);
+            styleEditButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 299.0f,
+                                                    juce::jmax(1.0f, colW - 6.0f), 18.0f));
+        } else {
+            styleEditButtons[i].setEnabled(false);
+            styleEditButtons[i].setBounds(0, 0, 0, 0);
+        }
     }
 
-    // One shared Style Editor control replaces the repeated per-track buttons.
-    styleEditorBtn.setVisible(true);
-    styleEditorBtn.setEnabled(getActiveStyleTrackCount() > 0);
-    styleEditorBtn.setBounds(toScreen(487.0f, 410.0f, 78.0f, 18.0f));
+    // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
+    styleEditorLabel.setBounds(toScreen(478.0f, 410.0f, 82.0f, 18.0f));
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
     // increases key width instead of extending past MIDI 108 and duplicating notes.

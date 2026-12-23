@@ -266,7 +266,8 @@ private:
 
     juce::TextButton startStopBtn{"START / STOP"};
     juce::TextButton panicBtn{"MIDI PANIC"};
-    juce::TextButton styleEditorBtn{"STYLE EDITOR"};
+    juce::Label styleEditorLabel{"styleEditorLabel", "STYLE EDITOR"};
+    std::array<juce::TextButton, 24> styleEditButtons;
     juce::TextButton arrangerMixerBtn{"ARRANGER MIXER"};
     juce::TextButton soloSoundsBtn{"SOLO SOUNDS"};
     int nextFillIndex = 0;
