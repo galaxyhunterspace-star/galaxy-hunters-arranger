@@ -1550,6 +1550,48 @@ private:
             addAndMakeVisible(clearTrackNotesButton);
             addAndMakeVisible(quantizeBox);
             addAndMakeVisible(countInBox);
+
+            // Whole-section copy controls: every destination checkbox applies to all MIDI tracks.
+            addAndMakeVisible(copySectionLabel);
+            copySectionLabel.setText("COPY COMPLETE SECTION", juce::dontSendNotification);
+            copySectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd5e5f4));
+            copySectionLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            addAndMakeVisible(copySourceBox);
+            static const char* copySectionNames[kStyleSectionCount] = {
+                "INTRO A","INTRO B","INTRO C","MAIN A","MAIN B","MAIN C","MAIN D",
+                "FILL IN AA","FILL IN BB","FILL IN CC","FILL IN DD",
+                "ENDING A","ENDING B","ENDING C","ENDING D","BREAK"
+            };
+            for (int i = 0; i < kStyleSectionCount; ++i) {
+                copySourceBox.addItem(copySectionNames[i], i + 1);
+                auto& destination = copyDestinationButtons[static_cast<size_t>(i)];
+                destination.setButtonText(copySectionNames[i]);
+                destination.setTooltip("Copy the complete source section to " + juce::String(copySectionNames[i]));
+                addAndMakeVisible(destination);
+            }
+            copySourceBox.setSelectedId(4, juce::dontSendNotification);
+            copyDestinationButtons[4].setToggleState(true, juce::dontSendNotification);
+            addButton(copySectionButton, "COPY SECTION");
+            addAndMakeVisible(copySectionButton);
+            copySectionButton.setTooltip("Copy every MIDI event and the section length to all checked destinations");
+            copySectionButton.onClick = [this]() {
+                const int sourceIndex = juce::jlimit(0, kStyleSectionCount - 1, copySourceBox.getSelectedId() - 1);
+                const auto source = proc.styleParser.sections[static_cast<size_t>(sourceIndex)];
+                bool copied = false;
+                for (int i = 0; i < kStyleSectionCount; ++i) {
+                    if (i == sourceIndex || !copyDestinationButtons[static_cast<size_t>(i)].getToggleState())
+                        continue;
+                    proc.styleParser.sections[static_cast<size_t>(i)] = source;
+                    copied = true;
+                }
+                if (copied) {
+                    selectedEventIndex = -1;
+                    refreshList(true);
+                    refreshSectionLength();
+                    markChanged();
+                }
+                grabKeyboardFocus();
+            };
             for (int i = 0; i < 7; ++i)
                 quantizeBox.addItem(juce::StringArray{"OFF", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T"}[i], i + 1);
             quantizeBox.setSelectedId(1, juce::dontSendNotification);
@@ -1774,6 +1816,16 @@ private:
             place(durationLabel, durationEditor); place(noteLabel, noteEditor);
             place(velocityLabel, velocityEditor);
             eventInfo.setBounds(rightX, y + 2, fieldW, 42);
+            copySectionLabel.setBounds(rightX, y + 48, fieldW, 18);
+            copySourceBox.setBounds(rightX, y + 68, fieldW, 24);
+            for (int i = 0; i < kStyleSectionCount; ++i) {
+                const int col = i % 4;
+                const int row = i / 4;
+                copyDestinationButtons[static_cast<size_t>(i)].setBounds(
+                    rightX + col * 75, y + 96 + row * 23, 73, 22);
+            }
+            copySectionButton.setBounds(rightX, y + 190, fieldW, 30);
+
             const int buttonY = getHeight() - 190;
             const int originalButtonWidth = (w - 48) / 5;
             const int buttonW = originalButtonWidth * 2;
@@ -2109,7 +2161,10 @@ private:
             addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
             undoButton, redoButton, recordButton, stopRecordButton, recordModeButton,
             metronomeButton, clearTrackNotesButton;
-        juce::ComboBox quantizeBox, countInBox;
+        juce::ComboBox quantizeBox, countInBox, copySourceBox;
+        juce::Label copySectionLabel;
+        std::array<juce::ToggleButton, kStyleSectionCount> copyDestinationButtons;
+        juce::TextButton copySectionButton;
         std::array<double, 128> activeRecordedNotes{};
         std::array<int, 128> activeRecordedVelocities{};
         StyleParser recordSnapshot;
@@ -3666,9 +3721,9 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // Tempo controls are placed in the clear band between the mixer and keyboard.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 1308, 453, 102, 14, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 78, 346, 112, 12, juce::Justification::centred);
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(1417.0f, 478.0f, 6.0f, 6.0f);
+    g.fillEllipse(194.0f, 371.0f, 6.0f, 6.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -3682,7 +3737,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 1428.0f, dy = 471.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const float dx = 234.0f, dy = 365.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -3707,7 +3762,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 1426, 453, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 232, 347, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -3717,11 +3772,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({1470.0f, 473.0f, 7.0f, 4.5f}, true);
-        triangle({1470.0f, 487.0f, 7.0f, 4.5f}, false);
+        triangle({278.0f, 364.0f, 7.0f, 4.5f}, true);
+        triangle({278.0f, 378.0f, 7.0f, 4.5f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(1424.0f, 495.0f, 42.0f, 18.0f);
+        const auto popup = juce::Rectangle<float>(230.0f, 387.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -3740,7 +3795,7 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     if (sx <= 0.0f || sy <= 0.0f) return;
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
-    if (vx < 1424.0f || vx > 1462.0f || vy < 466.0f || vy > 493.0f) return;
+    if (vx < 230.0f || vx > 272.0f || vy < 358.0f || vy > 386.0f) return;
     juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
                                          juce::AlertWindow::NoIcon, this);
@@ -3771,13 +3826,12 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
         visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
     }
 
-    constexpr float x = 68.0f;
-    constexpr float y = 458.0f;
-    constexpr float totalWidth = 645.0f;
-    constexpr float gapX = 3.0f;
-    constexpr float tileHeight = 36.0f;
-    const float tileWidth = visibleSectionCount > 0
-        ? (totalWidth - (visibleSectionCount - 1) * gapX) / visibleSectionCount : 0.0f;
+    constexpr float x = 78.0f;
+    constexpr float y = 218.0f;
+    constexpr float tileWidth = 88.0f;
+    constexpr float gapX = 4.0f;
+    constexpr float gapY = 3.0f;
+    constexpr float tileHeight = 25.0f;
     const float virtualHeight = 704.0f;
     const float scaleX = getWidth() / 1600.0f;
     const float scaleY = getHeight() / virtualHeight;
@@ -3787,15 +3841,16 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     for (int slot = 0; slot < visibleSectionCount; ++slot) {
         const auto section = visibleSectionTypes[static_cast<size_t>(slot)];
         const int index = static_cast<int>(section);
-        const float tileX = x + slot * (tileWidth + gapX);
-        partTiles[static_cast<size_t>(slot)] = { tileX, y, tileWidth, tileHeight };
+        const float tileX = x + (slot % 4) * (tileWidth + gapX);
+        const float tileY = y + (slot / 4) * (tileHeight + gapY);
+        partTiles[static_cast<size_t>(slot)] = { tileX, tileY, tileWidth, tileHeight };
         auto& button = sectionButtons[static_cast<size_t>(index)];
         const auto fullName = getSectionName(section);
         button.setButtonText(fullName.toUpperCase());
         button.setTooltip("Play " + fullName);
         button.setBounds(
             juce::roundToInt(offsetX + tileX * scaleX),
-            juce::roundToInt(offsetY + y * scaleY),
+            juce::roundToInt(offsetY + tileY * scaleY),
             juce::jmax(1, juce::roundToInt(tileWidth * scaleX)),
             juce::jmax(1, juce::roundToInt(tileHeight * scaleY)));
         button.getProperties().set("activeSection", static_cast<int>(processor.currentSection) == index);
@@ -3835,17 +3890,17 @@ void GalaxyHunterOneEditor::resized() {
     // Dynamic section buttons are positioned and shown by rebuildVisibleSectionTiles().
 
     breakBtnRect = {};
-    chordModeButton.setBounds(toScreen(960.0f, 460.0f, 108.0f, 30.0f));
-    startModeButton.setBounds(toScreen(1072.0f, 460.0f, 116.0f, 30.0f));
-    startStopBtn.setBounds(toScreen(790.0f, 457.0f, 90.0f, 38.0f));
-    panicBtn.setBounds(toScreen(884.0f, 458.0f, 68.0f, 36.0f));
+    startStopBtn.setBounds(toScreen(78.0f, 333.0f, 84.0f, 29.0f));
+    panicBtn.setBounds(toScreen(166.0f, 333.0f, 70.0f, 29.0f));
+    chordModeButton.setBounds(toScreen(240.0f, 333.0f, 88.0f, 29.0f));
+    startModeButton.setBounds(toScreen(332.0f, 333.0f, 112.0f, 29.0f));
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(1308.0f, 468.0f, 102.0f, 28.0f));
-    tempoSlider.setBounds(toScreen(1424.0f, 466.0f, 42.0f, 28.0f));
-    tempoUpButton.setBounds(toScreen(1464.0f, 468.0f, 18.0f, 13.0f));
-    tempoDownButton.setBounds(toScreen(1464.0f, 482.0f, 18.0f, 13.0f));
+    dawSyncButton.setBounds(toScreen(78.0f, 360.0f, 112.0f, 28.0f));
+    tempoSlider.setBounds(toScreen(230.0f, 358.0f, 42.0f, 28.0f));
+    tempoUpButton.setBounds(toScreen(276.0f, 361.0f, 18.0f, 13.0f));
+    tempoDownButton.setBounds(toScreen(276.0f, 375.0f, 18.0f, 13.0f));
     tempoUpButton.setAlpha(0.0f);
     tempoDownButton.setAlpha(0.0f);
 

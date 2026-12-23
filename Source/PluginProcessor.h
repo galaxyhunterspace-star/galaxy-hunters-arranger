@@ -217,6 +217,8 @@ private:
     bool chordUpdatePending = false;
     juce::MidiBuffer virtualMidiInput;
     std::array<juce::MidiBuffer, 24> stylePreviewMidi;
+    // Live MIDI monitor for the armed Style Editor track; consumed only by its hosted VSTi.
+    std::array<juce::MidiBuffer, 24> styleRecordMonitorMidi;
     std::atomic<bool> styleRecordArmed{false}, styleRecordActive{false}, styleRecordCountingIn{false};
     std::atomic<int> styleRecordChannel{1}, styleRecordSection{3}, styleRecordQuantizeId{1}, styleRecordCountInBars{1};
     std::atomic<bool> styleRecordReplaceMode{false}, styleMetronomeEnabled{false};

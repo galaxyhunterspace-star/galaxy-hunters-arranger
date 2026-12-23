@@ -1058,10 +1058,23 @@ void GalaxyHunterOneProcessor::requestSection(SectionType next) {
     }
 
     if (isFill || isBreak) {
-        postFillSection = currentSection;
-        pendingSection = next;
-        playingFillBeforeNext = true;
+        // FILL IN starts at the current musical phase, not at the next bar.
+        // Return to the currently selected MAIN variation when possible.
+        const int activeIndex = static_cast<int>(currentSection);
+        const bool activeIsMain = activeIndex >= static_cast<int>(SectionType::MainA)
+                               && activeIndex <= static_cast<int>(SectionType::MainD);
+        const int pendingIndex = static_cast<int>(pendingSection);
+        const bool pendingIsMain = pendingIndex >= static_cast<int>(SectionType::MainA)
+                                && pendingIndex <= static_cast<int>(SectionType::MainD);
+        const auto returnSection = activeIsMain ? currentSection
+            : ((playingFillBeforeNext && pendingIsMain) ? pendingSection
+                : static_cast<SectionType>(preferredMainVariation.load()));
+        postFillSection = returnSection;
+        currentSection = next;
+        pendingSection = returnSection;
+        playingFillBeforeNext = false;
         sectionChangePending = true;
+        currentSectionStartBeat = currentBeat;
         return;
     }
 
@@ -1582,29 +1595,39 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             consumed = midiShortcutActionByNote[static_cast<size_t>(message.getNoteNumber())].load() >= 0
                 || learnedMidiShortcutNote.load() == message.getNoteNumber();
         }
-        if (!consumed && message.isNoteOnOrOff()
+        if (!consumed
             && (styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load())) {
             consumed = true;
-            if (message.isNoteOn() && styleRecordArmed.exchange(false)) {
-                styleRecordCountInElapsed.store(0.0);
-                if (styleRecordCountInBars.load() > 0) {
-                    styleRecordCountingIn.store(true);
-                } else {
-                    styleRecordActive.store(true);
-                    styleRecordBeat.store(0.0);
+            const int monitorChannel = juce::jlimit(1, 16, styleRecordChannel.load());
+            const int monitorTrack = 8 + monitorChannel - 1;
+            auto monitorMessage = message;
+            if (monitorMessage.isChannelMessage())
+                monitorMessage.setChannel(monitorChannel);
+            styleRecordMonitorMidi[static_cast<size_t>(monitorTrack)].addEvent(
+                monitorMessage, metadata.samplePosition);
+
+            if (message.isNoteOnOrOff()) {
+                if (message.isNoteOn() && styleRecordArmed.exchange(false)) {
+                    styleRecordCountInElapsed.store(0.0);
+                    if (styleRecordCountInBars.load() > 0) {
+                        styleRecordCountingIn.store(true);
+                    } else {
+                        styleRecordActive.store(true);
+                        styleRecordBeat.store(0.0);
+                    }
                 }
-            }
-            if (styleRecordActive.load()) {
-                const auto write = styleRecordWrite.load(std::memory_order_relaxed);
-                const auto read = styleRecordRead.load(std::memory_order_acquire);
-                if (write - read < styleRecordQueue.size()) {
-                    const bool noteOn = message.isNoteOn();
-                    styleRecordQueue[write % styleRecordQueue.size()] = {
-                        noteOn ? 1 : 0, message.getNoteNumber(),
-                        noteOn ? juce::jlimit(1, 127, (int)message.getVelocity()) : 0,
-                        styleRecordBeat.load() + metadata.samplePosition * inputBeatsPerSample
-                    };
-                    styleRecordWrite.store(write + 1, std::memory_order_release);
+                if (styleRecordActive.load()) {
+                    const auto write = styleRecordWrite.load(std::memory_order_relaxed);
+                    const auto read = styleRecordRead.load(std::memory_order_acquire);
+                    if (write - read < styleRecordQueue.size()) {
+                        const bool noteOn = message.isNoteOn();
+                        styleRecordQueue[write % styleRecordQueue.size()] = {
+                            noteOn ? 1 : 0, message.getNoteNumber(),
+                            noteOn ? juce::jlimit(1, 127, (int)message.getVelocity()) : 0,
+                            styleRecordBeat.load() + metadata.samplePosition * inputBeatsPerSample
+                        };
+                        styleRecordWrite.store(write + 1, std::memory_order_release);
+                    }
                 }
             }
         }
@@ -2219,6 +2242,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         const float leftPanGain = pan > 0.0f ? (1.0f - pan) : 1.0f;
         const float rightPanGain = pan < 0.0f ? (1.0f + pan) : 1.0f;
 
+        juce::MidiBuffer recordMonitorForTrack;
+        recordMonitorForTrack.addEvents(styleRecordMonitorMidi[static_cast<size_t>(i)], 0, numSamples, 0);
+        styleRecordMonitorMidi[static_cast<size_t>(i)].clear();
         {
             auto& slot = tracks[static_cast<size_t>(i)];
             const juce::ScopedLock useLock(slot.pluginUseLock);
@@ -2240,6 +2266,18 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     }
                 }
                 tracks[i].pendingMidi.clear();
+                // Record monitoring is sent only to the assigned hosted VSTi.
+                // Mirror every channel message to channel 1 for channel-agnostic instruments.
+                for (const auto metadata : recordMonitorForTrack) {
+                    const auto msg = metadata.getMessage();
+                    const int pos = metadata.samplePosition;
+                    slotMidi.addEvent(msg, pos);
+                    if (msg.isChannelMessage() && msg.getChannel() != 1) {
+                        auto ch1Msg = msg;
+                        ch1Msg.setChannel(1);
+                        slotMidi.addEvent(ch1Msg, pos);
+                    }
+                }
                 for (const auto metadata : stylePreviewForTrack) {
                     const auto msg = metadata.getMessage();
                     const int pos = metadata.samplePosition;
