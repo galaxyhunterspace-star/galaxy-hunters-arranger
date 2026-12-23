@@ -125,12 +125,14 @@ public:
     VstiStatusWindow(GalaxyHunterOneProcessor& processor, Pa1000LookAndFeel& lookAndFeel,
                      std::function<juce::String(int)> trackNameProvider);
     void closeButtonPressed() override;
+    void visibilityChanged() override;
     void refresh();
 private:
     class Content : public juce::Component, private juce::Timer {
     public:
         Content(GalaxyHunterOneProcessor& processor, std::function<juce::String(int)> trackNameProvider);
         void paint(juce::Graphics& g) override;
+        void setMonitoring(bool shouldMonitor);
     private:
         void timerCallback() override;
         GalaxyHunterOneProcessor& processor;
