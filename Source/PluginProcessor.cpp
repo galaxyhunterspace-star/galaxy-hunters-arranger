@@ -630,34 +630,49 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
             instance->prepareToPlay(currentSampleRate, currentBlockSize);
             instancePrepared = true;
 
+            auto& slot = tracks[index];
+            juce::AudioPluginInstance* publishedInstance = nullptr;
+            juce::String pendingStateToApply;
             {
-                const juce::ScopedLock useLock(tracks[index].pluginUseLock);
-                const juce::ScopedLock instanceLock(pluginInstanceLock);
-                auto& slot = tracks[index];
-                // A remove/reload request may have arrived while createPluginInstance/prepareToPlay ran.
-                if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
-                    // Detach the old VSTi while protected, but release/destroy it after
-                    // unlocking: third-party plug-in teardown must not block audio-side users
-                    // of the processor-wide instance mutex.
-                    previousInstance = std::move(slot.pluginInstance);
-                    previousWasPrepared = slot.pluginPrepared;
-                    slot.pluginPrepared = false;
+                const juce::ScopedLock useLock(slot.pluginUseLock);
+                {
+                    const juce::ScopedLock instanceLock(pluginInstanceLock);
+                    // A remove/reload request may have arrived while createPluginInstance/prepareToPlay ran.
+                    if (!shuttingDown.load() && pluginLoadGeneration[index].load() == generation) {
+                        // Detach the old VSTi while protected, but release/destroy it after
+                        // unlocking: third-party plug-in teardown must not block audio-side users
+                        // of the processor-wide instance mutex.
+                        previousInstance = std::move(slot.pluginInstance);
+                        previousWasPrepared = slot.pluginPrepared;
+                        slot.pluginPrepared = false;
 
-                    const auto identifier = desc.createIdentifierString();
-                    if (slot.pendingPluginStateBase64.isNotEmpty()
-                        && (slot.pendingPluginStateIdentifier.isEmpty()
-                            || slot.pendingPluginStateIdentifier == identifier)) {
-                        juce::MemoryOutputStream decoded;
-                        if (juce::Base64::convertFromBase64(decoded, slot.pendingPluginStateBase64)) {
-                            instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
-                            slot.pendingPluginStateBase64.clear();
-                        }
+                        const auto identifier = desc.createIdentifierString();
+                        if (slot.pendingPluginStateBase64.isNotEmpty()
+                            && (slot.pendingPluginStateIdentifier.isEmpty()
+                                || slot.pendingPluginStateIdentifier == identifier))
+                            pendingStateToApply = slot.pendingPluginStateBase64;
+
+                        slot.pluginInstance = std::move(instance);
+                        slot.pluginPrepared = true;
+                        slot.hostedPluginName = desc.name;
+                        slot.hostedPluginIdentifier = identifier;
+                        publishedInstance = slot.pluginInstance.get();
+                        ok = true;
                     }
-                    slot.pluginInstance = std::move(instance);
-                    slot.pluginPrepared = true;
-                    slot.hostedPluginName = desc.name;
-                    slot.hostedPluginIdentifier = identifier;
-                    ok = true;
+                }
+
+                // Keep the slot-use lock for lifetime safety, but call the VSTi
+                // without the processor-wide instance mutex.
+                if (publishedInstance != nullptr && pendingStateToApply.isNotEmpty()) {
+                    juce::MemoryOutputStream decoded;
+                    if (juce::Base64::convertFromBase64(decoded, pendingStateToApply)) {
+                        publishedInstance->setStateInformation(
+                            decoded.getData(), static_cast<int>(decoded.getDataSize()));
+                        const juce::ScopedLock instanceLock(pluginInstanceLock);
+                        if (slot.pluginInstance.get() == publishedInstance
+                            && slot.pendingPluginStateBase64 == pendingStateToApply)
+                            slot.pendingPluginStateBase64.clear();
+                    }
                 }
             }
         }
@@ -1310,50 +1325,81 @@ void GalaxyHunterOneProcessor::timerCallback() {
         return;
     }
 
-    std::array<bool, 16> activeStyleChannels{};
+    // Build the exact set of host slots used by the restored arrangement:
+    // style channels that contain notes in at least one section, plus the enabled
+    // Solo layers' configured instrument slots. A MIDI channel with only setup
+    // metadata (Program Change/CC) but no notes is not a playable style track.
+    std::array<bool, 24> requiredTracks{};
+    int styleTrackCount = 0;
+    int percussionTrackCount = 0;
     for (const auto& section : styleParser.sections) {
         for (const auto& event : section.events) {
             const int channel = juce::jlimit(0, 15, event.midiChannel - 1);
-            activeStyleChannels[static_cast<size_t>(channel)] = true;
+            const int trackIndex = 8 + channel;
+            if (!requiredTracks[static_cast<size_t>(trackIndex)]) {
+                requiredTracks[static_cast<size_t>(trackIndex)] = true;
+                ++styleTrackCount;
+                if (styleParser.isPercussionChannel(channel + 1))
+                    ++percussionTrackCount;
+            }
+        }
+    }
+
+    int soloTrackCount = 0;
+    for (int layer = 0; layer < 3; ++layer) {
+        if (!soloLayerEnabled[static_cast<size_t>(layer)].load())
+            continue;
+        const int trackIndex = juce::jlimit(0, 7, soloZoneTrack[static_cast<size_t>(layer)].load());
+        if (!requiredTracks[static_cast<size_t>(trackIndex)]) {
+            requiredTracks[static_cast<size_t>(trackIndex)] = true;
+            ++soloTrackCount;
         }
     }
 
     std::vector<std::pair<int, juce::PluginDescription>> restoreRequests;
     {
         const juce::ScopedLock loadLock(pluginLoadLock);
-        for (int channel = 0; channel < 16; ++channel) {
-            if (!activeStyleChannels[static_cast<size_t>(channel)])
+        for (int trackIndex = 0; trackIndex < static_cast<int>(tracks.size()); ++trackIndex) {
+            if (!requiredTracks[static_cast<size_t>(trackIndex)])
                 continue;
 
-            const int trackIndex = 8 + channel;
             const auto& slot = tracks[static_cast<size_t>(trackIndex)];
             const juce::ScopedLock useLock(slot.pluginUseLock);
-            const juce::ScopedLock instanceLock(pluginInstanceLock);
-            if (slot.pluginInstance != nullptr
-                && slot.pluginInstance->getPluginDescription().createIdentifierString()
-                    == slot.hostedPluginIdentifier)
+            juce::AudioPluginInstance* existingInstance = nullptr;
+            juce::String savedIdentifier;
+            juce::String savedPluginName;
+            juce::String descriptionXml;
+            {
+                const juce::ScopedLock instanceLock(pluginInstanceLock);
+                existingInstance = slot.pluginInstance.get();
+                savedIdentifier = slot.hostedPluginIdentifier;
+                savedPluginName = slot.hostedPluginName;
+                descriptionXml = slot.hostedPluginDescriptionXml;
+            }
+            if (existingInstance != nullptr
+                && existingInstance->getPluginDescription().createIdentifierString() == savedIdentifier)
                 continue;
 
-            if (slot.hostedPluginName.isEmpty()
-                || slot.hostedPluginName.equalsIgnoreCase("INT")
-                || slot.hostedPluginIdentifier.isEmpty())
+            if (savedPluginName.isEmpty()
+                || savedPluginName.equalsIgnoreCase("INT")
+                || savedIdentifier.isEmpty())
                 continue;
 
             juce::PluginDescription description;
             bool descriptionFound = false;
 
-            if (slot.hostedPluginDescriptionXml.isNotEmpty()) {
-                if (auto xml = juce::parseXML(slot.hostedPluginDescriptionXml)) {
+            if (descriptionXml.isNotEmpty()) {
+                if (auto xml = juce::parseXML(descriptionXml)) {
                     descriptionFound = description.loadFromXml(*xml)
                         && description.isInstrument
-                        && description.createIdentifierString() == slot.hostedPluginIdentifier;
+                        && description.createIdentifierString() == savedIdentifier;
                 }
             }
 
             if (!descriptionFound) {
                 for (const auto& known : knownPlugins.getTypes()) {
                     if (known.isInstrument
-                        && known.createIdentifierString() == slot.hostedPluginIdentifier) {
+                        && known.createIdentifierString() == savedIdentifier) {
                         description = known;
                         descriptionFound = true;
                         break;
@@ -1366,11 +1412,18 @@ void GalaxyHunterOneProcessor::timerCallback() {
         }
     }
 
+    juce::Logger::writeToLog(
+        "Galaxy Hunter One: VSTi restore selection — "
+        + juce::String(styleTrackCount) + " style tracks ("
+        + juce::String(percussionTrackCount) + " percussion), "
+        + juce::String(soloTrackCount) + " unique enabled Solo tracks; "
+        + juce::String(static_cast<int>(restoreRequests.size())) + " saved instruments queued.");
+
     pluginRestoreRequested.store(false);
 
-    // Recreate only plug-ins assigned to channels that actually occur in the
-    // restored style. loadPluginForTrack performs the instantiation off the
-    // DAW's state-restoration path and reapplies the saved instrument state.
+    // Recreate only instruments assigned to the required style and Solo slots.
+    // Instrument state remains stored for all 24 slots, so unused tracks can be
+    // restored later if the user changes the style or Solo routing.
     for (const auto& request : restoreRequests)
         loadPluginForTrack(request.first, request.second);
 }
@@ -2084,24 +2137,41 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
         }
     }
     for (int i = 0; i < 24; ++i) {
-        const juce::ScopedLock useLock(tracks[static_cast<size_t>(i)].pluginUseLock);
-        const juce::ScopedLock pluginLock(pluginInstanceLock);
-        auto* t = state.createNewChildElement("Track");
-        t->setAttribute("index", i);
-        t->setAttribute("muted", tracks[i].muted.load() ? 1 : 0);
-        t->setAttribute("solo", tracks[i].solo.load() ? 1 : 0);
-        t->setAttribute("volume", tracks[i].volume.load());
-        t->setAttribute("pan", tracks[i].pan.load());
-        t->setAttribute("transposeOctaves",tracks[i].octaveTranspose.load());
-        t->setAttribute("pluginName", tracks[i].hostedPluginName);
-        t->setAttribute("pluginIdentifier", tracks[i].hostedPluginIdentifier);
-        t->setAttribute("pluginDescriptionXml", tracks[i].hostedPluginDescriptionXml);
-        juce::String pluginState = tracks[i].pendingPluginStateBase64;
-        if (tracks[i].pluginInstance != nullptr) {
+        auto& track = tracks[static_cast<size_t>(i)];
+        const juce::ScopedLock useLock(track.pluginUseLock);
+
+        juce::AudioPluginInstance* instance = nullptr;
+        juce::String pluginName;
+        juce::String pluginIdentifier;
+        juce::String descriptionXml;
+        juce::String pluginState;
+        {
+            // Copy host-owned slot data while holding the pointer mutex, then
+            // release it before calling into third-party VSTi code.
+            const juce::ScopedLock pluginLock(pluginInstanceLock);
+            instance = track.pluginInstance.get();
+            pluginName = track.hostedPluginName;
+            pluginIdentifier = track.hostedPluginIdentifier;
+            descriptionXml = track.hostedPluginDescriptionXml;
+            pluginState = track.pendingPluginStateBase64;
+        }
+
+        if (instance != nullptr) {
             juce::MemoryBlock pluginData;
-            tracks[i].pluginInstance->getStateInformation(pluginData);
+            instance->getStateInformation(pluginData);
             pluginState = juce::Base64::toBase64(pluginData.getData(), pluginData.getSize());
         }
+
+        auto* t = state.createNewChildElement("Track");
+        t->setAttribute("index", i);
+        t->setAttribute("muted", track.muted.load() ? 1 : 0);
+        t->setAttribute("solo", track.solo.load() ? 1 : 0);
+        t->setAttribute("volume", track.volume.load());
+        t->setAttribute("pan", track.pan.load());
+        t->setAttribute("transposeOctaves", track.octaveTranspose.load());
+        t->setAttribute("pluginName", pluginName);
+        t->setAttribute("pluginIdentifier", pluginIdentifier);
+        t->setAttribute("pluginDescriptionXml", descriptionXml);
         t->setAttribute("pluginStateBase64", pluginState);
     }
     copyXmlToBinary(state, destData);
@@ -2212,16 +2282,34 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         for (int i = 0; i < 24; ++i) {
             auto& track = tracks[static_cast<size_t>(i)];
             const juce::ScopedLock useLock(track.pluginUseLock);
-            const juce::ScopedLock pluginLock(pluginInstanceLock);
-            if (track.pluginInstance == nullptr || track.pendingPluginStateBase64.isEmpty()) continue;
-            const auto currentIdentifier = track.pluginInstance->getPluginDescription().createIdentifierString();
-            if (track.pendingPluginStateIdentifier.isNotEmpty()
+
+            juce::AudioPluginInstance* instance = nullptr;
+            juce::String pendingState;
+            juce::String expectedIdentifier;
+            {
+                const juce::ScopedLock pluginLock(pluginInstanceLock);
+                instance = track.pluginInstance.get();
+                pendingState = track.pendingPluginStateBase64;
+                expectedIdentifier = track.pendingPluginStateIdentifier;
+            }
+            if (instance == nullptr || pendingState.isEmpty())
+                continue;
+
+            // Both calls enter third-party plug-in code. Keep the per-slot use
+            // lock for lifetime safety, but never hold the global instance lock.
+            const auto currentIdentifier = instance->getPluginDescription().createIdentifierString();
+            if (expectedIdentifier.isNotEmpty()
                 && currentIdentifier.isNotEmpty()
-                && track.pendingPluginStateIdentifier != currentIdentifier) continue;
+                && expectedIdentifier != currentIdentifier)
+                continue;
+
             juce::MemoryOutputStream decoded;
-            if (juce::Base64::convertFromBase64(decoded, track.pendingPluginStateBase64)) {
-                track.pluginInstance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
-                track.pendingPluginStateBase64.clear();
+            if (juce::Base64::convertFromBase64(decoded, pendingState)) {
+                instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
+                const juce::ScopedLock pluginLock(pluginInstanceLock);
+                if (track.pluginInstance.get() == instance
+                    && track.pendingPluginStateBase64 == pendingState)
+                    track.pendingPluginStateBase64.clear();
             }
         }
     }
