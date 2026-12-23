@@ -3772,11 +3772,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({278.0f, 364.0f, 7.0f, 4.5f}, true);
-        triangle({278.0f, 378.0f, 7.0f, 4.5f}, false);
+        triangle({278.0f, 394.0f, 7.0f, 4.5f}, true);
+        triangle({278.0f, 408.0f, 7.0f, 4.5f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(230.0f, 387.0f, 42.0f, 18.0f);
+        const auto popup = juce::Rectangle<float>(230.0f, 421.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
