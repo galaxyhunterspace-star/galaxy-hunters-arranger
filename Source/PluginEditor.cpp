@@ -934,8 +934,23 @@ private:
             onPreviewNote = std::move(preview);
         }
         void setSectionBars(int bars) {
-            sectionBeats = juce::jlimit(1, 255, bars) * 4;
+            sectionBars = juce::jlimit(1, 255, bars);
+            sectionBeats = sectionBars * beatsPerBar;
             updateCanvasSize(); repaint();
+        }
+        void setTimeSignature(int numerator, int denominator) {
+            beatsPerBar = juce::jlimit(1, 16, numerator) * 4.0
+                / static_cast<double>(juce::jlimit(1, 16, denominator));
+            sectionBeats = sectionBars * beatsPerBar;
+            updateCanvasSize(); repaint();
+        }
+        void setSectionBarsAndSignature(int bars, int numerator, int denominator) {
+            sectionBars = juce::jlimit(1, 255, bars);
+            setTimeSignature(numerator, denominator);
+        }
+        void setSnapInterval(double interval) {
+            snapInterval = interval > 0.0 ? juce::jlimit(1.0 / 96.0, 4.0, interval) : 0.0;
+            repaint();
         }
         void setAvailableWidth(int width) {
             availableWidth = juce::jmax(0, width); updateCanvasSize();
@@ -1001,17 +1016,23 @@ private:
                 }
             }
 
-            const int beats = juce::jmax(1, (getWidth() - keyWidth) / beatWidth);
-            for (int b = 0; b <= beats; ++b) {
-                const int x = keyWidth + b * beatWidth;
-                const bool bar = b % 4 == 0;
-                g.setColour(bar ? juce::Colour(0xff607487) : juce::Colour(0xff344553));
-                g.drawVerticalLine(x, 0.0f, (float)getHeight());
+            const double visibleBeats = static_cast<double>(getWidth() - keyWidth) / beatWidth;
+            const double gridStep = snapInterval > 0.0 ? snapInterval : 0.25;
+            for (double beat = 0.0; beat <= visibleBeats + 1.0e-6; beat += gridStep) {
+                const int x = keyWidth + juce::roundToInt(beat * beatWidth);
+                const double barPosition = beat / beatsPerBar;
+                const bool bar = std::abs(barPosition - std::round(barPosition)) < 1.0e-5;
+                const bool quarterBeat = std::abs(beat - std::round(beat)) < 1.0e-5;
+                g.setColour(bar ? juce::Colour(0xff607487)
+                    : (quarterBeat ? juce::Colour(0xff344553) : juce::Colour(0xff243441)));
+                g.drawVerticalLine(x, 0.0f, static_cast<float>(getHeight()));
                 if (bar) {
+                    const int barNumber = juce::roundToInt(barPosition) + 1;
                     g.setColour(juce::Colour(0xffd5e5f4));
                     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-                    g.drawText("BAR " + juce::String(b / 4 + 1), x + 4, 2, beatWidth * 4 - 8,
-                               headerHeight - 4, juce::Justification::centredLeft);
+                    g.drawText("BAR " + juce::String(barNumber), x + 4, 2,
+                        juce::jmax(20, juce::roundToInt(beatsPerBar * beatWidth) - 8),
+                        headerHeight - 4, juce::Justification::centredLeft);
                 }
             }
 
@@ -1234,7 +1255,9 @@ private:
         static constexpr int keyWidth = 58, headerHeight = 26;
         int rowHeight = 12;
         double zoomX = 1.0, zoomY = 1.0;
-        static double snapBeat(double beat) { return std::round(beat * 4.0) / 4.0; }
+        double snapBeat(double beat) const {
+            return snapInterval > 0.0 ? std::round(beat / snapInterval) * snapInterval : beat;
+        }
 
         int findNoteAt(juce::Point<float> point, bool* onResizeEdge = nullptr) const {
             if (onResizeEdge != nullptr) *onResizeEdge = false;
@@ -1270,6 +1293,9 @@ private:
         juce::Rectangle<float> lassoRect;
         std::vector<std::pair<int, StyleEvent>> dragOriginalEvents;
         int sectionBeats = 4;
+        int sectionBars = 1;
+        double beatsPerBar = 4.0;
+        double snapInterval = 0.25;
         int beatWidth = 42;
         int availableWidth = 0;
         Tool tool = Tool::Select;
@@ -1417,7 +1443,7 @@ private:
                 [this](int note, bool isDown) {
                     proc.queueStylePreviewNote(juce::jlimit(1, 16, trackBox.getSelectedId()), note, isDown);
                 });
-            pianoRoll.setSectionBars(1);
+            pianoRoll.setSectionBarsAndSignature(1, proc.styleParser.timeSigNum, proc.styleParser.timeSigDen);
             addAndMakeVisible(pencilToolButton);
             addAndMakeVisible(eraserToolButton);
             addAndMakeVisible(selectToolButton);
@@ -1552,6 +1578,122 @@ private:
             addAndMakeVisible(countInBox);
 
             // Whole-section copy controls: every destination checkbox applies to all MIDI tracks.
+            addAndMakeVisible(timeSignatureBox);
+            const std::pair<int, int> signatures[] = {
+                {2,4},{3,4},{4,4},{5,4},{6,4},{2,2},{3,8},{5,8},{6,8},{7,8},{9,8},{12,8},{8,6},{4,16}
+            };
+            for (int i = 0; i < static_cast<int>(std::size(signatures)); ++i)
+                timeSignatureBox.addItem(juce::String(signatures[i].first) + "/" + juce::String(signatures[i].second), i + 1);
+            auto selectTimeSignature = [this]() {
+                for (int id = 1; id <= timeSignatureBox.getNumItems(); ++id) {
+                    if (timeSignatureBox.getItemText(id - 1) == juce::String(proc.styleParser.timeSigNum)
+                        + "/" + juce::String(proc.styleParser.timeSigDen)) {
+                        timeSignatureBox.setSelectedId(id, juce::dontSendNotification);
+                        return;
+                    }
+                }
+                timeSignatureBox.setSelectedId(3, juce::dontSendNotification);
+            };
+            selectTimeSignature();
+            timeSignatureBox.setTooltip("Time signature — changes the bar length and Piano Roll grid");
+            timeSignatureBox.onChange = [this]() {
+                const auto value = timeSignatureBox.getText();
+                const int slash = value.indexOfChar('/');
+                if (slash > 0) {
+                    proc.styleParser.timeSigNum = juce::jlimit(1, 16, value.substring(0, slash).getIntValue());
+                    proc.styleParser.timeSigDen = juce::jlimit(1, 16, value.substring(slash + 1).getIntValue());
+                    refreshPianoRollSize();
+                    markChanged();
+                }
+            };
+            addAndMakeVisible(gridQuantizeBox);
+            for (int i = 0; i < 6; ++i)
+                gridQuantizeBox.addItem(juce::StringArray{"1/4","1/8","1/16","1/32","1/8T","1/16T"}[i], i + 1);
+            gridQuantizeBox.setSelectedId(3, juce::dontSendNotification);
+            gridQuantizeBox.setTooltip("Piano Roll grid and selected-note quantize resolution");
+            auto updateGridResolution = [this]() {
+                static const double intervals[] = {1.0, 0.5, 0.25, 0.125, 1.0 / 3.0, 1.0 / 6.0};
+                pianoRoll.setSnapInterval(intervals[juce::jlimit(0, 5, gridQuantizeBox.getSelectedId() - 1)]);
+            };
+            gridQuantizeBox.onChange = updateGridResolution;
+            updateGridResolution();
+            addAndMakeVisible(quantizeSelectedButton);
+            addAndMakeVisible(deleteDoublesButton);
+            addButton(quantizeSelectedButton, "QUANTIZE NOTES");
+            addButton(deleteDoublesButton, "DELETE DOUBLES");
+            quantizeSelectedButton.setTooltip("Quantize all selected notes to the visible Piano Roll grid");
+            deleteDoublesButton.setTooltip("Remove duplicate notes from the current selection");
+            quantizeSelectedButton.onClick = [this]() {
+                auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+                const auto selected = pianoRoll.getSelectedEvents();
+                const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+                static const double intervals[] = {1.0,0.5,0.25,0.125,1.0/3.0,1.0/6.0};
+                const double interval = intervals[juce::jlimit(0,5,gridQuantizeBox.getSelectedId()-1)];
+                const double maxBeat = proc.styleParser.sections[static_cast<size_t>(selectedSection())].lengthBars
+                    * static_cast<double>(proc.styleParser.timeSigNum) * 4.0
+                    / juce::jmax(1, proc.styleParser.timeSigDen);
+                bool edited = false;
+                for (const int index : selected) {
+                    if (index < 0 || index >= static_cast<int>(events.size())) continue;
+                    auto& note = events[static_cast<size_t>(index)];
+                    if (note.midiChannel != channel) continue;
+                    const double oldStart = note.beatOffset;
+                    const double oldEnd = note.beatOffset + note.durationBeats;
+                    const double newStart = std::round(oldStart / interval) * interval;
+                    const double newEnd = std::round(oldEnd / interval) * interval;
+                    note.beatOffset = juce::jlimit(0.0, juce::jmax(0.0, maxBeat - 0.0625), newStart);
+                    note.durationBeats = juce::jlimit(0.0625, juce::jmax(0.0625, maxBeat - note.beatOffset),
+                        juce::jmax(interval, newEnd - newStart));
+                    edited = edited || std::abs(note.beatOffset - oldStart) > 1.0e-8
+                        || std::abs(note.beatOffset + note.durationBeats - oldEnd) > 1.0e-8;
+                }
+                if (edited) { pianoRoll.refresh(); markChanged(); }
+                grabKeyboardFocus();
+            };
+            deleteDoublesButton.onClick = [this]() {
+                auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+                const auto selected = pianoRoll.getSelectedEvents();
+                if (selected.size() < 2) return;
+                const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+                std::vector<int> indices(selected.begin(), selected.end());
+                std::sort(indices.begin(), indices.end());
+                std::vector<int> keep;
+                std::vector<bool> remove(events.size(), false);
+                for (const int index : indices) {
+                    if (index < 0 || index >= static_cast<int>(events.size())) continue;
+                    const auto& candidate = events[static_cast<size_t>(index)];
+                    if (candidate.midiChannel != channel) continue;
+                    int duplicate = -1;
+                    for (const int kept : keep) {
+                        const auto& existing = events[static_cast<size_t>(kept)];
+                        if (existing.midiChannel == candidate.midiChannel
+                            && existing.noteNumber == candidate.noteNumber
+                            && std::abs(existing.beatOffset - candidate.beatOffset) < 1.0e-6) {
+                            duplicate = kept; break;
+                        }
+                    }
+                    if (duplicate < 0) keep.push_back(index);
+                    else {
+                        auto& existing = events[static_cast<size_t>(duplicate)];
+                        existing.durationBeats = juce::jmax(existing.durationBeats, candidate.durationBeats);
+                        existing.velocity = juce::jmax(existing.velocity, candidate.velocity);
+                        remove[static_cast<size_t>(index)] = true;
+                    }
+                }
+                bool changedAny = false;
+                for (int i = static_cast<int>(remove.size()) - 1; i >= 0; --i) {
+                    if (remove[static_cast<size_t>(i)]) {
+                        events.erase(events.begin() + i);
+                        changedAny = true;
+                    }
+                }
+                if (changedAny) {
+                    selectedEventIndex = -1;
+                    refreshList(false);
+                    markChanged();
+                }
+                grabKeyboardFocus();
+            };
             addAndMakeVisible(copySectionLabel);
             copySectionLabel.setText("COPY COMPLETE SECTION", juce::dontSendNotification);
             copySectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd5e5f4));
@@ -1826,6 +1968,11 @@ private:
             }
             copySectionButton.setBounds(rightX, y + 190, fieldW, 30);
 
+            timeSignatureBox.setBounds(rightX, y + 230, 104, 24);
+            gridQuantizeBox.setBounds(rightX + 112, y + 230, 108, 24);
+            quantizeSelectedButton.setBounds(rightX, y + 260, 145, 30);
+            deleteDoublesButton.setBounds(rightX + 151, y + 260, 145, 30);
+
             const int buttonY = getHeight() - 190;
             const int originalButtonWidth = (w - 48) / 5;
             const int buttonW = originalButtonWidth * 2;
@@ -1865,7 +2012,9 @@ private:
             const int ch = recordTargetChannel;
             auto& section = proc.styleParser.sections[static_cast<size_t>(recordTargetSection)];
             section.present = true;
-            const double maxBeat = juce::jmax(0.25, section.lengthBars * 4.0);
+            const double beatsPerBar = static_cast<double>(proc.styleParser.timeSigNum) * 4.0
+                / juce::jmax(1, proc.styleParser.timeSigDen);
+            const double maxBeat = juce::jmax(0.25, section.lengthBars * beatsPerBar);
             double start = juce::jlimit(0.0, maxBeat - 0.0625, quantizeBeat(startBeat));
             double end = juce::jlimit(start + 0.0625, maxBeat, quantizeBeat(endBeat));
             if (recordTakeReplaceMode) {
@@ -2040,7 +2189,8 @@ private:
         void applySectionLength() {
             auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
             s.lengthBars = juce::jlimit(1, 255, barsEditor.getText().getIntValue());
-            const double sectionBeats = s.lengthBars * 4.0;
+            const double sectionBeats = s.lengthBars * static_cast<double>(proc.styleParser.timeSigNum)
+                * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
             for (auto& event : s.events) {
                 event.durationBeats = juce::jlimit(0.0625, sectionBeats, event.durationBeats);
                 event.beatOffset = juce::jlimit(0.0, juce::jmax(0.0, sectionBeats - event.durationBeats), event.beatOffset);
@@ -2058,7 +2208,11 @@ private:
             if (selectFirst) centerNotesInView();
         }
         void clearFields(){beatEditor.clear();durationEditor.clear();noteEditor.clear();velocityEditor.clear();}
-        void refreshPianoRollSize(){pianoRoll.setSectionBars(proc.styleParser.sections[(size_t)selectedSection()].lengthBars);}
+        void refreshPianoRollSize(){
+            pianoRoll.setSectionBarsAndSignature(
+                proc.styleParser.sections[(size_t)selectedSection()].lengthBars,
+                proc.styleParser.timeSigNum, proc.styleParser.timeSigDen);
+        }
         void loadSelectedEvent(){
             const auto& events=proc.styleParser.sections[(size_t)selectedSection()].events;
             if(selectedEventIndex<0||selectedEventIndex>=(int)events.size()){clearFields();return;}
@@ -2073,7 +2227,9 @@ private:
             auto& events=section.events;
             if(selectedEventIndex<0||selectedEventIndex>=(int)events.size())return;
             auto& e=events[(size_t)selectedEventIndex];
-            const double sectionBeats=juce::jmax(1,section.lengthBars)*4.0;
+            const double sectionBeats=juce::jmax(1,section.lengthBars)
+                * static_cast<double>(proc.styleParser.timeSigNum) * 4.0
+                / juce::jmax(1, proc.styleParser.timeSigDen);
             e.durationBeats=juce::jlimit(0.0625,sectionBeats,durationEditor.getText().getDoubleValue());
             e.beatOffset=juce::jlimit(0.0,juce::jmax(0.0,sectionBeats-e.durationBeats),beatEditor.getText().getDoubleValue());
             e.noteNumber = juce::jlimit(0, 127, noteEditor.getText().getIntValue());
@@ -2161,7 +2317,8 @@ private:
             addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
             undoButton, redoButton, recordButton, stopRecordButton, recordModeButton,
             metronomeButton, clearTrackNotesButton;
-        juce::ComboBox quantizeBox, countInBox, copySourceBox;
+        juce::ComboBox quantizeBox, countInBox, copySourceBox, timeSignatureBox, gridQuantizeBox;
+        juce::TextButton quantizeSelectedButton, deleteDoublesButton;
         juce::Label copySectionLabel;
         std::array<juce::ToggleButton, kStyleSectionCount> copyDestinationButtons;
         juce::TextButton copySectionButton;
