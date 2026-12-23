@@ -2357,10 +2357,8 @@ void GalaxyHunterOneEditor::timerCallback() {
         const bool percussion = sourceIndex >= 8 && sourceIndex <= 23
             ? processor.styleParser.isPercussionChannel(sourceIndex - 8 + 1) : slot < 2;
         const int track = getBoundTrackForSlot(slot);
-        const bool pluginReadyOrLoading = processor.tracks[track].pluginInstance != nullptr
-            || processor.isPluginLoadingForTrack(track);
-        if (percussion) { hasDrumTracks = true; if (!pluginReadyOrLoading) drumsReady = false; }
-        else if (!pluginReadyOrLoading) melodyReady = false;
+        if (percussion) { hasDrumTracks = true; if (processor.tracks[track].pluginInstance == nullptr) drumsReady = false; }
+        else if (processor.tracks[track].pluginInstance == nullptr) melodyReady = false;
     }
     drumsReady = drumsReady && hasDrumTracks;
     const bool styleReady = processor.loadedStylePath.isNotEmpty();
@@ -2769,7 +2767,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 1440.0f, dy = 453.0f, digitW = 17.0f, digitH = 30.0f, gap = 3.0f;
+        const float dx = 1440.0f, dy = 437.0f, digitW = 17.0f, digitH = 30.0f, gap = 3.0f;
         const juce::Rectangle<float> display(dx - 5.0f, dy - 4.0f, 63.0f, 38.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -2794,7 +2792,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 1500, 466, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 1500, 450, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -2804,11 +2802,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({1520.0f, 444.0f, 10.0f, 7.0f}, true);
-        triangle({1520.0f, 488.0f, 10.0f, 7.0f}, false);
+        triangle({1520.0f, 428.0f, 10.0f, 7.0f}, true);
+        triangle({1520.0f, 472.0f, 10.0f, 7.0f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(1438.0f, 418.0f, 72.0f, 20.0f);
+        const auto popup = juce::Rectangle<float>(1438.0f, 402.0f, 72.0f, 20.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -2909,8 +2907,8 @@ void GalaxyHunterOneEditor::resized() {
     dawSyncButton.setButtonText("");
     dawSyncButton.setBounds(toScreen(1340.0f, 460.0f, 90.0f, 32.0f));
     tempoSlider.setBounds(toScreen(1400.0f, 452.0f, 1.0f, 1.0f));
-    tempoUpButton.setBounds(toScreen(1514.0f, 438.0f, 22.0f, 20.0f));
-    tempoDownButton.setBounds(toScreen(1514.0f, 482.0f, 22.0f, 20.0f));
+    tempoUpButton.setBounds(toScreen(1514.0f, 422.0f, 22.0f, 20.0f));
+    tempoDownButton.setBounds(toScreen(1514.0f, 466.0f, 22.0f, 20.0f));
 
     // Keep the interactive controls aligned with the two painted wheel wells.
     pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
