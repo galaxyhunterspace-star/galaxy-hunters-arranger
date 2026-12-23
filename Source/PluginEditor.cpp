@@ -1215,7 +1215,7 @@ private:
                     event.noteNumber = juce::jlimit(0, 127, original.second.noteNumber + noteDelta);
                 }
             }
-            if (onChanged) onChanged();
+            dragChanged = true;
             repaint();
         }
 
@@ -1224,10 +1224,13 @@ private:
                 onPreviewNote(previewedNote, false);
                 previewedNote = -1;
             }
+            const bool commitDrag = dragging && dragChanged;
             dragging = false;
+            dragChanged = false;
             lassoSelecting = false;
             lassoRect = {};
             dragOriginalEvents.clear();
+            if (commitDrag && onChanged) onChanged();
             mouseMove(e);
         }
 
@@ -1277,6 +1280,7 @@ private:
         Tool tool = Tool::Select;
         DragMode dragMode = DragMode::Move;
         bool dragging = false;
+        bool dragChanged = false;
         juce::Point<float> dragStart;
         StyleEvent originalEvent;
     };
@@ -1316,8 +1320,12 @@ private:
                 g.drawLine(x + barW * 0.5f, baseY - barH, x + barW * 0.5f, baseY, 0.7f);
             }
         }
-        void mouseDown(const juce::MouseEvent& e) override { editAt(e.position); }
+        void mouseDown(const juce::MouseEvent& e) override { gestureChanged = false; editAt(e.position); }
         void mouseDrag(const juce::MouseEvent& e) override { editAt(e.position); }
+        void mouseUp(const juce::MouseEvent&) override {
+            if (gestureChanged && onChanged) onChanged();
+            gestureChanged = false;
+        }
     private:
         void editAt(juce::Point<float> point) {
             auto* events = getEvents ? getEvents() : nullptr;
@@ -1344,19 +1352,20 @@ private:
             } else {
                 (*events)[static_cast<size_t>(best)].velocity = velocity;
             }
-            if (onChanged) onChanged();
+            gestureChanged = true;
             repaint();
         }
         EventsProvider getEvents;
         ChannelProvider getChannel;
         SelectionProvider getSelection;
         std::function<void()> onChanged;
+        bool gestureChanged = false;
         int keyWidth = 58, beatWidth = 42;
     };
 
     public:
         Content(GalaxyHunterOneProcessor& p, int initialChannel, int initialSection, std::function<void()> onChanged)
-            : proc(p), changed(std::move(onChanged)) {
+            : proc(p), changed(std::move(onChanged)), lastHistoryState(p.styleParser) {
             addAndMakeVisible(sectionLabel); sectionLabel.setText("SECTION", juce::dontSendNotification);
             addAndMakeVisible(sectionBox);
             static const char* names[kStyleSectionCount] = {
@@ -1505,6 +1514,10 @@ private:
             addButton(addEventButton, "ADD NOTE");
             addButton(removeEventButton, "REMOVE NOTE");
             addButton(saveButton, "SAVE AS .STY");
+            addButton(undoButton, "UNDO");
+            addButton(redoButton, "REDO");
+            undoButton.onClick = [this]() { undo(); };
+            redoButton.onClick = [this]() { redo(); };
             openButton.onClick = [this]() { openStyle(); };
             newButton.onClick = [this]() {
                 proc.styleParser = StyleParser{};
@@ -1612,6 +1625,8 @@ private:
             const int toolButtonGap = 5;
             const int toolWidths[] = { 82, 82, 116 };
             const int toolStartX = w - (toolWidths[0] + toolWidths[1] + toolWidths[2] + toolButtonGap * 2) - 18;
+            undoButton.setBounds(juce::jmax(18, toolStartX - 146), 38, 68, 34);
+            redoButton.setBounds(juce::jmax(90, toolStartX - 74), 38, 68, 34);
             pencilToolButton.setBounds(toolStartX, 38, toolWidths[0], 34);
             eraserToolButton.setBounds(toolStartX + toolWidths[0] + toolButtonGap, 38, toolWidths[1], 34);
             selectToolButton.setBounds(toolStartX + toolWidths[0] + toolWidths[1] + toolButtonGap * 2, 38, toolWidths[2], 34);
@@ -1680,10 +1695,69 @@ private:
         int selectedSection() const {
             return juce::jlimit(0, kStyleSectionCount - 1, sectionBox.getSelectedId() - 1);
         }
+        static bool sameStyleData(const StyleParser& a, const StyleParser& b) {
+            if (a.tempoBPM != b.tempoBPM || a.timeSigNum != b.timeSigNum
+                || a.timeSigDen != b.timeSigDen || a.detectedVendor != b.detectedVendor
+                || a.channelPrograms != b.channelPrograms || a.channelBankMsb != b.channelBankMsb
+                || a.channelBankLsb != b.channelBankLsb || a.channelVolumes != b.channelVolumes
+                || a.channelIsPercussion != b.channelIsPercussion)
+                return false;
+            for (int section = 0; section < kStyleSectionCount; ++section) {
+                const auto& x = a.sections[static_cast<size_t>(section)];
+                const auto& y = b.sections[static_cast<size_t>(section)];
+                if (x.lengthBars != y.lengthBars || x.present != y.present || x.events.size() != y.events.size())
+                    return false;
+                for (size_t i = 0; i < x.events.size(); ++i) {
+                    const auto& p = x.events[i]; const auto& q = y.events[i];
+                    if (p.beatOffset != q.beatOffset || p.durationBeats != q.durationBeats
+                        || p.trackIndex != q.trackIndex || p.midiChannel != q.midiChannel
+                        || p.noteNumber != q.noteNumber || p.velocity != q.velocity)
+                        return false;
+                }
+            }
+            return true;
+        }
+        void updateHistoryButtons() {
+            undoButton.setEnabled(!undoHistory.empty());
+            redoButton.setEnabled(!redoHistory.empty());
+        }
         void markChanged() {
+            if (!sameStyleData(lastHistoryState, proc.styleParser)) {
+                undoHistory.push_back(lastHistoryState);
+                if (undoHistory.size() > 10) undoHistory.erase(undoHistory.begin());
+                redoHistory.clear();
+                lastHistoryState = proc.styleParser;
+            }
+            updateHistoryButtons();
             proc.recalculateAutomaticOctaveTransposition();
             proc.notifyStateChanged();
             if (changed) changed();
+        }
+        void refreshAfterHistoryRestore() {
+            lastHistoryState = proc.styleParser;
+            refreshProgram();
+            refreshList(true);
+            refreshSectionLength();
+            updateHistoryButtons();
+            proc.recalculateAutomaticOctaveTransposition();
+            proc.notifyStateChanged();
+            if (changed) changed();
+        }
+        void undo() {
+            if (undoHistory.empty()) return;
+            redoHistory.push_back(proc.styleParser);
+            if (redoHistory.size() > 10) redoHistory.erase(redoHistory.begin());
+            proc.styleParser = undoHistory.back();
+            undoHistory.pop_back();
+            refreshAfterHistoryRestore();
+        }
+        void redo() {
+            if (redoHistory.empty()) return;
+            undoHistory.push_back(proc.styleParser);
+            if (undoHistory.size() > 10) undoHistory.erase(undoHistory.begin());
+            proc.styleParser = redoHistory.back();
+            redoHistory.pop_back();
+            refreshAfterHistoryRestore();
         }
         void refreshProgram() {
             const int ch = juce::jlimit(1, 16, trackBox.getSelectedId());
@@ -1816,7 +1890,10 @@ private:
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
         juce::TextButton openButton, newButton, addSectionButton, removeSectionButton,
-            addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton;
+            addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
+            undoButton, redoButton;
+        std::vector<StyleParser> undoHistory, redoHistory;
+        StyleParser lastHistoryState;
         std::vector<size_t> visibleEvents;
         std::unique_ptr<juce::FileChooser> chooser;
     };
@@ -2253,7 +2330,7 @@ setResizable(true, true);
     registerShortcutButton(panicBtn, "transport.panic", "MIDI PANIC");
     for (int i = 0; i < 24; ++i)
         registerShortcutButton(styleEditButtons[static_cast<size_t>(i)],
-            "editor.style.track." + juce::String(i + 1), "STYLE EDITOR TRACK " + juce::String(i + 1));
+            "editor.style.track." + juce::String(i + 1), "STYLE EDITOR");
     registerShortcutButton(arrangerMixerBtn, "view.arrangerMixer", "ARRANGER MIXER");
     registerShortcutButton(soloSoundsBtn, "view.soloSounds", "SOLO SOUNDS");
     registerShortcutButton(chordModeButton, "mode.chord", "CHORD MODE");
@@ -3547,9 +3624,10 @@ void GalaxyHunterOneEditor::resized() {
     loadSelectedVstiBtn.setBounds(toScreen(1190.0f, topY, 90.0f, topH));
     loadDrumsVstiBtn.setBounds(toScreen(1288.0f, topY, 90.0f, topH));
     vstOptionsBtn.setBounds(toScreen(1386.0f, topY, 90.0f, topH));
-    globalTransposeLabel.setBounds(toScreen(1190.0f, 53.0f, 188.0f, 14.0f));
-    globalTransposeUpButton.setBounds(toScreen(1238.0f, 69.0f, 38.0f, 25.0f));
-    globalTransposeDownButton.setBounds(toScreen(1280.0f, 69.0f, 38.0f, 25.0f));
+    // Keep the complete Global Transpose control group in one row, immediately left of LOAD VST INSTRUMENTS.
+    globalTransposeLabel.setBounds(toScreen(970.0f, topY + 1.0f, 112.0f, 30.0f));
+    globalTransposeUpButton.setBounds(toScreen(1086.0f, topY + 2.0f, 34.0f, 28.0f));
+    globalTransposeDownButton.setBounds(toScreen(1124.0f, topY + 2.0f, 34.0f, 28.0f));
     skinButton.setBounds(toScreen(1500.0f, topY, 88.0f, 18.0f));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
