@@ -1601,7 +1601,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             const int monitorChannel = juce::jlimit(1, 16, styleRecordChannel.load());
             const int monitorTrack = 8 + monitorChannel - 1;
             auto monitorMessage = message;
-            if (monitorMessage.isChannelMessage())
+            if (monitorMessage.getChannel() > 0)
                 monitorMessage.setChannel(monitorChannel);
             styleRecordMonitorMidi[static_cast<size_t>(monitorTrack)].addEvent(
                 monitorMessage, metadata.samplePosition);
@@ -2272,7 +2272,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     const auto msg = metadata.getMessage();
                     const int pos = metadata.samplePosition;
                     slotMidi.addEvent(msg, pos);
-                    if (msg.isChannelMessage() && msg.getChannel() != 1) {
+                    if (msg.getChannel() > 0 && msg.getChannel() != 1) {
                         auto ch1Msg = msg;
                         ch1Msg.setChannel(1);
                         slotMidi.addEvent(ch1Msg, pos);
