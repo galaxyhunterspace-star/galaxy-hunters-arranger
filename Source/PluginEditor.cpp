@@ -581,8 +581,10 @@ juce::Font Pa1000LookAndFeel::getComboBoxFont(juce::ComboBox& comboBox) {
 
 VstiStatusWindow::Content::Content(GalaxyHunterOneProcessor& proc,
                                    std::function<juce::String(int)> trackNameProvider)
-    : processor(proc), getTrackName(std::move(trackNameProvider)) {
-    startTimerHz(2);
+    : processor(proc), getTrackName(std::move(trackNameProvider)) {}
+void VstiStatusWindow::Content::setMonitoring(bool shouldMonitor) {
+    if (shouldMonitor) startTimerHz(2);
+    else stopTimer();
 }
 void VstiStatusWindow::Content::timerCallback() { repaint(); }
 void VstiStatusWindow::Content::paint(juce::Graphics& g) {
@@ -640,6 +642,10 @@ VstiStatusWindow::VstiStatusWindow(GalaxyHunterOneProcessor& proc, Pa1000LookAnd
     centreWithSize(780, 530);
 }
 void VstiStatusWindow::closeButtonPressed() { setVisible(false); }
+void VstiStatusWindow::visibilityChanged() {
+    if (content != nullptr)
+        content->setMonitoring(isVisible());
+}
 void VstiStatusWindow::refresh() { if (content != nullptr) content->repaint(); }
 
 VstPathsOptionsWindow::VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc,
