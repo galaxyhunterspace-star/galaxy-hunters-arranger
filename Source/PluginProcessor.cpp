@@ -1154,11 +1154,13 @@ void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionI
     styleRecordQuantizeId.store(juce::jlimit(1, 7, quantizeId));
     styleRecordCountInBars.store(juce::jlimit(0, 2, countInBars));
     styleRecordCountInElapsed.store(0.0);
-    styleRecordCountingIn.store(false);
     styleRecordBeat.store(0.0);
     styleRecordRead.store(styleRecordWrite.load());
-    styleRecordActive.store(false);
-    styleRecordArmed.store(true);
+    const int countIn = juce::jlimit(0, 2, countInBars);
+    styleRecordCountingIn.store(countIn > 0);
+    styleRecordActive.store(countIn == 0);
+    styleMetronomeEnabled.store(true);
+    styleRecordArmed.store(false);
 }
 
 void GalaxyHunterOneProcessor::stopStyleRecording() {
@@ -1606,17 +1608,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             styleRecordMonitorMidi[static_cast<size_t>(monitorTrack)].addEvent(
                 monitorMessage, metadata.samplePosition);
 
-            if (message.isNoteOnOrOff()) {
-                if (message.isNoteOn() && styleRecordArmed.exchange(false)) {
-                    styleRecordCountInElapsed.store(0.0);
-                    if (styleRecordCountInBars.load() > 0) {
-                        styleRecordCountingIn.store(true);
-                    } else {
-                        styleRecordActive.store(true);
-                        styleRecordBeat.store(0.0);
-                    }
-                }
-                if (styleRecordActive.load()) {
+            if (message.isNoteOnOrOff() && styleRecordActive.load()) {
                     const auto write = styleRecordWrite.load(std::memory_order_relaxed);
                     const auto read = styleRecordRead.load(std::memory_order_acquire);
                     if (write - read < styleRecordQueue.size()) {
@@ -1628,7 +1620,6 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                         };
                         styleRecordWrite.store(write + 1, std::memory_order_release);
                     }
-                }
             }
         }
         if (!consumed)
