@@ -2068,11 +2068,23 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
     }
 
-    // Recreate saved plug-ins automatically. The description XML contains the exact
-    // format, UID and module path, so this does not depend on the user pressing either
-    // batch-load button or rescanning the plug-in list first.
+    // Restore only the style-channel slots handled by the two batch-load buttons.
+    // The eight live/solo slots (0-7) are not part of Load VSTi Instruments / Drums.
+    // Also skip MIDI channels that are not used by the restored style, so opening a
+    // project does not instantiate a plug-in in every one of the 24 host slots.
+    std::array<bool, 16> activeStyleChannels{};
+    for (const auto& section : styleParser.sections) {
+        for (const auto& event : section.events) {
+            if (event.midiChannel >= 1 && event.midiChannel <= 16)
+                activeStyleChannels[static_cast<size_t>(event.midiChannel - 1)] = true;
+        }
+    }
+
     lastPluginError.clear();
-    for (int i = 0; i < 24; ++i) {
+    for (int channel = 0; channel < 16; ++channel) {
+        if (!activeStyleChannels[static_cast<size_t>(channel)])
+            continue;
+        const int i = 8 + channel;
         juce::String savedName, savedIdentifier, savedDescriptionXml;
         {
             const juce::ScopedLock pluginLock(pluginInstanceLock);
