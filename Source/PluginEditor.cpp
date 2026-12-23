@@ -3080,7 +3080,9 @@ void GalaxyHunterOneEditor::openVstOptionsDialog() {
 
 void GalaxyHunterOneEditor::openPluginEditorForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
-    auto* plugin = processor.tracks[trackIndex].pluginInstance.get();
+    auto& track = processor.tracks[static_cast<size_t>(trackIndex)];
+    const juce::ScopedLock useLock(track.pluginUseLock);
+    auto* plugin = track.pluginInstance.get();
     if (plugin == nullptr) return;
     if (pluginEditorWindows[trackIndex] == nullptr) {
         juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
@@ -3215,8 +3217,11 @@ void GalaxyHunterOneEditor::applyPluginToInstrumentTracks(const juce::PluginDesc
 void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     juce::PopupMenu menu;
-    const bool hasPlugin = processor.tracks[trackIndex].pluginInstance != nullptr;
-    menu.addItem(1, "Built-in sound (INT)", true, !hasPlugin);
+    const bool hasPlugin = processor.isPluginLoadedForTrack(trackIndex);
+    const auto assignedName = processor.tracks[trackIndex].hostedPluginName;
+    const auto assignedIdentifier = processor.tracks[trackIndex].hostedPluginIdentifier;
+    const bool hasAssignment = assignedName != "INT" || assignedIdentifier.isNotEmpty();
+    menu.addItem(1, "Built-in sound (INT)", true, !hasAssignment);
     menu.addItem(3, "Open instrument window", hasPlugin);
     menu.addSeparator();
     std::vector<juce::PluginDescription> descs;
@@ -3231,7 +3236,9 @@ void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
     for (size_t index = 0; index < descs.size(); ++index) {
         const auto& desc = descs[index];
         const int id = 100 + static_cast<int>(index);
-        menu.addItem(id, desc.name + " [" + desc.pluginFormatName + "]", true, processor.tracks[trackIndex].hostedPluginName == desc.name && hasPlugin);
+        const bool selectedAssignment = assignedIdentifier.isNotEmpty()
+            ? assignedIdentifier == desc.createIdentifierString() : assignedName == desc.name;
+        menu.addItem(id, desc.name + " [" + desc.pluginFormatName + "]", true, selectedAssignment);
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pluginSelectButtons[trackIndex]),
         [this, trackIndex, descs = std::move(descs)](int result) {
