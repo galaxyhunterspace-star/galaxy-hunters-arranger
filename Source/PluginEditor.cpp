@@ -1020,20 +1020,25 @@ private:
             const double gridStep = snapInterval > 0.0 ? snapInterval : 0.25;
             for (double beat = 0.0; beat <= visibleBeats + 1.0e-6; beat += gridStep) {
                 const int x = keyWidth + juce::roundToInt(beat * beatWidth);
-                const double barPosition = beat / beatsPerBar;
-                const bool bar = std::abs(barPosition - std::round(barPosition)) < 1.0e-5;
-                const bool quarterBeat = std::abs(beat - std::round(beat)) < 1.0e-5;
-                g.setColour(bar ? juce::Colour(0xff607487)
-                    : (quarterBeat ? juce::Colour(0xff344553) : juce::Colour(0xff243441)));
+                g.setColour(juce::Colour(0xff243441));
                 g.drawVerticalLine(x, 0.0f, static_cast<float>(getHeight()));
-                if (bar) {
-                    const int barNumber = juce::roundToInt(barPosition) + 1;
-                    g.setColour(juce::Colour(0xffd5e5f4));
-                    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-                    g.drawText("BAR " + juce::String(barNumber), x + 4, 2,
-                        juce::jmax(20, juce::roundToInt(beatsPerBar * beatWidth) - 8),
-                        headerHeight - 4, juce::Justification::centredLeft);
-                }
+            }
+            for (int beat = 0; beat <= juce::roundToInt(std::ceil(visibleBeats)); ++beat) {
+                const int x = keyWidth + beat * beatWidth;
+                g.setColour(juce::Colour(0xff344553));
+                g.drawVerticalLine(x, 0.0f, static_cast<float>(getHeight()));
+            }
+            const int visibleBars = juce::jmax(0, static_cast<int>(std::floor(visibleBeats / beatsPerBar)));
+            for (int bar = 0; bar <= visibleBars; ++bar) {
+                const double barBeat = bar * beatsPerBar;
+                const int x = keyWidth + juce::roundToInt(barBeat * beatWidth);
+                g.setColour(juce::Colour(0xff607487));
+                g.drawVerticalLine(x, 0.0f, static_cast<float>(getHeight()));
+                g.setColour(juce::Colour(0xffd5e5f4));
+                g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+                g.drawText("BAR " + juce::String(bar + 1), x + 4, 2,
+                    juce::jmax(20, juce::roundToInt(beatsPerBar * beatWidth) - 8),
+                    headerHeight - 4, juce::Justification::centredLeft);
             }
 
             auto* events = getEvents ? getEvents() : nullptr;
@@ -1582,19 +1587,9 @@ private:
             const std::pair<int, int> signatures[] = {
                 {2,4},{3,4},{4,4},{5,4},{6,4},{2,2},{3,8},{5,8},{6,8},{7,8},{9,8},{12,8},{8,6},{4,16}
             };
-            for (int i = 0; i < static_cast<int>(std::size(signatures)); ++i)
+            for (int i = 0; i < static_cast<int>(sizeof(signatures) / sizeof(signatures[0])); ++i)
                 timeSignatureBox.addItem(juce::String(signatures[i].first) + "/" + juce::String(signatures[i].second), i + 1);
-            auto selectTimeSignature = [this]() {
-                for (int id = 1; id <= timeSignatureBox.getNumItems(); ++id) {
-                    if (timeSignatureBox.getItemText(id - 1) == juce::String(proc.styleParser.timeSigNum)
-                        + "/" + juce::String(proc.styleParser.timeSigDen)) {
-                        timeSignatureBox.setSelectedId(id, juce::dontSendNotification);
-                        return;
-                    }
-                }
-                timeSignatureBox.setSelectedId(3, juce::dontSendNotification);
-            };
-            selectTimeSignature();
+            refreshTimeSignatureBox();
             timeSignatureBox.setTooltip("Time signature — changes the bar length and Piano Roll grid");
             timeSignatureBox.onChange = [this]() {
                 const auto value = timeSignatureBox.getText();
@@ -1813,6 +1808,7 @@ private:
                 proc.styleParser = StyleParser{};
                 proc.styleParser.tempoBPM = proc.tempoBPM.load();
                 proc.styleParser.sections[static_cast<size_t>(SectionType::MainA)].present = true;
+                refreshTimeSignatureBox();
                 proc.loadedStyleName = "New Style";
                 proc.loadedStylePath.clear();
                 sectionBox.setSelectedId(static_cast<int>(SectionType::MainA) + 1, juce::sendNotification);
@@ -2153,6 +2149,7 @@ private:
         void refreshAfterHistoryRestore() {
             lastHistoryState = proc.styleParser;
             refreshProgram();
+            refreshTimeSignatureBox();
             refreshList(true);
             refreshSectionLength();
             updateHistoryButtons();
@@ -2208,6 +2205,18 @@ private:
             if (selectFirst) centerNotesInView();
         }
         void clearFields(){beatEditor.clear();durationEditor.clear();noteEditor.clear();velocityEditor.clear();}
+        void refreshTimeSignatureBox() {
+            const juce::String current = juce::String(proc.styleParser.timeSigNum)
+                + "/" + juce::String(proc.styleParser.timeSigDen);
+            for (int id = 1; id <= timeSignatureBox.getNumItems(); ++id) {
+                if (timeSignatureBox.getItemText(id - 1) == current) {
+                    timeSignatureBox.setSelectedId(id, juce::dontSendNotification);
+                    return;
+                }
+            }
+            timeSignatureBox.addItem(current, 1000);
+            timeSignatureBox.setSelectedId(1000, juce::dontSendNotification);
+        }
         void refreshPianoRollSize(){
             pianoRoll.setSectionBarsAndSignature(
                 proc.styleParser.sections[(size_t)selectedSection()].lengthBars,
@@ -2267,7 +2276,7 @@ private:
                                 }
                         }
                         sectionBox.setSelectedId(firstAvailable + 1, juce::sendNotification);
-                        refreshProgram(); refreshList(true); refreshSectionLength(); markChanged();
+                        refreshProgram(); refreshTimeSignatureBox(); refreshList(true); refreshSectionLength(); markChanged();
                     } else {
                         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                             "STYLE LOAD FAILED", proc.styleParser.lastDiagnostic);
