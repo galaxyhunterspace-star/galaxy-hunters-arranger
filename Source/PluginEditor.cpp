@@ -2146,7 +2146,6 @@ setResizable(true, true);
         pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginOpenButtons[i]);
         styleEditButtons[i].setButtonText("STYLE EDITOR");
-        styleEditButtons[i].setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
         styleEditButtons[i].setTooltip("Open STYLE EDITOR for this style MIDI channel");
         styleEditButtons[i].onClick = [this, i]() { const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)]; if (sourceIndex >= 8 && sourceIndex <= 23) openStyleEditorWindow(sourceIndex - 8 + 1); };
         addAndMakeVisible(styleEditButtons[i]);
@@ -2581,11 +2580,15 @@ void GalaxyHunterOneEditor::rebuildMidiShortcutMap() {
 
 void GalaxyHunterOneEditor::openShortcutAssignment(juce::Button* button) {
     if (button == nullptr || shortcutAssignmentOpen) return;
-    auto found = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
+    const auto found = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
         [button](const ShortcutBinding& item) { return item.button == button; });
     if (found == shortcutBindings.end()) return;
+
+    const int bindingIndex = static_cast<int>(std::distance(shortcutBindings.begin(), found));
     shortcutAssignmentOpen = true;
-    juce::AlertWindow dialog("ADD KEYBOARD SHORTCUT",
+    juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
+
+    auto* dialog = new juce::AlertWindow("ADD KEYBOARD SHORTCUT",
         "Enter a key or combination (for example Ctrl+Space, Alt+F1 or Shift+M).\n"
         "Leave empty to remove the computer-key shortcut. MIDI note: "
         + (found->midiNote >= 0 ? juce::String(found->midiNote) : juce::String("not assigned")),
@@ -2593,74 +2596,84 @@ void GalaxyHunterOneEditor::openShortcutAssignment(juce::Button* button) {
     juce::String current;
     if (found->keyCode != 0)
         current = juce::KeyPress(found->keyCode, juce::ModifierKeys(found->modifiers), 0).getTextDescription();
-    dialog.addTextEditor("shortcut", current, "Shortcut");
-    dialog.addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    dialog.addButton("LEARN MIDI KEY", 2);
-    dialog.addButton("CLEAR MIDI", 3);
-    dialog.addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    const int dialogResult = dialog.runModalLoop();
-    if (dialogResult == 3) {
-        found->midiNote = -1;
-        rebuildMidiShortcutMap();
-        saveShortcutBindings();
-    }
-    if (dialogResult == 2) {
-        pendingMidiShortcutBindingIndex = static_cast<int>(std::distance(shortcutBindings.begin(), found));
-        processor.midiShortcutLearnAction.store(pendingMidiShortcutBindingIndex);
-        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
-            "MIDI SHORTCUT LEARN", "Play one key on your MIDI keyboard now. That note will trigger "
-            + found->label + " and will be removed from the arranger note stream.");
-    }
-    if (dialogResult == 1) {
-        const auto description = dialog.getTextEditorContents("shortcut").trim();
-        if (description.isEmpty()) {
-            found->keyCode = 0;
-            found->modifiers = 0;
-            saveShortcutBindings();
-        } else {
-            juce::StringArray tokens;
-            tokens.addTokens(description, "+", "");
-            tokens.trim();
-            tokens.removeEmptyStrings();
-            int modifiers = 0;
-            int keyCode = 0;
-            for (const auto& raw : tokens) {
-                const auto token = raw.toUpperCase();
-                if (token == "CTRL" || token == "CONTROL") modifiers |= juce::ModifierKeys::ctrlModifier;
-                else if (token == "SHIFT") modifiers |= juce::ModifierKeys::shiftModifier;
-                else if (token == "ALT") modifiers |= juce::ModifierKeys::altModifier;
-                else if (token == "CMD" || token == "COMMAND") modifiers |= juce::ModifierKeys::commandModifier;
-                else if (token == "SPACE") keyCode = juce::KeyPress::spaceKey;
-                else if (token == "ENTER" || token == "RETURN") keyCode = juce::KeyPress::returnKey;
-                else if (token == "TAB") keyCode = juce::KeyPress::tabKey;
-                else if (token == "ESC" || token == "ESCAPE") keyCode = juce::KeyPress::escapeKey;
-                else if (token.length() == 1)
-                    keyCode = static_cast<int>(juce::CharacterFunctions::toLowerCase(token[0]));
-                else if (token.startsWith("F")) {
-                    const int fn = token.substring(1).getIntValue();
-                    if (fn >= 1 && fn <= 12) keyCode = juce::KeyPress::F1Key + fn - 1;
-                }
+    dialog->addTextEditor("shortcut", current, "Shortcut");
+    dialog->addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog->addButton("LEARN MIDI KEY", 2);
+    dialog->addButton("CLEAR MIDI", 3);
+    dialog->addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+        [safeThis, dialog, bindingIndex](int dialogResult) {
+            if (safeThis == nullptr) return;
+            if (bindingIndex < 0 || bindingIndex >= static_cast<int>(safeThis->shortcutBindings.size())) {
+                safeThis->shortcutAssignmentOpen = false;
+                return;
             }
-            if (keyCode == 0) {
-                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                    "SHORTCUT NOT ASSIGNED", "Use a single key or a combination such as Ctrl+Space.");
-            } else {
-                const auto conflict = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
-                    [&](const ShortcutBinding& item) {
-                        return &item != &(*found) && item.keyCode == keyCode && item.modifiers == modifiers;
-                    });
-                if (conflict != shortcutBindings.end()) {
-                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                        "SHORTCUT CONFLICT", "This shortcut is already assigned to " + conflict->label + ".");
+
+            auto& binding = safeThis->shortcutBindings[static_cast<size_t>(bindingIndex)];
+            if (dialogResult == 3) {
+                binding.midiNote = -1;
+                safeThis->rebuildMidiShortcutMap();
+                safeThis->saveShortcutBindings();
+            }
+            if (dialogResult == 2) {
+                safeThis->pendingMidiShortcutBindingIndex = bindingIndex;
+                safeThis->processor.midiShortcutLearnAction.store(bindingIndex);
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+                    "MIDI SHORTCUT LEARN", "Play one key on your MIDI keyboard now. That note will trigger "
+                    + binding.label + " and will be removed from the arranger note stream.");
+            }
+            if (dialogResult == 1) {
+                const auto description = dialog->getTextEditorContents("shortcut").trim();
+                if (description.isEmpty()) {
+                    binding.keyCode = 0;
+                    binding.modifiers = 0;
+                    safeThis->saveShortcutBindings();
                 } else {
-                    found->keyCode = keyCode;
-                    found->modifiers = modifiers;
-                    saveShortcutBindings();
+                    juce::StringArray tokens;
+                    tokens.addTokens(description, "+", "");
+                    tokens.trim();
+                    tokens.removeEmptyStrings();
+                    int modifiers = 0;
+                    int keyCode = 0;
+                    for (const auto& raw : tokens) {
+                        const auto token = raw.toUpperCase();
+                        if (token == "CTRL" || token == "CONTROL") modifiers |= juce::ModifierKeys::ctrlModifier;
+                        else if (token == "SHIFT") modifiers |= juce::ModifierKeys::shiftModifier;
+                        else if (token == "ALT") modifiers |= juce::ModifierKeys::altModifier;
+                        else if (token == "CMD" || token == "COMMAND") modifiers |= juce::ModifierKeys::commandModifier;
+                        else if (token == "SPACE") keyCode = juce::KeyPress::spaceKey;
+                        else if (token == "ENTER" || token == "RETURN") keyCode = juce::KeyPress::returnKey;
+                        else if (token == "TAB") keyCode = juce::KeyPress::tabKey;
+                        else if (token == "ESC" || token == "ESCAPE") keyCode = juce::KeyPress::escapeKey;
+                        else if (token.length() == 1)
+                            keyCode = static_cast<int>(juce::CharacterFunctions::toLowerCase(token[0]));
+                        else if (token.startsWith("F")) {
+                            const int fn = token.substring(1).getIntValue();
+                            if (fn >= 1 && fn <= 12) keyCode = juce::KeyPress::F1Key + fn - 1;
+                        }
+                    }
+                    if (keyCode == 0) {
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                            "SHORTCUT NOT ASSIGNED", "Use a single key or a combination such as Ctrl+Space.");
+                    } else {
+                        const auto conflict = std::find_if(safeThis->shortcutBindings.begin(), safeThis->shortcutBindings.end(),
+                            [&](const ShortcutBinding& item) {
+                                return &item != &binding && item.keyCode == keyCode && item.modifiers == modifiers;
+                            });
+                        if (conflict != safeThis->shortcutBindings.end()) {
+                            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                "SHORTCUT CONFLICT", "This shortcut is already assigned to " + conflict->label + ".");
+                        } else {
+                            binding.keyCode = keyCode;
+                            binding.modifiers = modifiers;
+                            safeThis->saveShortcutBindings();
+                        }
+                    }
                 }
             }
-        }
-    }
-    shortcutAssignmentOpen = false;
+            safeThis->shortcutAssignmentOpen = false;
+        }), true);
 }
 
 void GalaxyHunterOneEditor::mouseMove(const juce::MouseEvent& e) {
@@ -3297,19 +3310,22 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
     if (vx < 1435.0f || vx > 1505.0f || vy < 445.0f || vy > 490.0f) return;
-    juce::AlertWindow dialog("Set tempo", "Enter tempo in BPM (40-260).",
-                             juce::AlertWindow::NoIcon, this);
-    dialog.addTextEditor("bpm", juce::String(juce::roundToInt(processor.tempoBPM.load())), "BPM");
-    dialog.addButton("APPLY", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    dialog.addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    if (dialog.runModalLoop() == 1) {
-        const double bpm = dialog.getTextEditorContents("bpm").getDoubleValue();
-        if (std::isfinite(bpm) && bpm >= 40.0 && bpm <= 260.0)
-            tempoSlider.setValue(bpm, juce::sendNotification);
-        else
-            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                "INVALID TEMPO", "Enter a tempo from 40 to 260 BPM.");
-    }
+    juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
+    auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
+                                         juce::AlertWindow::NoIcon, this);
+    dialog->addTextEditor("bpm", juce::String(juce::roundToInt(processor.tempoBPM.load())), "BPM");
+    dialog->addButton("APPLY", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog->addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+        [safeThis, dialog](int result) {
+            if (safeThis == nullptr || result != 1) return;
+            const double bpm = dialog->getTextEditorContents("bpm").getDoubleValue();
+            if (std::isfinite(bpm) && bpm >= 40.0 && bpm <= 260.0)
+                safeThis->tempoSlider.setValue(bpm, juce::sendNotification);
+            else
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                    "INVALID TEMPO", "Enter a tempo from 40 to 260 BPM.");
+        }), true);
 }
 
 void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
