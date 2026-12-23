@@ -1795,7 +1795,7 @@ private:
             recordHadChanges = true;
         }
         void timerCallback() override {
-            StyleRecordEvent event;
+            GalaxyHunterOneProcessor::StyleRecordEvent event;
             while (proc.popStyleRecordEvent(event)) {
                 if (event.type == 1) {
                     activeRecordedNotes[static_cast<size_t>(event.note)] = event.beat;
