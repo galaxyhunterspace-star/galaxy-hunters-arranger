@@ -41,7 +41,7 @@ struct HostedTrackSlot {
     double recordedMidiOriginSeconds = -1.0;
 };
 
-class GalaxyHunterOneProcessor : public juce::AudioProcessor {
+class GalaxyHunterOneProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     GalaxyHunterOneProcessor();
     ~GalaxyHunterOneProcessor() override;
@@ -201,6 +201,8 @@ private:
     juce::ThreadPool pluginLoadThread{ 1 };
     juce::ThreadPool pluginScanThread{ 1 };
     std::atomic<bool> shuttingDown{false};
+    std::atomic<bool> audioDevicePrepared{false};
+    std::atomic<bool> pluginRestoreRequested{false};
     std::array<std::atomic<std::uint64_t>, 24> pluginLoadGeneration{};
     std::array<std::atomic<bool>, 24> pluginLoading{};
 
@@ -223,4 +225,5 @@ private:
     void triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn);
     int transposeNoteSTT(int note, int channel, int trackIndex) const;
     void advanceSectionAtBarBoundary();
+    void timerCallback() override;
 };
