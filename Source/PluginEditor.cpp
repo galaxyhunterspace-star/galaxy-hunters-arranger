@@ -1132,7 +1132,8 @@ private:
                 events->push_back(duplicate);
                 selectedEvent = static_cast<int>(events->size()) - 1;
                 selectedEvents.clear(); selectedEvents.insert(selectedEvent);
-                dragging = true; dragChanged = true; dragMode = DragMode::Move;
+                dragging = true; dragChanged = true; ctrlDuplicating = true;
+                dragMode = DragMode::Move;
                 dragStart = e.position; originalEvent = duplicate;
                 dragOriginalEvents.clear(); dragOriginalEvents.emplace_back(selectedEvent, duplicate);
                 if (onSelection) onSelection(selectedEvent);
@@ -1202,7 +1203,7 @@ private:
 
         void mouseDrag(const juce::MouseEvent& e) override {
             auto* events = getEvents ? getEvents() : nullptr;
-            if (tool != Tool::Select || events == nullptr) return;
+            if ((tool != Tool::Select && !ctrlDuplicating) || events == nullptr) return;
             if (lassoSelecting) {
                 const float left = juce::jmin(lassoStart.x, e.position.x);
                 const float top = juce::jmin(lassoStart.y, e.position.y);
@@ -1262,6 +1263,7 @@ private:
             const bool commitDrag = dragging && dragChanged;
             dragging = false;
             dragChanged = false;
+            ctrlDuplicating = false;
             lassoSelecting = false;
             lassoRect = {};
             dragOriginalEvents.clear();
@@ -1321,6 +1323,7 @@ private:
         DragMode dragMode = DragMode::Move;
         bool dragging = false;
         bool dragChanged = false;
+        bool ctrlDuplicating = false;
         juce::Point<float> dragStart;
         StyleEvent originalEvent;
     };
