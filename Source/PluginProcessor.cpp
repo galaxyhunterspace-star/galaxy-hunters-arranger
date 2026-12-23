@@ -1146,7 +1146,7 @@ void GalaxyHunterOneProcessor::queueStylePreviewNote(int midiChannel, int midiNo
     stylePreviewMidi[static_cast<size_t>(trackIndex)].addEvent(message, 0);
 }
 
-void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionIndex, bool replaceMode, int quantizeId, int countInBars) {
+void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionIndex, bool replaceMode, int quantizeId, int countInBars, bool waitForFirstKey) {
     stopStylePlayback();
     styleRecordChannel.store(juce::jlimit(1, 16, midiChannel));
     styleRecordSection.store(juce::jlimit(0, kStyleSectionCount - 1, sectionIndex));
@@ -1156,18 +1156,21 @@ void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionI
     styleRecordCountInElapsed.store(0.0);
     styleRecordBeat.store(0.0);
     styleRecordRead.store(styleRecordWrite.load());
-    // REC starts the metronome/count-in immediately; MIDI input only supplies notes to record.
-    const int countIn = juce::jlimit(0, 2, countInBars);
+    // REC starts the metronome immediately. In first-key mode the first MIDI note
+    // establishes beat zero and is captured as the first recorded note.
+    styleRecordWaitForFirstKey.store(waitForFirstKey);
+    const int countIn = waitForFirstKey ? 0 : juce::jlimit(0, 2, countInBars);
     styleRecordCountingIn.store(countIn > 0);
-    styleRecordActive.store(countIn == 0);
+    styleRecordActive.store(countIn == 0 && !waitForFirstKey);
     styleMetronomeEnabled.store(true);
-    styleRecordArmed.store(false);
+    styleRecordArmed.store(waitForFirstKey && countIn == 0);
 }
 
 void GalaxyHunterOneProcessor::stopStyleRecording() {
     styleRecordArmed.store(false);
     styleRecordActive.store(false);
     styleRecordCountingIn.store(false);
+    styleRecordWaitForFirstKey.store(false);
 }
 
 void GalaxyHunterOneProcessor::startStylePlayback(int midiChannel, int sectionIndex) {
@@ -1609,6 +1612,13 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             styleRecordMonitorMidi[static_cast<size_t>(monitorTrack)].addEvent(
                 monitorMessage, metadata.samplePosition);
 
+            // In FIRST KEY mode, start the take on the first Note On and make that
+            // exact MIDI event beat zero. The first note is then recorded normally.
+            if (styleRecordArmed.load() && message.isNoteOn()) {
+                styleRecordBeat.store(-metadata.samplePosition * inputBeatsPerSample);
+                styleRecordActive.store(true);
+                styleRecordArmed.store(false);
+            }
             if (message.isNoteOnOrOff() && styleRecordActive.load()) {
                     const auto write = styleRecordWrite.load(std::memory_order_relaxed);
                     const auto read = styleRecordRead.load(std::memory_order_acquire);
@@ -2374,7 +2384,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         styleRecordCountInElapsed.store(elapsed);
         if (elapsed >= target) {
             styleRecordCountingIn.store(false);
-            styleRecordActive.store(true);
+            const bool waitForFirstKey = styleRecordWaitForFirstKey.load();
+            styleRecordActive.store(!waitForFirstKey);
+            styleRecordArmed.store(waitForFirstKey);
             styleRecordBeat.store(0.0);
         }
     }
