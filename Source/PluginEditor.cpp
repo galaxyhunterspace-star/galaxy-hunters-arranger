@@ -2984,6 +2984,7 @@ GalaxyHunterOneEditor::~GalaxyHunterOneEditor() {
     styleEditorWindow.reset();
     for (auto& window : pluginEditorWindows) window.reset();
     optionsWindow.reset();
+    updateHostedPluginResidency();
     setLookAndFeel(nullptr);
     // Release decoded skin bitmaps before the editor's native peer is destroyed.
     // Avoid leaving graphics resources for static DLL-detach cleanup.
@@ -3512,6 +3513,93 @@ int GalaxyHunterOneEditor::getBoundTrackForSlot(int slotIndex) const {
     return juce::jlimit(0, 7, processor.soloZoneTrack[static_cast<size_t>(layer)].load());
 }
 
+void GalaxyHunterOneEditor::updateHostedPluginResidency() {
+    if (processor.shuttingDown.load() || processor.pluginRestoreRequested.load()
+        || processor.isScanningPlugins.load())
+        return;
+
+    std::array<bool, 24> requiredTracks{};
+
+    // Keep every arranger channel that contains notes in any style section,
+    // not just the currently selected section or the notes sounding right now.
+    for (const auto& section : processor.styleParser.sections) {
+        for (const auto& event : section.events) {
+            const int channel = juce::jlimit(0, 15, event.midiChannel - 1);
+            requiredTracks[static_cast<size_t>(8 + channel)] = true;
+        }
+    }
+
+    // Enabled Solo Sounds layers retain their configured instrument slots.
+    for (int layer = 0; layer < 3; ++layer) {
+        if (!processor.soloLayerEnabled[static_cast<size_t>(layer)].load())
+            continue;
+        const int trackIndex = juce::jlimit(
+            0, 7, processor.soloZoneTrack[static_cast<size_t>(layer)].load());
+        requiredTracks[static_cast<size_t>(trackIndex)] = true;
+    }
+
+    // Protect live/recorded routes and tracks explicitly soloed in the mixer.
+    for (int trackIndex = 0; trackIndex < 24; ++trackIndex) {
+        if (processor.tracks[static_cast<size_t>(trackIndex)].recordArmed.load()
+            || processor.tracks[static_cast<size_t>(trackIndex)].solo.load())
+            requiredTracks[static_cast<size_t>(trackIndex)] = true;
+    }
+    const int liveTrack = processor.liveInputTrack.load();
+    if (liveTrack >= 0 && liveTrack < 8)
+        requiredTracks[static_cast<size_t>(liveTrack)] = true;
+
+    if (processor.isStyleRecordArmedOrActive()) {
+        const int channel = juce::jlimit(1, 16, processor.styleRecordChannel.load());
+        requiredTracks[static_cast<size_t>(8 + channel - 1)] = true;
+    }
+    if (processor.isStylePlaybackActive()) {
+        const int channel = juce::jlimit(1, 16, processor.stylePlaybackChannel.load());
+        requiredTracks[static_cast<size_t>(8 + channel - 1)] = true;
+    }
+
+    // The Style Editor may be used to add the first note to an otherwise empty
+    // channel. While it is visible, retain all arranger slots so the user can
+    // audition or record any of them without an unload/reload race.
+    if (styleEditorWindow != nullptr && styleEditorWindow->isVisible()) {
+        for (int trackIndex = 8; trackIndex < 24; ++trackIndex)
+            requiredTracks[static_cast<size_t>(trackIndex)] = true;
+    }
+
+    // A hosted editor owns a direct reference to its VSTi. Keep that instance
+    // alive even when its window is temporarily hidden.
+    for (int trackIndex = 0; trackIndex < 24; ++trackIndex) {
+        if (pluginEditorWindows[static_cast<size_t>(trackIndex)] != nullptr)
+            requiredTracks[static_cast<size_t>(trackIndex)] = true;
+    }
+
+    bool unloadedAny = false;
+    bool anyLoading = false;
+    for (int trackIndex = 0; trackIndex < 24; ++trackIndex) {
+        const bool loading = processor.isPluginLoadingForTrack(trackIndex);
+        anyLoading = anyLoading || loading;
+        if (!requiredTracks[static_cast<size_t>(trackIndex)] && !loading
+            && processor.isPluginLoadedForTrack(trackIndex)) {
+            unloadedAny = processor.unloadPluginInstanceForTrack(trackIndex) || unloadedAny;
+        }
+    }
+    if (unloadedAny)
+        processor.notifyStateChanged();
+
+    const int liveCount = processor.getLoadedHostedPluginCount();
+    const int storedCount = processor.getStoredUnloadedPluginCount();
+    scanStatusLabel.setTooltip(
+        "LIVE VSTi INSTANCES: " + juce::String(liveCount) + "/24\n"
+        + "SAVED ASSIGNMENTS, UNLOADED: " + juce::String(storedCount) + "\n"
+        + "The saved instrument identity and patch state are retained.");
+
+    if (!anyLoading) {
+        const auto status = "VSTi LIVE: " + juce::String(liveCount) + "/24"
+            + " | STORED / UNLOADED: " + juce::String(storedCount);
+        if (scanStatusLabel.getText() != status)
+            scanStatusLabel.setText(status, juce::dontSendNotification);
+    }
+}
+
 void GalaxyHunterOneEditor::timerCallback() {
     const int learnedMidiNote = processor.learnedMidiShortcutNote.exchange(-1);
     if (learnedMidiNote >= 0 && pendingMidiShortcutBindingIndex >= 0
@@ -3539,6 +3627,7 @@ void GalaxyHunterOneEditor::timerCallback() {
     }
     const int transparency = juce::jlimit(0, 50, processor.windowTransparencyPercent.load());
     setAlpha(1.0f - static_cast<float>(transparency) / 100.0f);
+    updateHostedPluginResidency();
     // Tempo-following beat display for the rhythm/transition monitor.
     static double beatClockMs = 0.0;
     static int beatCount = 1;
@@ -3586,8 +3675,8 @@ void GalaxyHunterOneEditor::timerCallback() {
         const bool percussion = sourceIndex >= 8 && sourceIndex <= 23
             ? processor.styleParser.isPercussionChannel(sourceIndex - 8 + 1) : slot < 2;
         const int track = getBoundTrackForSlot(slot);
-        if (percussion) { hasDrumTracks = true; if (processor.tracks[track].pluginInstance == nullptr) drumsReady = false; }
-        else if (processor.tracks[track].pluginInstance == nullptr) melodyReady = false;
+        if (percussion) { hasDrumTracks = true; if (!processor.isPluginLoadedForTrack(track)) drumsReady = false; }
+        else if (!processor.isPluginLoadedForTrack(track)) melodyReady = false;
     }
     drumsReady = drumsReady && hasDrumTracks;
     const bool styleReady = processor.loadedStylePath.isNotEmpty();
@@ -3622,12 +3711,19 @@ void GalaxyHunterOneEditor::timerCallback() {
     const int activeCount = getActiveStyleTrackCount() + 3;
     for (int i = 0; i < activeCount; ++i) {
         const int trk = getBoundTrackForSlot(i);
-        const bool hasPlugin = processor.tracks[trk].pluginInstance != nullptr;
+        const bool hasPlugin = processor.isPluginLoadedForTrack(trk);
+        const bool isLoading = processor.isPluginLoadingForTrack(trk);
+        const auto assignedName = processor.tracks[trk].hostedPluginName;
+        pluginSelectButtons[i].setTooltip(isLoading
+            ? ("LOADING: " + assignedName)
+            : (hasPlugin ? ("ACTIVE VSTi: " + assignedName)
+                         : (assignedName != "INT" ? ("STORED / UNLOADED: " + assignedName)
+                                                   : "BUILT-IN INSTRUMENT")));
         pluginOpenButtons[i].setEnabled(hasPlugin);
         pluginOpenButtons[i].setAlpha(hasPlugin ? 1.0f : 0.35f);
 
-        if (pluginSelectButtons[i].getButtonText() != processor.tracks[trk].hostedPluginName)
-            pluginSelectButtons[i].setButtonText(processor.tracks[trk].hostedPluginName);
+        if (pluginSelectButtons[i].getButtonText() != assignedName)
+            pluginSelectButtons[i].setButtonText(assignedName);
         const int arrangerCount = getActiveStyleTrackCount();
         const bool isArranger = i < arrangerCount;
         const juce::String trackTitle = isArranger
