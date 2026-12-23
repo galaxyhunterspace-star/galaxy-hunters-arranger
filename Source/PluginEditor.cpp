@@ -1961,6 +1961,9 @@ void GalaxyHunterOneEditor::openStyleEditorWindow(int midiChannel) {
 }
 
 GalaxyHunterOneEditor::~GalaxyHunterOneEditor() {
+    // Stop the editor's periodic UI callback before tearing down any child windows
+    // or controls. The processor has its own independent timer and shutdown path.
+    stopTimer();
     processor.requestStopPluginScan();
     styleEditorWindow.reset();
     for (auto& window : pluginEditorWindows) window.reset();
