@@ -1072,7 +1072,7 @@ void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
     }
 }
 
-void GalaxyHunterOneProcessor::clearAllHostedPlugins(); {
+void GalaxyHunterOneProcessor::clearAllHostedPlugins() {
     for (int i = 0; i < 24; ++i)
         clearPluginForTrack(i);
 }
