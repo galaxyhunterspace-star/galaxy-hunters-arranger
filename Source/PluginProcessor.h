@@ -108,6 +108,10 @@ public:
     bool queueProgramChangeForTrack(int trackIndex, int bankMsb, int bankLsb, int program);
     int queueStyleProgramChanges(bool includeBankSelect);
     bool isPluginLoadingForTrack(int trackIndex) const;
+    bool unloadPluginInstanceForTrack(int trackIndex);
+    bool isPluginLoadedForTrack(int trackIndex) const;
+    int getLoadedHostedPluginCount() const;
+    int getStoredUnloadedPluginCount() const;
     void clearPluginForTrack(int trackIndex);
     void clearAllHostedPlugins();
     bool exportRecordedMidi(int trackIndex, const juce::File& destination);
