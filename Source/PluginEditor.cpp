@@ -2307,7 +2307,7 @@ setResizable(true, true);
         pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginSelectButtons[i]);
 
-        styleEditButtons[i].setButtonText("STYLE EDITOR");
+        styleEditButtons[i].setButtonText("");
         styleEditButtons[i].setTooltip("Open the Style Editor for this arranger MIDI track");
         styleEditButtons[i].onClick = [this, i]() {
             const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)];
