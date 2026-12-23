@@ -2458,9 +2458,17 @@ void GalaxyHunterOneEditor::timerCallback() {
         if (percussion) processor.tracks[trk].octaveTranspose.store(0);
 
         const float amp = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
-        const float db = amp > 0.000001f ? 20.0f * std::log10(amp) : -72.0f;
-        const float level = juce::jlimit(0.0f, 1.0f, (db + 54.0f) / 54.0f);
-        meterPeakHold[static_cast<size_t>(trk)] = juce::jmax(level, meterPeakHold[static_cast<size_t>(trk)] - 0.045f);
+        // Calibrated 90 dB meter range: -72 dBFS to +18 dB.
+        // This leaves headroom for hot hosted instruments instead of pinning
+        // the meter at full scale as soon as the fader is raised slightly.
+        const float db = amp > 0.000001f ? 20.0f * std::log10(amp) : -90.0f;
+        constexpr float meterFloorDb = -72.0f;
+        constexpr float meterCeilingDb = 18.0f;
+        const float level = juce::jlimit(0.0f, 1.0f,
+            (db - meterFloorDb) / (meterCeilingDb - meterFloorDb));
+        // Fast attack, smooth release; retain a short peak hold between UI frames.
+        meterPeakHold[static_cast<size_t>(trk)] =
+            juce::jmax(level, meterPeakHold[static_cast<size_t>(trk)] - 0.045f);
     }
 
     std::array<bool, 128> pressedNotes{};
