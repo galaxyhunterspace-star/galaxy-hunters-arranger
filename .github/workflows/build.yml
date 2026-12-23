@@ -1,0 +1,34 @@
+name: Build Windows VST3 Plugin
+
+on:
+  push:
+    branches: [ main, master, ui-guidance-transparency, build109-ui-corrections, fix/jade-gm-matching-from-155, feature/3d-hardware-skins-tempo-sync-label ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target GalaxyHunterOneVST_VST3
+
+      - name: Stage VST3 bundle contents
+        shell: pwsh
+        run: |
+          $source = "build/GalaxyHunterOneVST_artefacts/Release/VST3/Galaxy Hunter One.vst3"
+          $package = "build/package"
+          New-Item -ItemType Directory -Path $package -Force | Out-Null
+          Copy-Item -Path $source -Destination $package -Recurse -Force
+
+      - name: Upload Windows VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: Galaxy-Hunter-One-Windows-VST3
+          path: build/package
