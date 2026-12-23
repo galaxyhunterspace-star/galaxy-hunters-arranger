@@ -3484,7 +3484,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.drawLine(76.0f, 39.0f, 92.0f, 39.0f, 1.8f);
 
     // SCREEN 1 (Display only: Style / Part / Variation matrix, expanded to fill left side cleanly)
-    const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 330.0f);
+    const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 380.0f);
     juce::ColourGradient displayWell(palette.panelTop, scr1.getX(), scr1.getY(),
                                      palette.panelBottom, scr1.getRight(), scr1.getBottom(), false);
     g.setGradientFill(displayWell);
@@ -3721,9 +3721,9 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // Tempo controls are placed in the clear band between the mixer and keyboard.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 78, 346, 112, 12, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 78, 399, 112, 12, juce::Justification::centred);
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(194.0f, 371.0f, 6.0f, 6.0f);
+    g.fillEllipse(194.0f, 402.0f, 6.0f, 6.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -3737,7 +3737,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 234.0f, dy = 365.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const float dx = 234.0f, dy = 393.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -3762,7 +3762,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 232, 347, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 232, 378, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -3890,17 +3890,17 @@ void GalaxyHunterOneEditor::resized() {
     // Dynamic section buttons are positioned and shown by rebuildVisibleSectionTiles().
 
     breakBtnRect = {};
-    startStopBtn.setBounds(toScreen(78.0f, 333.0f, 84.0f, 29.0f));
-    panicBtn.setBounds(toScreen(166.0f, 333.0f, 70.0f, 29.0f));
-    chordModeButton.setBounds(toScreen(240.0f, 333.0f, 88.0f, 29.0f));
-    startModeButton.setBounds(toScreen(332.0f, 333.0f, 112.0f, 29.0f));
+    startStopBtn.setBounds(toScreen(78.0f, 338.0f, 84.0f, 29.0f));
+    panicBtn.setBounds(toScreen(166.0f, 338.0f, 70.0f, 29.0f));
+    chordModeButton.setBounds(toScreen(240.0f, 338.0f, 88.0f, 29.0f));
+    startModeButton.setBounds(toScreen(332.0f, 338.0f, 112.0f, 29.0f));
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(78.0f, 360.0f, 112.0f, 28.0f));
-    tempoSlider.setBounds(toScreen(230.0f, 358.0f, 42.0f, 28.0f));
-    tempoUpButton.setBounds(toScreen(276.0f, 361.0f, 18.0f, 13.0f));
-    tempoDownButton.setBounds(toScreen(276.0f, 375.0f, 18.0f, 13.0f));
+    dawSyncButton.setBounds(toScreen(78.0f, 390.0f, 112.0f, 30.0f));
+    tempoSlider.setBounds(toScreen(230.0f, 390.0f, 42.0f, 30.0f));
+    tempoUpButton.setBounds(toScreen(276.0f, 392.0f, 18.0f, 13.0f));
+    tempoDownButton.setBounds(toScreen(276.0f, 406.0f, 18.0f, 13.0f));
     tempoUpButton.setAlpha(0.0f);
     tempoDownButton.setAlpha(0.0f);
 
