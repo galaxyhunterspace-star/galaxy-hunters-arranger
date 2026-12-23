@@ -2094,10 +2094,19 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     continue;
                 const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
                     juce::roundToInt((absoluteBeat - previousBeat) / juce::jmax(1.0e-12, beatsPerSample)));
+                // Match the arranger's global, automatic-register and manual
+                // track-octave offsets while keeping Style Editor audition isolated
+                // from chord-following and accompaniment processing.
+                const int sourceNote = event.noteNumber;
+                const int previewNote = styleParser.isPercussionChannel(channel)
+                    ? sourceNote
+                    : juce::jlimit(0, 127, sourceNote + masterTranspose.load()
+                        + (automaticOctaveTranspose[static_cast<size_t>(channel - 1)].load()
+                           + tracks[static_cast<size_t>(trackIndex)].octaveTranspose.load()) * 12);
                 const auto message = noteOn
-                    ? juce::MidiMessage::noteOn(channel, event.noteNumber,
+                    ? juce::MidiMessage::noteOn(channel, previewNote,
                         static_cast<juce::uint8>(juce::jlimit(1, 127, event.velocity)))
-                    : juce::MidiMessage::noteOff(channel, event.noteNumber);
+                    : juce::MidiMessage::noteOff(channel, previewNote);
                 tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(message, sampleOffset);
             }
         };
