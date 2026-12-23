@@ -2424,7 +2424,9 @@ juce::AudioProcessorEditor* GalaxyHunterOneProcessor::createEditor() {
 
 void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::XmlElement state("UniversalArrangerState");
-    state.setAttribute("stateVersion", 4);
+    state.setAttribute("stateVersion", 5);
+    state.setAttribute("styleTimeSigNum", juce::jlimit(1, 16, styleParser.timeSigNum));
+    state.setAttribute("styleTimeSigDen", juce::jlimit(1, 16, styleParser.timeSigDen));
     state.setAttribute("tempo", tempoBPM.load());
     state.setAttribute("arrangerStartMode", arrangerStartMode.load());
     {
@@ -2525,6 +2527,8 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     auto state = getXmlFromBinary(data, sizeInBytes);
     if (state == nullptr) return;
     tempoBPM.store(state->getDoubleAttribute("tempo", 120.0));
+    styleParser.timeSigNum = juce::jlimit(1, 16, state->getIntAttribute("styleTimeSigNum", styleParser.timeSigNum));
+    styleParser.timeSigDen = juce::jlimit(1, 16, state->getIntAttribute("styleTimeSigDen", styleParser.timeSigDen));
     const int savedStartMode = state->getIntAttribute("arrangerStartMode", 1);
     arrangerStartMode.store(savedStartMode == 2 ? static_cast<int>(ArrangerStartMode::SyncStart)
         : (savedStartMode == 3 ? static_cast<int>(ArrangerStartMode::PlayUntilStop)
@@ -2611,7 +2615,9 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
                     event.midiChannel = juce::jlimit(1, 16, note->getIntAttribute("midiChannel", 1));
                     event.noteNumber = juce::jlimit(0, 127, note->getIntAttribute("noteNumber", 60));
                     event.velocity = juce::jlimit(1, 127, note->getIntAttribute("velocity", 90));
-                    const double sectionBeats = section.lengthBars * 4.0;
+                    const double sectionBeats = section.lengthBars
+                        * static_cast<double>(styleParser.timeSigNum) * 4.0
+                        / juce::jmax(1, styleParser.timeSigDen);
                     event.durationBeats = juce::jmin(event.durationBeats, sectionBeats);
                     event.beatOffset = juce::jmin(event.beatOffset, juce::jmax(0.0, sectionBeats - event.durationBeats));
                     section.events.push_back(event);
