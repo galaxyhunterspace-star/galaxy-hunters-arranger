@@ -257,6 +257,7 @@ private:
     void applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums);
     void openPluginEditorForTrack(int trackIndex);
     void refreshStyleTrackLabels();
+    void updateHostedPluginResidency();
     void applyTheme();
     int getBoundTrackForSlot(int slotIndex) const;
     int getActiveStyleTrackCount() const;
