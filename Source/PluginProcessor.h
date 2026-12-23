@@ -253,7 +253,9 @@ private:
     static juce::String getTrackLabel(int trackIndex);
     static juce::String getGalaxyTrackLabel(int trackIndex);
     void triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn);
-    int transposeNoteSTT(int note, int channel, int trackIndex) const;
+    int transposeNoteSTT(int note, int channel, int trackIndex);
+    // Audio-thread state used to keep successive bass notes in the nearest octave.
+    int lastTransposedBassNote = -1;
     void advanceSectionAtBarBoundary();
     void timerCallback() override;
 };

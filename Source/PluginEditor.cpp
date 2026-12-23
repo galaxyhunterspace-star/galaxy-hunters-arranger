@@ -1545,6 +1545,14 @@ private:
             stopRecordButton.setTooltip("START / STOP — play only the selected channel in this section through its hosted VSTi");
             addButton(metronomeButton, "METRONOME");
             addButton(clearTrackNotesButton, "CLEAR ALL NOTES");
+            // Make the recorder and history controls actual visible child components.
+            addAndMakeVisible(undoButton);
+            addAndMakeVisible(redoButton);
+            addAndMakeVisible(recordButton);
+            addAndMakeVisible(stopRecordButton);
+            addAndMakeVisible(recordModeButton);
+            addAndMakeVisible(metronomeButton);
+            addAndMakeVisible(clearTrackNotesButton);
             addAndMakeVisible(quantizeBox);
             addAndMakeVisible(countInBox);
             for (int i = 0; i < 7; ++i)

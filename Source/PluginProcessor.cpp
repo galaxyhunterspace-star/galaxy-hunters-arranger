@@ -1074,6 +1074,7 @@ void GalaxyHunterOneProcessor::requestSection(SectionType next) {
 void GalaxyHunterOneProcessor::setPlaying(bool play) {
     const bool wasPlaying = isPlaying.exchange(play);
     if (play && !wasPlaying) {
+        lastTransposedBassNote = -1;
         currentBeat = 0.0;
         currentSectionStartBeat = 0.0;
         clockTickCounter = 0;
@@ -1332,7 +1333,7 @@ void GalaxyHunterOneProcessor::recalculateAutomaticOctaveTransposition() {
     }
 }
 
-int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackIndex) const {
+int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackIndex) {
     if (styleParser.isPercussionChannel(channel)) return note; // Preserve rhythm parts identified in the loaded style
     const int idx = juce::jlimit(0, 23, trackIndex);
     const int channelIndex = juce::jlimit(0, 15, channel - 1);
@@ -1348,8 +1349,39 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
         }
     }
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
-    const int64_t transposedNote = static_cast<int64_t>(note) + chordShift + qualityShift
-        + masterTranspose.load() + static_cast<int64_t>(automaticOctaves + tracks[idx].octaveTranspose.load()) * 12;
+    int64_t chordTransposedNote = static_cast<int64_t>(note) + chordShift + qualityShift;
+
+    // Channel 11 is the Yamaha Main/Fill bass part. Channel 2 can be its
+    // Intro/Ending counterpart when both parts use the same patch and bank.
+    bool isBassPart = (channel == 11);
+    if (channel == 2) {
+        constexpr size_t introBass = 1;
+        constexpr size_t mainBass = 10;
+        isBassPart = styleParser.channelPrograms[introBass] >= 0
+            && styleParser.channelPrograms[introBass] == styleParser.channelPrograms[mainBass]
+            && styleParser.channelBankMsb[introBass] == styleParser.channelBankMsb[mainBass]
+            && styleParser.channelBankLsb[introBass] == styleParser.channelBankLsb[mainBass];
+    }
+
+    if (isBassPart) {
+        // First chord chooses the nearest root interval to C. Later chords
+        // choose the octave nearest to the previously emitted bass note:
+        // C1 -> A0 -> F0, rather than jumping back up to F1.
+        if (lastTransposedBassNote < 0) {
+            while (chordTransposedNote - note > 6) chordTransposedNote -= 12;
+            while (chordTransposedNote - note < -6) chordTransposedNote += 12;
+        } else {
+            while (chordTransposedNote - lastTransposedBassNote > 6) chordTransposedNote -= 12;
+            while (chordTransposedNote - lastTransposedBassNote < -6) chordTransposedNote += 12;
+        }
+        chordTransposedNote = juce::jlimit<int64_t>(0, 127, chordTransposedNote);
+        lastTransposedBassNote = static_cast<int>(chordTransposedNote);
+    }
+
+    // Apply global and per-track transposition after voice-leading so those
+    // controls do not affect the octave-selection decision.
+    const int64_t transposedNote = chordTransposedNote + masterTranspose.load()
+        + static_cast<int64_t>(automaticOctaves + tracks[idx].octaveTranspose.load()) * 12;
     return static_cast<int>(juce::jlimit<int64_t>(0, 127, transposedNote));
 }
 
@@ -1651,6 +1683,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         leftHandStartRequest.store(false);
         lastPressedMidiNote.store(-1);
         for (auto& note : livePressedNotes) note.store(false);
+        lastTransposedBassNote = -1;
         pitchBendValue.store(8192);
         modulationValue.store(0);
         lastSentPitchBend = 8192;
