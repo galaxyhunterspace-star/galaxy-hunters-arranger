@@ -286,6 +286,9 @@ private:
     juce::TextButton skinButton{"SKIN: BLUE"};
     int currentSkin = 0;
     juce::TextButton loadSelectedVstiBtn{"LOAD VSTi INSTRUMENTS"};
+    juce::TextButton globalTransposeUpButton{"▲"};
+    juce::TextButton globalTransposeDownButton{"▼"};
+    juce::Label globalTransposeLabel{"globalTransposeLabel", "GLOBAL TRANSPOSE"};
     juce::TextButton loadDrumsVstiBtn{"LOAD VSTi DRUMS"};
     juce::TextButton applyStyleProgramChangeBtn{"AUTO ASSIGN + APPLY PC"};
     juce::TextButton jadeProgramTestBtn{"JADE PROGRAM TEST"};

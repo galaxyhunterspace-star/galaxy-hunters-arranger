@@ -1934,7 +1934,13 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             else z = 2;
             if (soloLayerEnabled[static_cast<size_t>(z)].load()) {
                 auto m = msg;
-                m.setChannel(juce::jlimit(1, 16, zoneTrack[z] + 1));
+                const int targetTrack = zoneTrack[z];
+                const int liveTranspose = masterTranspose.load()
+                    + tracks[static_cast<size_t>(targetTrack)].octaveTranspose.load() * 12;
+                // Solo Sounds are melodic layers: transpose both NoteOn and NoteOff
+                // identically so note releases always match their shifted note-ons.
+                m.setNoteNumber(juce::jlimit(0, 127, m.getNoteNumber() + liveTranspose));
+                m.setChannel(juce::jlimit(1, 16, targetTrack + 1));
                 zoneMidi[z].addEvent(m, pos);
             }
         } else {
@@ -2244,7 +2250,7 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     autoFillIn.store(state->getIntAttribute("autoFillIn", 1) != 0);
     dawSync.store(state->getIntAttribute("dawSync", 0) != 0);
     preferredMainVariation.store(juce::jlimit(static_cast<int>(SectionType::MainA), static_cast<int>(SectionType::MainD), state->getIntAttribute("preferredMainVariation", static_cast<int>(SectionType::MainA))));
-    masterTranspose.store(state->getIntAttribute("masterTranspose", 0));
+    masterTranspose.store(juce::jlimit(-12, 12, state->getIntAttribute("masterTranspose", 0)));
     pitchBendValue.store(juce::jlimit(0, 16383, state->getIntAttribute("pitchBendValue", 8192)));
     modulationValue.store(juce::jlimit(0, 127, state->getIntAttribute("modulationValue", 0)));
     masterVolume.store(static_cast<float>(state->getDoubleAttribute("masterVolume", 0.9)));

@@ -2009,6 +2009,34 @@ setResizable(true, true);
     loadSelectedVstiBtn.onClick = [this]() { openPluginBatchSelectionMenu(false); };
     loadSelectedVstiBtn.setTooltip("Choose one scanned VST instrument and load it on every non-percussion style track");
     addAndMakeVisible(loadSelectedVstiBtn);
+
+    globalTransposeLabel.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+    globalTransposeLabel.setColour(juce::Label::textColourId, skinAccent());
+    globalTransposeLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(globalTransposeLabel);
+    globalTransposeUpButton.setButtonText(juce::String::charToString(0x25B2));
+    globalTransposeDownButton.setButtonText(juce::String::charToString(0x25BC));
+    globalTransposeUpButton.setTooltip("Global transpose up by one semitone (maximum +12)");
+    globalTransposeDownButton.setTooltip("Global transpose down by one semitone (maximum -12)");
+    globalTransposeUpButton.onClick = [this]() {
+        const int current = processor.masterTranspose.load();
+        const int next = juce::jlimit(-12, 12, current + 1);
+        if (next != current) {
+            processor.masterTranspose.store(next);
+            processor.notifyStateChanged();
+        }
+    };
+    globalTransposeDownButton.onClick = [this]() {
+        const int current = processor.masterTranspose.load();
+        const int next = juce::jlimit(-12, 12, current - 1);
+        if (next != current) {
+            processor.masterTranspose.store(next);
+            processor.notifyStateChanged();
+        }
+    };
+    addAndMakeVisible(globalTransposeUpButton);
+    addAndMakeVisible(globalTransposeDownButton);
+
     loadDrumsVstiBtn.onClick = [this]() { openPluginBatchSelectionMenu(true); };
     loadDrumsVstiBtn.setTooltip("Choose one scanned VST instrument and load it on percussion style tracks");
     addAndMakeVisible(loadDrumsVstiBtn);
@@ -2266,6 +2294,7 @@ void GalaxyHunterOneEditor::applyTheme() {
     modulationWheelSlider.setColour(juce::Slider::thumbColourId, palette.controlEdge);
 
     scanStatusLabel.setColour(juce::Label::textColourId, palette.accent);
+    globalTransposeLabel.setColour(juce::Label::textColourId, palette.accent);
     for (int i = 0; i < 24; ++i) {
         trackNameLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
         trackToneLabels[i].setColour(juce::Label::textColourId, palette.accent.brighter(0.2f));
@@ -2844,6 +2873,12 @@ void GalaxyHunterOneEditor::timerCallback() {
         && std::abs(tempoSlider.getValue() - processor.tempoBPM.load()) > 0.5)
         tempoSlider.setValue(processor.tempoBPM.load(), juce::dontSendNotification);
     if (++blinkCounter >= 5) { blinkCounter = 0; blinkPhase = !blinkPhase; }
+    const int globalTranspose = juce::jlimit(-12, 12, processor.masterTranspose.load());
+    const juce::String transposeText = globalTranspose > 0
+        ? "+" + juce::String(globalTranspose) : juce::String(globalTranspose);
+    globalTransposeLabel.setText("GLOBAL TRANSPOSE  " + transposeText + " ST", juce::dontSendNotification);
+    globalTransposeUpButton.setEnabled(globalTranspose < 12);
+    globalTransposeDownButton.setEnabled(globalTranspose > -12);
     const bool styleReadyNow = processor.loadedStylePath.isNotEmpty();
     loadStyBtn.getProperties().set("redPulse", !styleReadyNow && blinkPhase);
     loadSelectedVstiBtn.getProperties().set("redPulse", styleReadyNow && !melodyReady && blinkPhase);
@@ -2913,15 +2948,26 @@ void GalaxyHunterOneEditor::timerCallback() {
         // Wider range plus RMS measurement keeps hot bass patches from
         // crowding the top LEDs at the first fader increment.
         const float db = rms > 0.000001f ? 20.0f * std::log10(rms) : -90.0f;
-        constexpr float meterFloorDb = -60.0f;
-        constexpr float meterCeilingDb = 24.0f;
-        const float targetLevel = juce::jlimit(0.0f, 1.0f,
-            (db - meterFloorDb) / (meterCeilingDb - meterFloorDb));
+        // Fourteen green/yellow segments cover -60..0 dBFS. The two red
+        // segments are reserved strictly for levels above 0 dBFS.
+        float targetSegments = 0.0f;
+        if (db > -60.0f) {
+            if (db <= 0.0f)
+                targetSegments = 14.0f * ((db + 60.0f) / 60.0f);
+            else
+                targetSegments = 14.0f + juce::jlimit(0.0f, 2.0f, db / 3.0f);
+        }
+        const float targetLevel = juce::jlimit(0.0f, 1.0f, targetSegments / 16.0f);
         // Smooth both directions: approximately 100 ms attack and 350 ms release
         // at the 15 Hz UI refresh rate.
         float& displayedLevel = meterPeakHold[static_cast<size_t>(trk)];
         const float response = targetLevel > displayedLevel ? 0.45f : 0.16f;
         displayedLevel += (targetLevel - displayedLevel) * response;
+        // Red LEDs are a live over-0 dB indication, not a lingering peak-hold state.
+        if (db > 0.0f)
+            displayedLevel = juce::jmax(displayedLevel, 14.001f / 16.0f);
+        else
+            displayedLevel = juce::jmin(displayedLevel, 14.0f / 16.0f);
     }
 
     std::array<bool, 128> pressedNotes{};
@@ -3182,8 +3228,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 : 0;
             for (int led = 0; led < ledCount; ++led) {
                 const float y = ledTop + ledHeight - (led + 1) * (ledSegmentHeight + ledGap) + ledGap;
-                const juce::Colour ledColour = led >= 12 ? juce::Colour(0xffef4444)
-                    : (led >= 10 ? juce::Colour(0xffeab308) : juce::Colour(0xff22c55e));
+                const juce::Colour ledColour = led >= 14 ? juce::Colour(0xffef4444)
+                    : (led >= 8 ? juce::Colour(0xffeab308) : juce::Colour(0xff22c55e));
                 g.setColour(led < litSegments ? ledColour : ledColour.withAlpha(0.16f));
                 g.fillRoundedRectangle(ledX, y, 4.5f, ledSegmentHeight, 1.0f);
             }
@@ -3428,6 +3474,9 @@ void GalaxyHunterOneEditor::resized() {
     const float topY = 18.0f, topH = 32.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
+    globalTransposeLabel.setBounds(toScreen(1000.0f, 1.0f, 180.0f, 15.0f));
+    globalTransposeUpButton.setBounds(toScreen(1050.0f, topY, 38.0f, topH));
+    globalTransposeDownButton.setBounds(toScreen(1092.0f, topY, 38.0f, topH));
     loadSelectedVstiBtn.setBounds(toScreen(1190.0f, topY, 90.0f, topH));
     loadDrumsVstiBtn.setBounds(toScreen(1288.0f, topY, 90.0f, topH));
     vstOptionsBtn.setBounds(toScreen(1386.0f, topY, 90.0f, topH));
