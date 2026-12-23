@@ -26,6 +26,7 @@ struct HostedTrackSlot {
     std::atomic<float> outputLevel{0.0f};
     juce::String hostedPluginName{"INT"};
     juce::String hostedPluginIdentifier;
+    juce::String hostedPluginDescriptionXml;
     juce::String pendingPluginStateIdentifier;
     juce::String pendingPluginStateBase64;
     std::unique_ptr<juce::AudioPluginInstance> pluginInstance;

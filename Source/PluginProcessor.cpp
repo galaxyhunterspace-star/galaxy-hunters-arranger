@@ -584,6 +584,18 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
     const auto generation = pluginLoadGeneration[index].fetch_add(1) + 1;
     pluginLoading[index].store(true);
 
+    // Publish the selected plug-in identity before asynchronous instantiation starts.
+    // This ensures a DAW save made while loading is in progress still contains enough
+    // information to recreate the slot on the next project load.
+    {
+        const juce::ScopedLock instanceLock(pluginInstanceLock);
+        auto& slot = tracks[index];
+        slot.hostedPluginName = desc.name;
+        slot.hostedPluginIdentifier = desc.createIdentifierString();
+        if (auto descriptionXml = desc.createXml())
+            slot.hostedPluginDescriptionXml = descriptionXml->toString();
+    }
+
     pluginLoadThread.addJob([this, trackIndex, index, generation, desc, completion = std::move(completion)]() mutable {
         juce::String errorMessage;
         std::unique_ptr<juce::AudioPluginInstance> instance;
