@@ -1835,7 +1835,7 @@ private:
                 proc.beginStyleRecording(recordTargetChannel, recordTargetSection,
                     recordTakeReplaceMode, recordTakeQuantizeId, countInBox.getSelectedId() - 1,
                     waitForFirstKey);
-                recordButton.setButtonText("STOP REC");
+                recordButton.setButtonText(waitForFirstKey ? "WAIT KEY" : "STOP REC");
                 stopRecordButton.setEnabled(false);
                 undoButton.setEnabled(false);
                 redoButton.setEnabled(false);
@@ -2215,6 +2215,8 @@ private:
                 }
             }
             arrangerTransportButton.setButtonText(proc.isPlaying.load() ? "ARRANGER STOP" : "ARRANGER START");
+            if (recordSnapshotValid)
+                recordButton.setButtonText(proc.isStyleRecordWaitingForFirstKey() ? "WAIT KEY" : "STOP REC");
             const int x = pianoViewport.getViewPositionX();
             if (velocityViewport.getViewPositionX() != x)
                 velocityViewport.setViewPosition(x, 0);
