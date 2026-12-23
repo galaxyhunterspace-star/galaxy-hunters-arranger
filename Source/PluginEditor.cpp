@@ -248,10 +248,11 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     }
 
     const float cx = x + width * 0.5f;
-    const float top = y + 7.0f, bottom = y + height - 7.0f;
     const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
     const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
         || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
+    const float top = volumeFader ? static_cast<float>(y) : static_cast<float>(y + 7);
+    const float bottom = volumeFader ? static_cast<float>(y + height) : static_cast<float>(y + height - 7);
     const float trackW = pitch ? 12.0f : 10.0f;
 
     g.setColour(palette.wheelInset);
@@ -1803,7 +1804,7 @@ setResizable(true, true);
     setResizeLimits(760, 334, 10000, 4400);
 
     // Initial window is enlarged by a further 30% for a more readable first launch.
-    setSize(1482, 651);
+    setSize(1482, 704);
     setWantsKeyboardFocus(true);
     addKeyListener(this);
     addMouseListener(this, true);
@@ -1821,7 +1822,11 @@ setResizable(true, true);
     }
 
     addAndMakeVisible(startStopBtn);
-    startStopBtn.onClick = [this]() { processor.setPlaying(!processor.isPlaying.load()); };
+    // Dedicated manual Start Button transport; this does not change the selected
+    // Sync Start Stop / Play Until Stop mode.
+    startStopBtn.onClick = [this]() {
+        processor.setPlaying(!processor.isPlaying.load());
+    };
 
 
     // Functional performance wheels. Their visual wells are painted in paint(),
@@ -1986,8 +1991,11 @@ setResizable(true, true);
     };
     addAndMakeVisible(loadStyBtn);
     loadStyBtn.getProperties().set("redPulse", true);
-    styleEditorBtn.setVisible(false);
+    styleEditorBtn.setButtonText("STYLE EDITOR");
+    styleEditorBtn.setTooltip("Open the shared Style Editor; choose the MIDI channel inside the editor.");
+    styleEditorBtn.onClick = [this]() { openStyleEditorWindow(1); };
     styleEditorBtn.setEnabled(false);
+    addAndMakeVisible(styleEditorBtn);
 
     panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
     panicBtn.getProperties().set("redOutline", true);
@@ -2173,10 +2181,6 @@ setResizable(true, true);
         pluginOpenButtons[i].setTooltip("Open VST plugin window on this track");
         pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginOpenButtons[i]);
-        styleEditButtons[i].setButtonText("STYLE EDITOR");
-        styleEditButtons[i].setTooltip("Open STYLE EDITOR for this style MIDI channel");
-        styleEditButtons[i].onClick = [this, i]() { const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)]; if (sourceIndex >= 8 && sourceIndex <= 23) openStyleEditorWindow(sourceIndex - 8 + 1); };
-        addAndMakeVisible(styleEditButtons[i]);
     }
 
     registerShortcutButton(startStopBtn, "transport.startStop", "START / STOP", juce::KeyPress::spaceKey);
@@ -2200,8 +2204,6 @@ setResizable(true, true);
         registerShortcutButton(sectionButtons[static_cast<size_t>(i)],
             "section." + juce::String(i), getSectionName(static_cast<SectionType>(i)));
     for (int i = 0; i < 24; ++i) {
-        registerShortcutButton(styleEditButtons[static_cast<size_t>(i)],
-            "track.styleEditor." + juce::String(i), "TRACK " + juce::String(i + 1) + " STYLE EDITOR");
         registerShortcutButton(pluginSelectButtons[static_cast<size_t>(i)],
             "track.pluginSelect." + juce::String(i), "TRACK " + juce::String(i + 1) + " PLUGIN");
         registerShortcutButton(pluginOpenButtons[static_cast<size_t>(i)],
@@ -3152,7 +3154,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Arranger section controls are real JUCE buttons on the transport strip.
 
     // SCREEN 2 (combined arranger + solo mixer)
-    const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 356.0f);
+    const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 380.0f);
     juce::ColourGradient mixerWell(palette.panelTop, scr2.getX(), scr2.getY(),
                                    palette.panelBottom, scr2.getRight(), scr2.getBottom(), false);
     g.setGradientFill(mixerWell);
@@ -3276,14 +3278,14 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f;
     const float oy = (getHeight() - 704.0f * scaleY) * 0.5f;
     g.addTransform(juce::AffineTransform(scaleX,0.0f,ox,0.0f,scaleY,oy));
-    const std::pair<float,float> mixerRows[]={{112,16},{130,16},{150,19},{294,16},{324,18},{354,20}};
+    const std::pair<float,float> mixerRows[]={{112,16},{130,16},{150,19},{335,20},{367,20},{388,18}};
     for(size_t r=0;r<6;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
-    // Dedicated caption sits above the physical TEMPO SYNC switch.
+    // Tempo controls sit below the taller arranger/solo mixer area.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 1320, 426, 110, 14, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 1308, 449, 110, 14, juce::Justification::centred);
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(1433.0f, 429.0f, 6.0f, 6.0f);
+    g.fillEllipse(1420.0f, 453.0f, 6.0f, 6.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -3297,8 +3299,8 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 1440.0f, dy = 450.0f, digitW = 17.0f, digitH = 30.0f, gap = 3.0f;
-        const juce::Rectangle<float> display(dx - 5.0f, dy - 4.0f, 63.0f, 38.0f);
+        const float dx = 1444.0f, dy = 480.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
         g.setColour(juce::Colour(0xff4a1717));
@@ -3306,10 +3308,10 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         for (int d = 0; d < 3; ++d) {
             const float x = dx + d * (digitW + gap);
             const juce::Rectangle<float> segs[7] = {
-                {x+3.0f,dy,11.0f,3.0f}, {x+13.0f,dy+2.0f,3.0f,10.0f},
-                {x+13.0f,dy+17.0f,3.0f,10.0f}, {x+3.0f,dy+27.0f,11.0f,3.0f},
-                {x,dy+17.0f,3.0f,10.0f}, {x,dy+2.0f,3.0f,10.0f},
-                {x+3.0f,dy+13.5f,11.0f,3.0f}
+                {x+1.5f,dy,5.5f,1.5f}, {x+6.5f,dy+1.0f,1.5f,5.0f},
+                {x+6.5f,dy+8.5f,1.5f,5.0f}, {x+1.5f,dy+13.5f,5.5f,1.5f},
+                {x,dy+8.5f,1.5f,5.0f}, {x,dy+1.0f,1.5f,5.0f},
+                {x+1.5f,dy+6.75f,5.5f,1.5f}
             };
             for (int s = 0; s < 7; ++s) {
                 g.setColour(segments[digits[d]][s] ? juce::Colour(0xffff2929) : juce::Colour(0xff351313));
@@ -3322,7 +3324,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 1500, 463, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 1442, 463, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -3332,11 +3334,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({1520.0f, 441.0f, 10.0f, 7.0f}, true);
-        triangle({1520.0f, 485.0f, 10.0f, 7.0f}, false);
+        triangle({1486.0f, 480.0f, 8.0f, 5.0f}, true);
+        triangle({1486.0f, 496.0f, 8.0f, 5.0f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(1438.0f, 415.0f, 72.0f, 20.0f);
+        const auto popup = juce::Rectangle<float>(1440.0f, 452.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -3355,7 +3357,7 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     if (sx <= 0.0f || sy <= 0.0f) return;
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
-    if (vx < 1435.0f || vx > 1505.0f || vy < 445.0f || vy > 490.0f) return;
+    if (vx < 1439.0f || vx > 1478.0f || vy < 474.0f || vy > 501.0f) return;
     juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
                                          juce::AlertWindow::NoIcon, this);
@@ -3442,7 +3444,6 @@ void GalaxyHunterOneEditor::resized() {
         octaveUpButtons[i].setVisible(false);
         pluginSelectButtons[i].setVisible(false);
         pluginOpenButtons[i].setVisible(false);
-        styleEditButtons[i].setVisible(false);
     }
 
     // Screen 1 section tiles are rebuilt from the currently loaded style.
@@ -3458,10 +3459,10 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(1340.0f, 449.0f, 90.0f, 32.0f));
+    dawSyncButton.setBounds(toScreen(1318.0f, 472.0f, 92.0f, 30.0f));
     tempoSlider.setBounds(toScreen(1400.0f, 465.0f, 1.0f, 1.0f));
-    tempoUpButton.setBounds(toScreen(1514.0f, 435.0f, 22.0f, 20.0f));
-    tempoDownButton.setBounds(toScreen(1514.0f, 479.0f, 22.0f, 20.0f));
+    tempoUpButton.setBounds(toScreen(1480.0f, 475.0f, 20.0f, 16.0f));
+    tempoDownButton.setBounds(toScreen(1480.0f, 492.0f, 20.0f, 16.0f));
 
     // Keep the interactive controls aligned with the two painted wheel wells.
     pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
@@ -3492,7 +3493,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // Combined mixer with a fixed left-hand label rail.
     const int activeCount = getActiveStyleTrackCount() + 3;
-    const float mixX = 564.0f, mixY = 112.0f, mixW = 962.0f, mixH = 306.0f;
+    const float mixX = 564.0f, mixY = 112.0f, mixW = 962.0f, mixH = 330.0f;
     const float colW = mixW / static_cast<float>(juce::jmax(1, activeCount));
     for (int i = 0; i < activeCount; ++i) {
         const int trk = getBoundTrackForSlot(i);
@@ -3541,7 +3542,7 @@ void GalaxyHunterOneEditor::resized() {
         } else {
             volSliders[i].setTooltip("Solo layer volume");
         }
-        // Extend the Volume fader travel by 30%; the LED meter remains independently sized.
+        // Match the Volume fader's top edge and 133 px height to its LED ladder.
         volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 133.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
@@ -3561,11 +3562,12 @@ void GalaxyHunterOneEditor::resized() {
         pluginSelectButtons[i].setBounds(toScreen(tx + 25.0f, mixY + 276.0f, juce::jmax(1.0f, colW - 28.0f), 18.0f));
         pluginOpenButtons[i].setVisible(true);
         pluginOpenButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 276.0f, 20.0f, 18.0f));
-        const bool hasStyleNotes = isArranger && styleTrackIndices[static_cast<size_t>(i)] >= 8 && styleTrackIndices[static_cast<size_t>(i)] <= 23;
-        styleEditButtons[i].setVisible(hasStyleNotes);
-        styleEditButtons[i].setEnabled(hasStyleNotes);
-        if (hasStyleNotes) styleEditButtons[i].setBounds(toScreen(tx + 1.0f, mixY + 290.0f, colW - 2.0f, 22.0f));
     }
+
+    // One shared Style Editor control replaces the repeated per-track buttons.
+    styleEditorBtn.setVisible(true);
+    styleEditorBtn.setEnabled(getActiveStyleTrackCount() > 0);
+    styleEditorBtn.setBounds(toScreen(487.0f, 410.0f, 78.0f, 18.0f));
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
     // increases key width instead of extending past MIDI 108 and duplicating notes.
