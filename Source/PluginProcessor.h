@@ -183,6 +183,10 @@ public:
     bool popStyleRecordEvent(StyleRecordEvent& event);
     bool isStyleRecordArmedOrActive() const { return styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load(); }
     bool isStyleRecordWaitingForFirstKey() const { return styleRecordArmed.load(); }
+    bool isShuttingDown() const { return shuttingDown.load(); }
+    bool isPluginRestorePending() const { return pluginRestoreRequested.load(); }
+    int getStyleRecordChannel() const { return styleRecordChannel.load(); }
+    int getStylePlaybackChannel() const { return stylePlaybackChannel.load(); }
     double getStyleRecordBeat() const { return styleRecordBeat.load(); }
     void setStyleMetronomeEnabled(bool enabled) { styleMetronomeEnabled.store(enabled); }
     void startStylePlayback(int midiChannel, int sectionIndex);
