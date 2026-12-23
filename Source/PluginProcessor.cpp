@@ -1133,6 +1133,7 @@ void GalaxyHunterOneProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
 }
 
 void GalaxyHunterOneProcessor::queueStylePreviewNote(int midiChannel, int midiNote, bool isDown) {
+    if (stylePlaybackActive.load()) return;
     const int channel = juce::jlimit(1, 16, midiChannel);
     const int trackIndex = 8 + channel - 1;
     const int note = juce::jlimit(0, 127, midiNote);
@@ -1144,6 +1145,7 @@ void GalaxyHunterOneProcessor::queueStylePreviewNote(int midiChannel, int midiNo
 }
 
 void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionIndex, bool replaceMode, int quantizeId, int countInBars) {
+    stopStylePlayback();
     styleRecordChannel.store(juce::jlimit(1, 16, midiChannel));
     styleRecordSection.store(juce::jlimit(0, kStyleSectionCount - 1, sectionIndex));
     styleRecordReplaceMode.store(replaceMode);
@@ -1161,6 +1163,21 @@ void GalaxyHunterOneProcessor::stopStyleRecording() {
     styleRecordArmed.store(false);
     styleRecordActive.store(false);
     styleRecordCountingIn.store(false);
+}
+
+void GalaxyHunterOneProcessor::startStylePlayback(int midiChannel, int sectionIndex) {
+    stylePlaybackChannel.store(juce::jlimit(1, 16, midiChannel));
+    stylePlaybackSection.store(juce::jlimit(0, kStyleSectionCount - 1, sectionIndex));
+    isPlaying.store(false);
+    flushStyleNotesRequested.store(true);
+    stylePlaybackStopRequested.store(false);
+    stylePlaybackStartRequested.store(true);
+    stylePlaybackActive.store(true);
+}
+
+void GalaxyHunterOneProcessor::stopStylePlayback() {
+    if (stylePlaybackActive.exchange(false))
+        stylePlaybackStopRequested.store(true);
 }
 
 bool GalaxyHunterOneProcessor::popStyleRecordEvent(StyleRecordEvent& event) {
@@ -1528,8 +1545,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const double inputBeatsPerSample = (inputBpm / 60.0) / juce::jmax(1.0, currentSampleRate);
     for (const auto metadata : midiMessages) {
         const auto message = metadata.getMessage();
-        bool consumed = false;
-        if (message.isNoteOn()) {
+        bool consumed = stylePlaybackActive.load();
+        if (!consumed && message.isNoteOn()) {
             const int learnAction = midiShortcutLearnAction.exchange(-1);
             if (learnAction >= 0) {
                 learnedMidiShortcutNote.store(message.getNoteNumber());
@@ -1541,7 +1558,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     consumed = true;
                 }
             }
-        } else if (message.isNoteOff()) {
+        } else if (!consumed && message.isNoteOff()) {
             consumed = midiShortcutActionByNote[static_cast<size_t>(message.getNoteNumber())].load() >= 0
                 || learnedMidiShortcutNote.load() == message.getNoteNumber();
         }
@@ -1615,7 +1632,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
 
     {
         const juce::ScopedLock lock(virtualMidiLock);
-        midiMessages.addEvents(virtualMidiInput, 0, numSamples, 0);
+        if (!stylePlaybackActive.load())
+            midiMessages.addEvents(virtualMidiInput, 0, numSamples, 0);
         virtualMidiInput.clear();
     }
 
@@ -1659,6 +1677,32 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                 tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(
                     juce::MidiMessage::controllerEvent(channel, 123, 0), 0);
             }
+        }
+    }
+
+    if (stylePlaybackStartRequested.exchange(false)) {
+        scheduledStyleNoteOffs.clear();
+        for (auto& slot : tracks) {
+            slot.pendingMidi.clear();
+            for (int channel = 1; channel <= 16; ++channel) {
+                slot.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 120, 0), 0);
+                slot.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 123, 0), 0);
+            }
+        }
+        for (auto& voice : voices) { voice.active = false; voice.env = 0.0f; }
+        {
+            const juce::ScopedLock lock(virtualMidiLock);
+            virtualMidiInput.clear();
+            for (auto& preview : stylePreviewMidi) preview.clear();
+        }
+        stylePlaybackBeat = -1.0e-9;
+    }
+    if (stylePlaybackStopRequested.exchange(false)) {
+        scheduledStyleNoteOffs.clear();
+        for (auto& slot : tracks) {
+            slot.pendingMidi.clear();
+            for (int channel = 1; channel <= 16; ++channel)
+                slot.pendingMidi.addEvent(juce::MidiMessage::controllerEvent(channel, 123, 0), 0);
         }
     }
 
@@ -1723,7 +1767,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
 
     const int split = splitPoint.load();
     bool chordChanged = false;
-    bool leftHandNoteOn = leftHandStartRequest.exchange(false);
+    bool leftHandNoteOn = stylePlaybackActive.load() ? false : leftHandStartRequest.exchange(false);
+    if (stylePlaybackActive.load()) leftHandStartRequest.store(false);
     {
         const juce::ScopedLock lock(stateLock);
         for (const auto metadata : midiMessages) {
@@ -1750,7 +1795,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     }
 
     const auto startMode = static_cast<ArrangerStartMode>(arrangerStartMode.load());
-    if ((startMode == ArrangerStartMode::SyncStart ||
+    if (!stylePlaybackActive.load() &&
+        (startMode == ArrangerStartMode::SyncStart ||
          startMode == ArrangerStartMode::PlayUntilStop) && leftHandNoteOn) {
         // Both keyboard-triggered modes start on the first left-hand note.
         if (!isPlaying.load())
@@ -1773,7 +1819,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const double blockSeconds = static_cast<double>(numSamples) / currentSampleRate;
     bool stopAfterThisBlock = false;
 
-    if (isPlaying.load()) {
+    if (isPlaying.load() && !stylePlaybackActive.load()) {
         const double beatsPerBar = juce::jmax(1.0, static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
         const double prevBeat = currentBeat;
         const double deltaBeats = juce::jmax(0.0, beatsPerSample * numSamples);
@@ -1807,7 +1853,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         auto dispatchSlice = [&](double sliceStart, double sliceEnd, double sliceOffsetBeats) {
             if (sliceEnd <= sliceStart) return;
             for (const auto& ev : sec.events) {
-                if ((styleRecordActive.load() || styleRecordCountingIn.load())
+                if ((styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load())
                     && ev.midiChannel == styleRecordChannel.load())
                     continue;
                 const double evBeat = std::fmod(ev.beatOffset, loopBeats);
@@ -1977,6 +2023,49 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             stopAfterThisBlock = true;
     }
 
+    // Isolated Style Editor audition: loop only the selected channel in the selected section.
+    // Notes go straight to the matching hosted VSTi slot, without arranger chord,
+    // transpose, section-transition, or accompaniment processing.
+    if (stylePlaybackActive.load()) {
+        const int channel = juce::jlimit(1, 16, stylePlaybackChannel.load());
+        const int trackIndex = 8 + channel - 1;
+        const int sectionIndex = juce::jlimit(0, kStyleSectionCount - 1, stylePlaybackSection.load());
+        const auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
+        const double beatsPerBar = juce::jmax(1.0,
+            static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
+        const double loopBeats = juce::jmax(1.0, static_cast<double>(juce::jmax(1, section.lengthBars)) * beatsPerBar);
+        const double previousBeat = stylePlaybackBeat;
+        const double nextBeat = previousBeat + beatsPerSample * numSamples;
+        auto queueBoundary = [&](double phase, const StyleEvent& event, bool noteOn) {
+            const auto firstLoop = static_cast<long long>(std::floor((previousBeat - phase) / loopBeats)) - 1;
+            const auto lastLoop = static_cast<long long>(std::floor((nextBeat - phase) / loopBeats)) + 1;
+            for (auto loop = firstLoop; loop <= lastLoop; ++loop) {
+                const double absoluteBeat = phase + static_cast<double>(loop) * loopBeats;
+                if (absoluteBeat <= previousBeat + 1.0e-10 || absoluteBeat > nextBeat + 1.0e-10)
+                    continue;
+                const int sampleOffset = juce::jlimit(0, juce::jmax(0, numSamples - 1),
+                    juce::roundToInt((absoluteBeat - previousBeat) / juce::jmax(1.0e-12, beatsPerSample)));
+                const auto message = noteOn
+                    ? juce::MidiMessage::noteOn(channel, event.noteNumber,
+                        static_cast<juce::uint8>(juce::jlimit(1, 127, event.velocity)))
+                    : juce::MidiMessage::noteOff(channel, event.noteNumber);
+                tracks[static_cast<size_t>(trackIndex)].pendingMidi.addEvent(message, sampleOffset);
+            }
+        };
+        if (section.present) {
+            for (const auto& event : section.events) {
+                if (event.midiChannel != channel || event.noteNumber < 0 || event.noteNumber > 127)
+                    continue;
+                const double rawBeat = std::fmod(event.beatOffset, loopBeats);
+                const double startPhase = rawBeat < 0.0 ? rawBeat + loopBeats : rawBeat;
+                const double duration = juce::jmax(0.0625, event.durationBeats);
+                queueBoundary(startPhase, event, true);
+                queueBoundary(startPhase + duration, event, false);
+            }
+        }
+        stylePlaybackBeat = nextBeat;
+    }
+
     // Split live MIDI into Left (chords < split) and 3 Solo zones (Main / Instrument 2 / Instrument 3)
     const int solo1 = juce::jmax(split + 1, soloSplitPoint1.load());
     const int solo2 = juce::jmax(solo1 + 1, soloSplitPoint2.load());
@@ -2090,7 +2179,10 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             stylePreviewForTrack.addEvents(stylePreviewMidi[static_cast<size_t>(i)], 0, numSamples, 0);
             stylePreviewMidi[static_cast<size_t>(i)].clear();
         }
-        const bool audible = (!tracks[i].muted.load()) && (!anySolo || tracks[i].solo.load());
+        const int auditionTrack = 8 + juce::jlimit(1, 16, stylePlaybackChannel.load()) - 1;
+        const bool auditioning = stylePlaybackActive.load();
+        const bool audible = auditioning ? (i == auditionTrack)
+            : ((!tracks[i].muted.load()) && (!anySolo || tracks[i].solo.load()));
         const float vol = tracks[i].volume.load() * masterVolume.load();
         const float pan = juce::jlimit(-1.0f, 1.0f, tracks[i].pan.load());
         const float leftPanGain = pan > 0.0f ? (1.0f - pan) : 1.0f;
@@ -2149,26 +2241,30 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     trackBuf.setSize(totalCh, numSamples, true, true, false);
                 inst->processBlock(trackBuf, slotMidi);
             } else {
-                // The built-in fallback synth must also receive live keyboard MIDI, not only style events.
-                for (const auto metadata : tracks[i].pendingMidi) {
-                    const auto msg = metadata.getMessage();
-                    if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
-                    else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
-                }
-                tracks[i].pendingMidi.clear();
-                for (const auto metadata : stylePreviewForTrack) {
-                    const auto msg = metadata.getMessage();
-                    if (msg.isNoteOn())
-                        triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
-                    else if (msg.isNoteOff())
-                        triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
-                }
-                for (int z = 0; z < 3; ++z) {
-                    if (i != zoneTrack[z]) continue;
-                    for (const auto metadata : zoneMidi[z]) {
+                // Style audition is VSTi-only: never substitute the internal synth.
+                if (!stylePlaybackActive.load()) {
+                    for (const auto metadata : tracks[i].pendingMidi) {
                         const auto msg = metadata.getMessage();
                         if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
                         else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
+                    }
+                }
+                tracks[i].pendingMidi.clear();
+                if (!stylePlaybackActive.load()) {
+                    for (const auto metadata : stylePreviewForTrack) {
+                        const auto msg = metadata.getMessage();
+                        if (msg.isNoteOn())
+                            triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
+                        else if (msg.isNoteOff())
+                            triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
+                    }
+                    for (int z = 0; z < 3; ++z) {
+                        if (i != zoneTrack[z]) continue;
+                        for (const auto metadata : zoneMidi[z]) {
+                            const auto msg = metadata.getMessage();
+                            if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
+                            else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
+                        }
                     }
                 }
                 for (auto& v : voices) {

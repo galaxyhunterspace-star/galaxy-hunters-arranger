@@ -885,7 +885,7 @@ namespace {
 class StyleEditorWindow final : public juce::DocumentWindow {
 public:
     StyleEditorWindow(GalaxyHunterOneProcessor& processor, int initialChannel, int initialSection, std::function<void()> onChanged)
-        : juce::DocumentWindow("STYLE EDITOR", juce::Colour(0xff111820),
+        : juce::DocumentWindow("STYLE EDITOR / RECORDER", juce::Colour(0xff111820),
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(false);
         setResizable(true, true);
@@ -1375,13 +1375,21 @@ private:
             };
             for (int i = 0; i < kStyleSectionCount; ++i) sectionBox.addItem(names[i], i + 1);
             sectionBox.setSelectedId(juce::jlimit(1, kStyleSectionCount, initialSection + 1), juce::dontSendNotification);
-            sectionBox.onChange = [this]() { refreshList(true); refreshSectionLength(); };
+            sectionBox.onChange = [this]() {
+                proc.stopStylePlayback();
+                stopRecordButton.setToggleState(false, juce::dontSendNotification);
+                refreshList(true); refreshSectionLength();
+            };
 
             addAndMakeVisible(trackLabel); trackLabel.setText("MIDI TRACK / CHANNEL", juce::dontSendNotification);
             addAndMakeVisible(trackBox);
             for (int ch = 1; ch <= 16; ++ch) trackBox.addItem("CH " + juce::String(ch), ch);
             trackBox.setSelectedId(juce::jlimit(1, 16, initialChannel), juce::dontSendNotification);
-            trackBox.onChange = [this]() { refreshList(true); refreshProgram(); };
+            trackBox.onChange = [this]() {
+                proc.stopStylePlayback();
+                stopRecordButton.setToggleState(false, juce::dontSendNotification);
+                refreshList(true); refreshProgram();
+            };
 
             addAndMakeVisible(programLabel); programLabel.setText("GM PROGRAM", juce::dontSendNotification);
             addAndMakeVisible(programBox);
@@ -1522,8 +1530,19 @@ private:
             redoButton.onClick = [this]() { grabKeyboardFocus(); redo(); };
 
             addButton(recordButton, "REC");
-            addButton(stopRecordButton, "STOP");
+            addButton(stopRecordButton, "START / STOP");
             addButton(recordModeButton, "OVERDUB");
+            recordButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff991b1b));
+            recordButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffdc2626));
+            recordButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+            recordButton.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+            recordButton.setTooltip("REC — click again to stop recording the selected Style Editor track");
+            stopRecordButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff166534));
+            stopRecordButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff15803d));
+            stopRecordButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+            stopRecordButton.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+            stopRecordButton.setClickingTogglesState(true);
+            stopRecordButton.setTooltip("START / STOP — play only the selected channel in this section through its hosted VSTi");
             addButton(metronomeButton, "METRONOME");
             addButton(clearTrackNotesButton, "CLEAR ALL NOTES");
             addAndMakeVisible(quantizeBox);
@@ -1540,7 +1559,16 @@ private:
             metronomeButton.setClickingTogglesState(true);
             metronomeButton.setTooltip("Toggle metronome during recording");
             recordButton.onClick = [this]() {
-                if (recordSnapshotValid) return;
+                if (recordSnapshotValid) {
+                    proc.stopStyleRecording();
+                    recordButton.setButtonText("REC");
+                    stopRecordButton.setEnabled(false);
+                    finishRecordRequested = true;
+                    grabKeyboardFocus();
+                    return;
+                }
+                proc.stopStylePlayback();
+                stopRecordButton.setToggleState(false, juce::dontSendNotification);
                 recordSnapshot = proc.styleParser;
                 recordSnapshotValid = true;
                 recordHadChanges = false;
@@ -1552,19 +1580,22 @@ private:
                 recordTakeQuantizeId = quantizeBox.getSelectedId();
                 proc.beginStyleRecording(recordTargetChannel, recordTargetSection,
                     recordTakeReplaceMode, recordTakeQuantizeId, countInBox.getSelectedId() - 1);
-                recordButton.setEnabled(false);
-                stopRecordButton.setEnabled(true);
-                recordButton.setButtonText("ARMED");
+                recordButton.setButtonText("STOP REC");
+                stopRecordButton.setEnabled(false);
                 undoButton.setEnabled(false);
                 redoButton.setEnabled(false);
                 grabKeyboardFocus();
             };
             stopRecordButton.onClick = [this]() {
-                proc.stopStyleRecording();
-                stopRecordButton.setEnabled(false);
-                recordButton.setEnabled(true);
-                recordButton.setButtonText("REC");
-                finishRecordRequested = true;
+                if (recordSnapshotValid) {
+                    stopRecordButton.setToggleState(false, juce::dontSendNotification);
+                    return;
+                }
+                if (stopRecordButton.getToggleState())
+                    proc.startStylePlayback(juce::jlimit(1,16,trackBox.getSelectedId()), selectedSection());
+                else
+                    proc.stopStylePlayback();
+                grabKeyboardFocus();
             };
             recordModeButton.onClick = [this]() {
                 recordModeButton.setButtonText(recordModeButton.getToggleState() ? "REPLACE" : "OVERDUB");
@@ -1589,7 +1620,7 @@ private:
             };
             setWantsKeyboardFocus(true);
             addKeyListener(this);
-            stopRecordButton.setEnabled(false);
+            stopRecordButton.setEnabled(true);
             openButton.onClick = [this]() { openStyle(); };
             newButton.onClick = [this]() {
                 proc.styleParser = StyleParser{};
@@ -1684,7 +1715,7 @@ private:
             g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(8.0f), 8.0f, 1.0f);
             g.setColour(juce::Colour(0xffd5e5f4));
             g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-            g.drawText("STYLE EDITOR - PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
+            g.drawText("STYLE EDITOR / RECORDER - PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
         }
         void resized() override {
             const int w = getWidth();
@@ -1712,8 +1743,8 @@ private:
 
             int recX = 18;
             const int recY = getHeight() - 230;
-            recordButton.setBounds(recX, recY, 64, 30); recX += 68;
-            stopRecordButton.setBounds(recX, recY, 64, 30); recX += 68;
+            recordButton.setBounds(recX, recY, 72, 32); recX += 80;
+            stopRecordButton.setBounds(recX, recY, 104, 32); recX += 112;
             recordModeButton.setBounds(recX, recY, 94, 30); recX += 98;
             quantizeBox.setBounds(recX, recY + 3, 92, 24); recX += 98;
             countInBox.setBounds(recX, recY + 3, 120, 24); recX += 126;
@@ -1794,6 +1825,17 @@ private:
             section.events.push_back(added);
             recordHadChanges = true;
         }
+        ~Content() override {
+            if (recordSnapshotValid) {
+                proc.stopStyleRecording();
+                finishRecordRequested = true;
+                changed = {};
+                timerCallback();
+            }
+            proc.stopStylePlayback();
+            proc.setStyleMetronomeEnabled(false);
+        }
+
         void timerCallback() override {
             GalaxyHunterOneProcessor::StyleRecordEvent event;
             while (proc.popStyleRecordEvent(event)) {
@@ -1834,6 +1876,8 @@ private:
                         updateHistoryButtons();
                     }
                     recordSnapshotValid = false;
+                    recordButton.setButtonText("REC");
+                    stopRecordButton.setEnabled(true);
                 }
             }
             const int x = pianoViewport.getViewPositionX();

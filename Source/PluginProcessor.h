@@ -177,6 +177,9 @@ public:
     bool isStyleRecordArmedOrActive() const { return styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load(); }
     double getStyleRecordBeat() const { return styleRecordBeat.load(); }
     void setStyleMetronomeEnabled(bool enabled) { styleMetronomeEnabled.store(enabled); }
+    void startStylePlayback(int midiChannel, int sectionIndex);
+    void stopStylePlayback();
+    bool isStylePlaybackActive() const { return stylePlaybackActive.load(); }
 
     juce::String loadedStyleName = "None (use .sty import)";
     juce::String loadedStylePath;
@@ -215,6 +218,9 @@ private:
     std::atomic<int> styleRecordChannel{1}, styleRecordSection{3}, styleRecordQuantizeId{1}, styleRecordCountInBars{1};
     std::atomic<bool> styleRecordReplaceMode{false}, styleMetronomeEnabled{false};
     std::atomic<double> styleRecordBeat{0.0}, styleRecordCountInElapsed{0.0};
+    std::atomic<bool> stylePlaybackActive{false}, stylePlaybackStartRequested{false}, stylePlaybackStopRequested{false};
+    std::atomic<int> stylePlaybackChannel{1}, stylePlaybackSection{3};
+    double stylePlaybackBeat = 0.0; // audio-thread owned, in beats
     std::array<StyleRecordEvent, 2048> styleRecordQueue{};
     std::atomic<std::uint32_t> styleRecordWrite{0}, styleRecordRead{0};
     juce::CriticalSection virtualMidiLock;
