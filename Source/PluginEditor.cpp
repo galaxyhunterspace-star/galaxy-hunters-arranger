@@ -922,7 +922,7 @@ private:
     }
     bool pinnedState = true;
     juce::TextButton pinButton{"PIN"};
-    class Content final : public juce::Component, private juce::Timer {
+    class Content final : public juce::Component, private juce::Timer, public juce::KeyListener {
     class PianoRoll final : public juce::Component {
     public:
         enum class Tool { Pencil, Eraser, Select };
@@ -1516,8 +1516,80 @@ private:
             addButton(saveButton, "SAVE AS .STY");
             addButton(undoButton, "UNDO");
             addButton(redoButton, "REDO");
-            undoButton.onClick = [this]() { undo(); };
-            redoButton.onClick = [this]() { redo(); };
+            undoButton.setTooltip("Undo last Style Editor change (Ctrl+Z)");
+            redoButton.setTooltip("Redo last Style Editor change (Ctrl+Y / Ctrl+Shift+Z)");
+            undoButton.onClick = [this]() { grabKeyboardFocus(); undo(); };
+            redoButton.onClick = [this]() { grabKeyboardFocus(); redo(); };
+
+            addButton(recordButton, "REC");
+            addButton(stopRecordButton, "STOP");
+            addButton(recordModeButton, "OVERDUB");
+            addButton(metronomeButton, "METRONOME");
+            addButton(clearTrackNotesButton, "CLEAR ALL NOTES");
+            addAndMakeVisible(quantizeBox);
+            addAndMakeVisible(countInBox);
+            for (int i = 0; i < 7; ++i)
+                quantizeBox.addItem(juce::StringArray{"OFF", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T"}[i], i + 1);
+            quantizeBox.setSelectedId(1, juce::dontSendNotification);
+            countInBox.addItem("COUNT-IN OFF", 1);
+            countInBox.addItem("COUNT-IN 1 BAR", 2);
+            countInBox.addItem("COUNT-IN 2 BARS", 3);
+            countInBox.setSelectedId(2, juce::dontSendNotification);
+            recordModeButton.setClickingTogglesState(true);
+            recordModeButton.setTooltip("Toggle OVERDUB / REPLACE");
+            metronomeButton.setClickingTogglesState(true);
+            metronomeButton.setTooltip("Toggle metronome during recording");
+            recordButton.onClick = [this]() {
+                if (recordSnapshotValid) return;
+                recordSnapshot = proc.styleParser;
+                recordSnapshotValid = true;
+                recordHadChanges = false;
+                activeRecordedNotes.fill(-1.0);
+                activeRecordedVelocities.fill(90);
+                recordTargetSection = selectedSection();
+                recordTargetChannel = juce::jlimit(1,16,trackBox.getSelectedId());
+                recordTakeReplaceMode = recordModeButton.getToggleState();
+                recordTakeQuantizeId = quantizeBox.getSelectedId();
+                proc.beginStyleRecording(recordTargetChannel, recordTargetSection,
+                    recordTakeReplaceMode, recordTakeQuantizeId, countInBox.getSelectedId() - 1);
+                recordButton.setEnabled(false);
+                stopRecordButton.setEnabled(true);
+                recordButton.setButtonText("ARMED");
+                undoButton.setEnabled(false);
+                redoButton.setEnabled(false);
+                grabKeyboardFocus();
+            };
+            stopRecordButton.onClick = [this]() {
+                proc.stopStyleRecording();
+                stopRecordButton.setEnabled(false);
+                recordButton.setEnabled(true);
+                recordButton.setButtonText("REC");
+                finishRecordRequested = true;
+            };
+            recordModeButton.onClick = [this]() {
+                recordModeButton.setButtonText(recordModeButton.getToggleState() ? "REPLACE" : "OVERDUB");
+                grabKeyboardFocus();
+            };
+            metronomeButton.onClick = [this]() {
+                proc.setStyleMetronomeEnabled(metronomeButton.getToggleState());
+                grabKeyboardFocus();
+            };
+            clearTrackNotesButton.onClick = [this]() {
+                auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+                const int ch = juce::jlimit(1,16,trackBox.getSelectedId());
+                const auto oldSize = events.size();
+                events.erase(std::remove_if(events.begin(), events.end(),
+                    [ch](const StyleEvent& e) { return e.midiChannel == ch; }), events.end());
+                if (events.size() != oldSize) {
+                    selectedEventIndex = -1;
+                    refreshList(false);
+                    markChanged();
+                }
+                grabKeyboardFocus();
+            };
+            setWantsKeyboardFocus(true);
+            addKeyListener(this);
+            stopRecordButton.setEnabled(false);
             openButton.onClick = [this]() { openStyle(); };
             newButton.onClick = [this]() {
                 proc.styleParser = StyleParser{};
@@ -1586,10 +1658,26 @@ private:
                 refreshList(true); markChanged();
             };
             saveButton.onClick = [this]() { saveStyle(); };
+            activeRecordedNotes.fill(-1.0);
+            activeRecordedVelocities.fill(90);
             refreshProgram(); refreshList(true); refreshSectionLength();
             startTimerHz(30);
         }
 
+        bool handleStyleEditorShortcut(const juce::KeyPress& key) {
+            if (!key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown())
+                return false;
+            const auto code = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+            if (code == 'Z') {
+                if (key.getModifiers().isShiftDown()) redo(); else undo();
+                return true;
+            }
+            if (code == 'Y') { redo(); return true; }
+            return false;
+        }
+        bool keyPressed(const juce::KeyPress& key) override { return handleStyleEditorShortcut(key); }
+        bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return handleStyleEditorShortcut(key); }
+        bool keyStateChanged(bool, juce::Component*) override { return false; }
         void paint(juce::Graphics& g) override {
             g.fillAll(juce::Colour(0xff111820));
             g.setColour(juce::Colour(0xff243545));
@@ -1621,6 +1709,16 @@ private:
             const int zoomControlsY = 82 + viewportHeight + velocityHeight + 14;
             zoomXOutButton.setBounds(rollX + 58, zoomControlsY, 56, 32);
             zoomXInButton.setBounds(rollX + 120, zoomControlsY, 56, 32);
+
+            int recX = 18;
+            const int recY = getHeight() - 230;
+            recordButton.setBounds(recX, recY, 64, 30); recX += 68;
+            stopRecordButton.setBounds(recX, recY, 64, 30); recX += 68;
+            recordModeButton.setBounds(recX, recY, 94, 30); recX += 98;
+            quantizeBox.setBounds(recX, recY + 3, 92, 24); recX += 98;
+            countInBox.setBounds(recX, recY + 3, 120, 24); recX += 126;
+            metronomeButton.setBounds(recX, recY, 104, 30); recX += 108;
+            clearTrackNotesButton.setBounds(recX, recY, 150, 30);
 
             const int toolButtonGap = 5;
             const int toolWidths[] = { 82, 82, 116 };
@@ -1666,7 +1764,78 @@ private:
             button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff18372f));
             button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffdcefe6));
         }
+        double quantizeBeat(double beat) const {
+            const int id = recordTakeQuantizeId;
+            double grid = 0.0;
+            if (id == 2) grid = 1.0;
+            else if (id == 3) grid = 0.5;
+            else if (id == 4) grid = 0.25;
+            else if (id == 5) grid = 0.125;
+            else if (id == 6) grid = 1.0 / 3.0;
+            else if (id == 7) grid = 1.0 / 6.0;
+            return grid > 0.0 ? std::round(beat / grid) * grid : beat;
+        }
+        void applyRecordedNote(int note, int velocity, double startBeat, double endBeat) {
+            const int ch = recordTargetChannel;
+            auto& section = proc.styleParser.sections[static_cast<size_t>(recordTargetSection)];
+            section.present = true;
+            const double maxBeat = juce::jmax(0.25, section.lengthBars * 4.0);
+            double start = juce::jlimit(0.0, maxBeat - 0.0625, quantizeBeat(startBeat));
+            double end = juce::jlimit(start + 0.0625, maxBeat, quantizeBeat(endBeat));
+            if (recordTakeReplaceMode) {
+                auto& events = section.events;
+                events.erase(std::remove_if(events.begin(), events.end(),
+                    [ch, note](const StyleEvent& e) { return e.midiChannel == ch && e.noteNumber == note; }), events.end());
+            }
+            StyleEvent added;
+            added.midiChannel = ch; added.trackIndex = ch - 1;
+            added.noteNumber = note; added.velocity = juce::jlimit(1,127,velocity);
+            added.beatOffset = start; added.durationBeats = end - start;
+            section.events.push_back(added);
+            recordHadChanges = true;
+        }
         void timerCallback() override {
+            StyleRecordEvent event;
+            while (proc.popStyleRecordEvent(event)) {
+                if (event.type == 1) {
+                    activeRecordedNotes[static_cast<size_t>(event.note)] = event.beat;
+                    activeRecordedVelocities[static_cast<size_t>(event.note)] = event.velocity;
+                } else {
+                    const double start = activeRecordedNotes[static_cast<size_t>(event.note)];
+                    if (start >= 0.0) {
+                        applyRecordedNote(event.note, activeRecordedVelocities[static_cast<size_t>(event.note)],
+                                           start, event.beat);
+                        activeRecordedNotes[static_cast<size_t>(event.note)] = -1.0;
+                    }
+                }
+            }
+            if (finishRecordRequested) {
+                finishRecordRequested = false;
+                const double endBeat = juce::jmax(0.125, proc.getStyleRecordBeat());
+                for (int note = 0; note < 128; ++note) {
+                    const double start = activeRecordedNotes[static_cast<size_t>(note)];
+                    if (start >= 0.0) {
+                        applyRecordedNote(note, activeRecordedVelocities[static_cast<size_t>(note)], start, endBeat);
+                        activeRecordedNotes[static_cast<size_t>(note)] = -1.0;
+                    }
+                }
+                if (recordSnapshotValid) {
+                    if (recordHadChanges && !sameStyleData(recordSnapshot, proc.styleParser)) {
+                        undoHistory.push_back(recordSnapshot);
+                        if (undoHistory.size() > 10) undoHistory.erase(undoHistory.begin());
+                        redoHistory.clear();
+                        lastHistoryState = proc.styleParser;
+                        updateHistoryButtons();
+                        proc.recalculateAutomaticOctaveTransposition();
+                        proc.notifyStateChanged();
+                        if (changed) changed();
+                        refreshList(true);
+                    } else {
+                        updateHistoryButtons();
+                    }
+                    recordSnapshotValid = false;
+                }
+            }
             const int x = pianoViewport.getViewPositionX();
             if (velocityViewport.getViewPositionX() != x)
                 velocityViewport.setViewPosition(x, 0);
@@ -1891,7 +2060,15 @@ private:
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
         juce::TextButton openButton, newButton, addSectionButton, removeSectionButton,
             addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
-            undoButton, redoButton;
+            undoButton, redoButton, recordButton, stopRecordButton, recordModeButton,
+            metronomeButton, clearTrackNotesButton;
+        juce::ComboBox quantizeBox, countInBox;
+        std::array<double, 128> activeRecordedNotes{};
+        std::array<int, 128> activeRecordedVelocities{};
+        StyleParser recordSnapshot;
+        int recordTargetSection = 3, recordTargetChannel = 1, recordTakeQuantizeId = 1;
+        bool recordTakeReplaceMode = false;
+        bool recordSnapshotValid = false, recordHadChanges = false, finishRecordRequested = false;
         std::vector<StyleParser> undoHistory, redoHistory;
         StyleParser lastHistoryState;
         std::vector<size_t> visibleEvents;

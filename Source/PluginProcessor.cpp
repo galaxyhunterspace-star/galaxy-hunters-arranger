@@ -1143,6 +1143,35 @@ void GalaxyHunterOneProcessor::queueStylePreviewNote(int midiChannel, int midiNo
     stylePreviewMidi[static_cast<size_t>(trackIndex)].addEvent(message, 0);
 }
 
+void GalaxyHunterOneProcessor::beginStyleRecording(int midiChannel, int sectionIndex, bool replaceMode, int quantizeId, int countInBars) {
+    styleRecordChannel.store(juce::jlimit(1, 16, midiChannel));
+    styleRecordSection.store(juce::jlimit(0, kStyleSectionCount - 1, sectionIndex));
+    styleRecordReplaceMode.store(replaceMode);
+    styleRecordQuantizeId.store(juce::jlimit(1, 7, quantizeId));
+    styleRecordCountInBars.store(juce::jlimit(0, 2, countInBars));
+    styleRecordCountInElapsed.store(0.0);
+    styleRecordCountingIn.store(false);
+    styleRecordBeat.store(0.0);
+    styleRecordRead.store(styleRecordWrite.load());
+    styleRecordActive.store(false);
+    styleRecordArmed.store(true);
+}
+
+void GalaxyHunterOneProcessor::stopStyleRecording() {
+    styleRecordArmed.store(false);
+    styleRecordActive.store(false);
+    styleRecordCountingIn.store(false);
+}
+
+bool GalaxyHunterOneProcessor::popStyleRecordEvent(StyleRecordEvent& event) {
+    const auto read = styleRecordRead.load(std::memory_order_relaxed);
+    const auto write = styleRecordWrite.load(std::memory_order_acquire);
+    if (read == write) return false;
+    event = styleRecordQueue[read % styleRecordQueue.size()];
+    styleRecordRead.store(read + 1, std::memory_order_release);
+    return true;
+}
+
 void GalaxyHunterOneProcessor::triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn) {
     if (trackIndex < 0 || trackIndex >= 24) return;
     if (noteOn) {
@@ -1495,6 +1524,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     // MIDI-learned shortcuts are consumed at the processor input, so they also
     // work when the DAW (rather than the plug-in editor) owns computer-key focus.
     midiShortcutPassThrough.clear();
+    const double inputBpm = juce::jlimit(40.0, 260.0, tempoBPM.load());
+    const double inputBeatsPerSample = (inputBpm / 60.0) / juce::jmax(1.0, currentSampleRate);
     for (const auto metadata : midiMessages) {
         const auto message = metadata.getMessage();
         bool consumed = false;
@@ -1513,6 +1544,32 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         } else if (message.isNoteOff()) {
             consumed = midiShortcutActionByNote[static_cast<size_t>(message.getNoteNumber())].load() >= 0
                 || learnedMidiShortcutNote.load() == message.getNoteNumber();
+        }
+        if (!consumed && message.isNoteOnOrOff()
+            && (styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load())) {
+            consumed = true;
+            if (message.isNoteOn() && styleRecordArmed.exchange(false)) {
+                styleRecordCountInElapsed.store(0.0);
+                if (styleRecordCountInBars.load() > 0) {
+                    styleRecordCountingIn.store(true);
+                } else {
+                    styleRecordActive.store(true);
+                    styleRecordBeat.store(0.0);
+                }
+            }
+            if (styleRecordActive.load()) {
+                const auto write = styleRecordWrite.load(std::memory_order_relaxed);
+                const auto read = styleRecordRead.load(std::memory_order_acquire);
+                if (write - read < styleRecordQueue.size()) {
+                    const bool noteOn = message.isNoteOn();
+                    styleRecordQueue[write % styleRecordQueue.size()] = {
+                        noteOn ? 1 : 0, message.getNoteNumber(),
+                        noteOn ? juce::jlimit(1, 127, (int)message.getVelocity()) : 0,
+                        styleRecordBeat.load() + metadata.samplePosition * inputBeatsPerSample
+                    };
+                    styleRecordWrite.store(write + 1, std::memory_order_release);
+                }
+            }
         }
         if (!consumed)
             midiShortcutPassThrough.addEvent(message, metadata.samplePosition);
@@ -1750,6 +1807,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         auto dispatchSlice = [&](double sliceStart, double sliceEnd, double sliceOffsetBeats) {
             if (sliceEnd <= sliceStart) return;
             for (const auto& ev : sec.events) {
+                if ((styleRecordActive.load() || styleRecordCountingIn.load())
+                    && ev.midiChannel == styleRecordChannel.load())
+                    continue;
                 const double evBeat = std::fmod(ev.beatOffset, loopBeats);
                 const double normEv = evBeat < 0.0 ? (evBeat + loopBeats) : evBeat;
                 if (normEv < sliceStart || normEv >= sliceEnd)
@@ -2150,6 +2210,44 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             ? static_cast<float>(std::sqrt(sumSquares / static_cast<double>(measuredSamples)))
             : 0.0f;
         tracks[i].outputLevel.store(rms);
+    }
+
+    if (styleRecordCountingIn.load()) {
+        const double beatsPerBar = juce::jmax(1.0,
+            static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
+        const double target = styleRecordCountInBars.load() * beatsPerBar;
+        const double elapsed = styleRecordCountInElapsed.load() + beatsPerSample * numSamples;
+        styleRecordCountInElapsed.store(elapsed);
+        if (elapsed >= target) {
+            styleRecordCountingIn.store(false);
+            styleRecordActive.store(true);
+            styleRecordBeat.store(0.0);
+        }
+    }
+    if (styleRecordActive.load())
+        styleRecordBeat.store(styleRecordBeat.load() + beatsPerSample * numSamples);
+
+    if ((styleMetronomeEnabled.load() || styleRecordCountingIn.load())
+        && (styleRecordActive.load() || styleRecordCountingIn.load())) {
+        const bool countingIn = styleRecordCountingIn.load();
+        const double beatStart = countingIn
+            ? styleRecordCountInElapsed.load() - beatsPerSample * numSamples
+            : styleRecordBeat.load() - beatsPerSample * numSamples;
+        const double pulseBeats = beatsPerSample * currentSampleRate * 0.030;
+        for (int sample = 0; sample < numSamples; ++sample) {
+            const double beatPosition = beatStart + beatsPerSample * sample;
+            const double beatFraction = beatPosition - std::floor(beatPosition);
+            if (beatFraction < pulseBeats) {
+                const bool downbeat = (static_cast<int>(std::floor(beatPosition)) % 4) == 0;
+                const double frequency = downbeat ? 1900.0 : 1350.0;
+                const double elapsedSeconds = beatFraction / juce::jmax(1.0e-9, beatsPerSample * currentSampleRate);
+                const float envelope = static_cast<float>(std::exp(-elapsedSeconds * 95.0));
+                const float click = static_cast<float>(std::sin(metronomeOscillatorPhase) * 0.11 * envelope);
+                metronomeOscillatorPhase += juce::MathConstants<double>::twoPi * frequency / currentSampleRate;
+                if (buffer.getNumChannels() > 0) buffer.addSample(0, sample, click);
+                if (buffer.getNumChannels() > 1) buffer.addSample(1, sample, click);
+            }
+        }
     }
 
     if (stopAfterThisBlock)
