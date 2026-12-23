@@ -2400,7 +2400,11 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             const double beatPosition = beatStart + beatsPerSample * sample;
             const double beatFraction = beatPosition - std::floor(beatPosition);
             if (beatFraction < pulseBeats) {
-                const bool downbeat = (static_cast<int>(std::floor(beatPosition)) % 4) == 0;
+                const double beatsPerBar = static_cast<double>(styleParser.timeSigNum) * 4.0
+                    / juce::jmax(1, styleParser.timeSigDen);
+                const double beatInBar = beatPosition
+                    - std::floor(beatPosition / beatsPerBar) * beatsPerBar;
+                const bool downbeat = beatInBar < 0.5;
                 const double frequency = downbeat ? 1900.0 : 1350.0;
                 const double elapsedSeconds = beatFraction / juce::jmax(1.0e-9, beatsPerSample * currentSampleRate);
                 const float envelope = static_cast<float>(std::exp(-elapsedSeconds * 95.0));
@@ -2589,6 +2593,9 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
             resetSectionSelectionToFirstAvailable();
         }
     }
+    // The host's saved state is authoritative over the original metrum in the source style file.
+    styleParser.timeSigNum = juce::jlimit(1, 16, state->getIntAttribute("styleTimeSigNum", styleParser.timeSigNum));
+    styleParser.timeSigDen = juce::jlimit(1, 16, state->getIntAttribute("styleTimeSigDen", styleParser.timeSigDen));
     for (auto* child : state->getChildIterator()) {
         if (child->hasTagName("StyleChannel")) {
             const int channel = child->getIntAttribute("index", -1);
