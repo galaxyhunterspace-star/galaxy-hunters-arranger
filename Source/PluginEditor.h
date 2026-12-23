@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include <array>
 #include <set>
+#include <vector>
 
 class Pa1000LookAndFeel : public juce::LookAndFeel_V4 {
 public:
@@ -228,9 +229,24 @@ public:
     void resized() override;
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override;
     bool keyStateChanged(bool isKeyDown, juce::Component*) override;
+    void mouseMove(const juce::MouseEvent& e) override;
 
 private:
     void timerCallback() override;
+    struct ShortcutBinding {
+        juce::String id;
+        juce::String label;
+        juce::Button* button = nullptr;
+        int keyCode = 0;
+        int modifiers = 0;
+        int midiNote = -1;
+    };
+    void registerShortcutButton(juce::Button& button, const juce::String& id,
+                                const juce::String& label, int defaultKeyCode = 0);
+    void openShortcutAssignment(juce::Button* button);
+    void loadShortcutBindings();
+    void saveShortcutBindings();
+    void rebuildMidiShortcutMap();
     void triggerAsyncScan(bool onlyNew = false);
     void openVstOptionsDialog();
     void openStyleEditorWindow(int midiChannel = 0);
@@ -321,6 +337,10 @@ private:
     juce::Rectangle<float> transportStopRect{};
 
     std::set<int> pressedKeys;
+    std::vector<ShortcutBinding> shortcutBindings;
+    juce::Button* shortcutHoverButton = nullptr;
+    bool shortcutAssignmentOpen = false;
+    int pendingMidiShortcutBindingIndex = -1;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<VstPathsOptionsWindow> optionsWindow;
     std::unique_ptr<juce::DocumentWindow> styleEditorWindow;

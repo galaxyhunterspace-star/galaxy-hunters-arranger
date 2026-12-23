@@ -111,6 +111,7 @@ GalaxyHunterOneProcessor::GalaxyHunterOneProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
     pluginFormatManager.addDefaultFormats();
+    for (auto& action : midiShortcutActionByNote) action.store(-1);
 
     for (int i = 0; i < 24; ++i) {
         tracks[i].muted.store(false);
@@ -1480,6 +1481,34 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
 
+    // MIDI-learned shortcuts are consumed at the processor input, so they also
+    // work when the DAW (rather than the plug-in editor) owns computer-key focus.
+    midiShortcutPassThrough.clear();
+    for (const auto metadata : midiMessages) {
+        const auto message = metadata.getMessage();
+        bool consumed = false;
+        if (message.isNoteOn()) {
+            const int learnAction = midiShortcutLearnAction.exchange(-1);
+            if (learnAction >= 0) {
+                learnedMidiShortcutNote.store(message.getNoteNumber());
+                consumed = true;
+            } else {
+                const int action = midiShortcutActionByNote[static_cast<size_t>(message.getNoteNumber())].load();
+                if (action >= 0) {
+                    pendingMidiShortcutAction.store(action);
+                    consumed = true;
+                }
+            }
+        } else if (message.isNoteOff()) {
+            consumed = midiShortcutActionByNote[static_cast<size_t>(message.getNoteNumber())].load() >= 0
+                || learnedMidiShortcutNote.load() == message.getNoteNumber();
+        }
+        if (!consumed)
+            midiShortcutPassThrough.addEvent(message, metadata.samplePosition);
+    }
+    midiMessages.clear();
+    midiMessages.addEvents(midiShortcutPassThrough, 0, numSamples, 0);
+
     // Commit a chord only after the complete left-hand note set has remained
     // unchanged for 65 ms. The state lock also serializes virtual-key and MIDI input.
     bool confirmedLeftHandRelease = false;
@@ -2062,7 +2091,8 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             }
         }
 
-        float peak = 0.0f;
+        double sumSquares = 0.0;
+        int measuredSamples = 0;
         for (int ch = 0; ch < juce::jmin(2, buffer.getNumChannels()); ++ch) {
             const float* src = trackBuf.getReadPointer(ch);
             float* dst = buffer.getWritePointer(ch);
@@ -2070,10 +2100,16 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                 const float channelPan = (ch == 0 ? leftPanGain : rightPanGain);
                 const float outSample = audible ? (src[s] * vol * channelPan) : 0.0f;
                 dst[s] += outSample;
-                peak = juce::jmax(peak, std::abs(outSample));
+                sumSquares += static_cast<double>(outSample) * static_cast<double>(outSample);
+                ++measuredSamples;
             }
         }
-        tracks[i].outputLevel.store(peak);
+        // Post-fader block RMS prevents one isolated bass transient from
+        // driving the channel LED ladder to full scale.
+        const float rms = measuredSamples > 0
+            ? static_cast<float>(std::sqrt(sumSquares / static_cast<double>(measuredSamples)))
+            : 0.0f;
+        tracks[i].outputLevel.store(rms);
     }
 
     if (stopAfterThisBlock)
@@ -2091,6 +2127,10 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
     state.setAttribute("stateVersion", 3);
     state.setAttribute("tempo", tempoBPM.load());
     state.setAttribute("arrangerStartMode", arrangerStartMode.load());
+    {
+        const juce::ScopedLock shortcutLock(keyboardShortcutStateLock);
+        state.setAttribute("keyboardShortcutState", keyboardShortcutState);
+    }
     state.setAttribute("chordMode", chordMode.load());
     state.setAttribute("splitPoint", splitPoint.load());
     state.setAttribute("soloSplitPoint1", soloSplitPoint1.load());
@@ -2185,6 +2225,10 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     arrangerStartMode.store(savedStartMode == 2 ? static_cast<int>(ArrangerStartMode::SyncStart)
         : (savedStartMode == 3 ? static_cast<int>(ArrangerStartMode::PlayUntilStop)
                                : juce::jlimit(0, 1, savedStartMode)));
+    {
+        const juce::ScopedLock shortcutLock(keyboardShortcutStateLock);
+        keyboardShortcutState = state->getStringAttribute("keyboardShortcutState");
+    }
     const int savedChordMode = state->getIntAttribute("chordMode", 0);
     chordMode.store(savedChordMode == 1 ? 1 : 0);
     splitPoint.store(state->getIntAttribute("splitPoint", 60));

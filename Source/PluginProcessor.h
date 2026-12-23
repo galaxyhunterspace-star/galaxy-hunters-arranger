@@ -128,6 +128,13 @@ public:
     std::atomic<bool> dawSync{false};
     std::atomic<int> preferredMainVariation{static_cast<int>(SectionType::MainA)};
     std::atomic<int> arrangerStartMode{1};
+    juce::String keyboardShortcutState;
+    juce::CriticalSection keyboardShortcutStateLock;
+    std::array<std::atomic<int>, 128> midiShortcutActionByNote;
+    std::atomic<int> midiShortcutLearnAction{-1};
+    std::atomic<int> learnedMidiShortcutNote{-1};
+    std::atomic<int> pendingMidiShortcutAction{-1};
+    juce::MidiBuffer midiShortcutPassThrough;
     std::atomic<bool> leftHandStartRequest{false};
     std::atomic<int> masterTranspose{0};
     // Live performance controls: MIDI pitch wheel (0..16383, centre 8192) and modulation CC1 (0..127).

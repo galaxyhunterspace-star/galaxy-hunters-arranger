@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 #include <limits>
+#include <cmath>
 #include <utility>
 
 namespace {
@@ -882,7 +883,7 @@ namespace {
 class StyleEditorWindow final : public juce::DocumentWindow {
 public:
     StyleEditorWindow(GalaxyHunterOneProcessor& processor, int initialChannel, int initialSection, std::function<void()> onChanged)
-        : juce::DocumentWindow("YAMAHA STYLE EDITOR", juce::Colour(0xff111820),
+        : juce::DocumentWindow("STYLE EDITOR", juce::Colour(0xff111820),
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(false);
         setResizable(true, true);
@@ -919,7 +920,7 @@ private:
     }
     bool pinnedState = true;
     juce::TextButton pinButton{"PIN"};
-    class Content final : public juce::Component {
+    class Content final : public juce::Component, private juce::Timer {
     class PianoRoll final : public juce::Component {
     public:
         enum class Tool { Pencil, Eraser, Select };
@@ -943,6 +944,9 @@ private:
         void zoomOutX() { zoomX = juce::jmax(0.5, zoomX / 1.2); updateCanvasSize(); }
         void zoomInY() { zoomY = juce::jmin(2.5, zoomY * 1.2); updateCanvasSize(); }
         void zoomOutY() { zoomY = juce::jmax(0.65, zoomY / 1.2); updateCanvasSize(); }
+        int getBeatWidth() const noexcept { return beatWidth; }
+        int getRowHeight() const noexcept { return rowHeight; }
+        int getKeyWidth() const noexcept { return keyWidth; }
         void setTool(Tool nextTool) {
             tool = nextTool;
             if (tool == Tool::Pencil) setMouseCursor(juce::MouseCursor::CrosshairCursor);
@@ -950,7 +954,12 @@ private:
             else setMouseCursor(juce::MouseCursor::NormalCursor);
             repaint();
         }
-        void setSelectedEvent(int i) { selectedEvent = i; repaint(); }
+        void setSelectedEvent(int i) {
+            selectedEvent = i;
+            selectedEvents.clear();
+            if (i >= 0) selectedEvents.insert(i);
+            repaint();
+        }
         void refresh() { repaint(); }
 
         void updateCanvasSize() {
@@ -1015,11 +1024,18 @@ private:
                 const float y = (float)(headerHeight + (127 - event.noteNumber) * rowHeight + 1);
                 const float width = juce::jmax(5.0f, (float)event.durationBeats * beatWidth - 2.0f);
                 const juce::Rectangle<float> note(x, y, width, rowHeight - 2.0f);
-                const bool selected = (int)i == selectedEvent;
+                const bool selected = selectedEvents.find(static_cast<int>(i)) != selectedEvents.end();
                 g.setColour(selected ? juce::Colour(0xffffc36a) : juce::Colour(0xff28a9d8));
                 g.fillRoundedRectangle(note, 2.0f);
                 g.setColour(selected ? juce::Colour(0xffffedc2) : juce::Colour(0xff8bdcff));
                 g.drawRoundedRectangle(note, 2.0f, selected ? 1.5f : 0.8f);
+            }
+
+            if (lassoSelecting && !lassoRect.isEmpty()) {
+                g.setColour(juce::Colour(0xff38bdf8).withAlpha(0.16f));
+                g.fillRect(lassoRect);
+                g.setColour(juce::Colour(0xff7dd3fc));
+                g.drawRect(lassoRect, 1.0f);
             }
 
             if (hoveredEvent >= 0 && tool == Tool::Select) {
@@ -1077,6 +1093,8 @@ private:
                 added.durationBeats = juce::jmin(0.5, juce::jmax(0.0625, (double)sectionBeats - added.beatOffset));
                 events->push_back(added);
                 selectedEvent = (int)events->size() - 1;
+                selectedEvents.clear();
+                selectedEvents.insert(selectedEvent);
                 if (onSelection) onSelection(selectedEvent);
                 if (onChanged) onChanged();
                 repaint();
@@ -1087,6 +1105,7 @@ private:
                 if (hit >= 0) {
                     events->erase(events->begin() + hit);
                     selectedEvent = -1;
+                    selectedEvents.clear();
                     hoveredEvent = -1;
                     if (onSelection) onSelection(-1);
                     if (onChanged) onChanged();
@@ -1095,12 +1114,34 @@ private:
                 return;
             }
 
+            if (hit < 0) {
+                selectedEvents.clear();
+                selectedEvent = -1;
+                lassoSelecting = true;
+                lassoStart = e.position;
+                lassoRect = {};
+                if (onSelection) onSelection(-1);
+                repaint();
+                return;
+            }
+            if (selectedEvents.find(hit) == selectedEvents.end()) {
+                selectedEvents.clear();
+                selectedEvents.insert(hit);
+            }
             selectedEvent = hit;
-            dragging = selectedEvent >= 0;
-            if (dragging) {
-                dragMode = onResizeEdge ? DragMode::Resize : DragMode::Move;
-                dragStart = e.position;
-                originalEvent = (*events)[(size_t)selectedEvent];
+            if (onResizeEdge && selectedEvents.size() > 1) {
+                selectedEvents.clear();
+                selectedEvents.insert(hit);
+            }
+            dragging = true;
+            dragMode = onResizeEdge ? DragMode::Resize : DragMode::Move;
+            dragStart = e.position;
+            originalEvent = (*events)[static_cast<size_t>(selectedEvent)];
+            dragOriginalEvents.clear();
+            for (const int index : selectedEvents) {
+                if (index >= 0 && index < static_cast<int>(events->size())
+                    && (*events)[static_cast<size_t>(index)].midiChannel == channel)
+                    dragOriginalEvents.emplace_back(index, (*events)[static_cast<size_t>(index)]);
             }
             if (onSelection) onSelection(selectedEvent);
             repaint();
@@ -1108,23 +1149,46 @@ private:
 
         void mouseDrag(const juce::MouseEvent& e) override {
             auto* events = getEvents ? getEvents() : nullptr;
-            if (tool != Tool::Select || !dragging || events == nullptr
-                || selectedEvent < 0 || selectedEvent >= (int)events->size()) return;
-
-            auto& event = (*events)[(size_t)selectedEvent];
-            const double beatDelta = (e.position.x - dragStart.x) / (double)beatWidth;
-            const int noteDelta = juce::roundToInt((dragStart.y - e.position.y) / (float)rowHeight);
+            if (tool != Tool::Select || events == nullptr) return;
+            if (lassoSelecting) {
+                const float left = juce::jmin(lassoStart.x, e.position.x);
+                const float top = juce::jmin(lassoStart.y, e.position.y);
+                lassoRect = { left, top, std::abs(e.position.x - lassoStart.x),
+                              std::abs(e.position.y - lassoStart.y) };
+                selectedEvents.clear();
+                const int channel = getChannel ? getChannel() : 1;
+                for (int i = 0; i < static_cast<int>(events->size()); ++i) {
+                    const auto& candidate = (*events)[static_cast<size_t>(i)];
+                    if (candidate.midiChannel != channel) continue;
+                    const float nx = keyWidth + static_cast<float>(candidate.beatOffset) * beatWidth;
+                    const float ny = static_cast<float>(headerHeight + (127 - candidate.noteNumber) * rowHeight + 1);
+                    const float nw = juce::jmax(5.0f, static_cast<float>(candidate.durationBeats) * beatWidth - 2.0f);
+                    if (lassoRect.intersects(juce::Rectangle<float>(nx, ny, nw, static_cast<float>(rowHeight - 2))))
+                        selectedEvents.insert(i);
+                }
+                selectedEvent = selectedEvents.empty() ? -1 : *selectedEvents.begin();
+                if (onSelection) onSelection(selectedEvent);
+                repaint();
+                return;
+            }
+            if (!dragging || selectedEvent < 0 || selectedEvent >= static_cast<int>(events->size())) return;
+            const double beatDelta = (e.position.x - dragStart.x) / static_cast<double>(beatWidth);
+            const int noteDelta = juce::roundToInt((dragStart.y - e.position.y) / static_cast<float>(rowHeight));
             if (dragMode == DragMode::Resize) {
+                auto& event = (*events)[static_cast<size_t>(selectedEvent)];
                 event.beatOffset = originalEvent.beatOffset;
-                const double maxLength = juce::jmax(0.0625, (double)sectionBeats - event.beatOffset);
+                const double maxLength = juce::jmax(0.0625, static_cast<double>(sectionBeats) - event.beatOffset);
                 event.durationBeats = juce::jlimit(0.0625, maxLength,
                     snapBeat(originalEvent.durationBeats + beatDelta));
             } else {
-                event.durationBeats = originalEvent.durationBeats;
-                event.beatOffset = juce::jlimit(0.0,
-                    juce::jmax(0.0, (double)sectionBeats - event.durationBeats),
-                    snapBeat(originalEvent.beatOffset + beatDelta));
-                event.noteNumber = juce::jlimit(0, 127, originalEvent.noteNumber + noteDelta);
+                for (const auto& original : dragOriginalEvents) {
+                    auto& event = (*events)[static_cast<size_t>(original.first)];
+                    event.durationBeats = original.second.durationBeats;
+                    event.beatOffset = juce::jlimit(0.0,
+                        juce::jmax(0.0, static_cast<double>(sectionBeats) - event.durationBeats),
+                        snapBeat(original.second.beatOffset + beatDelta));
+                    event.noteNumber = juce::jlimit(0, 127, original.second.noteNumber + noteDelta);
+                }
             }
             if (onChanged) onChanged();
             repaint();
@@ -1132,6 +1196,9 @@ private:
 
         void mouseUp(const juce::MouseEvent& e) override {
             dragging = false;
+            lassoSelecting = false;
+            lassoRect = {};
+            dragOriginalEvents.clear();
             mouseMove(e);
         }
 
@@ -1168,6 +1235,11 @@ private:
         ChangeCallback onChanged;
         int selectedEvent = -1;
         int hoveredEvent = -1;
+        std::set<int> selectedEvents;
+        bool lassoSelecting = false;
+        juce::Point<float> lassoStart;
+        juce::Rectangle<float> lassoRect;
+        std::vector<std::pair<int, StyleEvent>> dragOriginalEvents;
         int sectionBeats = 4;
         int beatWidth = 42;
         int availableWidth = 0;
@@ -1176,6 +1248,67 @@ private:
         bool dragging = false;
         juce::Point<float> dragStart;
         StyleEvent originalEvent;
+    };
+
+    class VelocityRoll final : public juce::Component {
+    public:
+        using EventsProvider = std::function<std::vector<StyleEvent>*()>;
+        using ChannelProvider = std::function<int()>;
+        void setCallbacks(EventsProvider events, ChannelProvider channel, std::function<void()> changed) {
+            getEvents = std::move(events); getChannel = std::move(channel); onChanged = std::move(changed);
+        }
+        void setMetrics(int keyWidthValue, int beatWidthValue) {
+            keyWidth = keyWidthValue; beatWidth = juce::jmax(1, beatWidthValue); repaint();
+        }
+        void paint(juce::Graphics& g) override {
+            g.fillAll(juce::Colour(0xff101923));
+            g.setColour(juce::Colour(0xff263746)); g.drawRect(getLocalBounds(), 1);
+            g.setColour(juce::Colour(0xff9fb4c7));
+            g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+            g.drawText("VELOCITY", 4, 2, keyWidth - 8, 14, juce::Justification::centred);
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (events == nullptr) return;
+            const int channel = getChannel ? getChannel() : 1;
+            const float baseY = static_cast<float>(getHeight() - 7);
+            const float usableHeight = static_cast<float>(juce::jmax(12, getHeight() - 25));
+            for (const auto& event : *events) {
+                if (event.midiChannel != channel) continue;
+                const float x = static_cast<float>(keyWidth) + static_cast<float>(event.beatOffset) * beatWidth - 3.0f;
+                constexpr float barW = 6.0f;
+                const float barH = usableHeight * static_cast<float>(juce::jlimit(1, 127, event.velocity)) / 127.0f;
+                g.setColour(juce::Colour(0xff34d399).withAlpha(0.85f));
+                g.fillRoundedRectangle(x, baseY - barH, barW, barH, 2.0f);
+                g.setColour(juce::Colour(0xffa7f3d0));
+                g.drawLine(x + barW * 0.5f, baseY - barH, x + barW * 0.5f, baseY, 0.7f);
+            }
+        }
+        void mouseDown(const juce::MouseEvent& e) override { editAt(e.position); }
+        void mouseDrag(const juce::MouseEvent& e) override { editAt(e.position); }
+    private:
+        void editAt(juce::Point<float> point) {
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (events == nullptr) return;
+            const int channel = getChannel ? getChannel() : 1;
+            int best = -1; float bestDistance = 12.0f;
+            for (int i = 0; i < static_cast<int>(events->size()); ++i) {
+                const auto& event = (*events)[static_cast<size_t>(i)];
+                if (event.midiChannel != channel) continue;
+                const float centreX = static_cast<float>(keyWidth) + static_cast<float>(event.beatOffset) * beatWidth;
+                const float distance = std::abs(point.x - centreX);
+                if (distance < bestDistance) { bestDistance = distance; best = i; }
+            }
+            if (best < 0) return;
+            const float usableHeight = static_cast<float>(juce::jmax(12, getHeight() - 25));
+            const int velocity = juce::jlimit(1, 127, juce::roundToInt(
+                (static_cast<float>(getHeight() - 7) - point.y) / usableHeight * 127.0f));
+            (*events)[static_cast<size_t>(best)].velocity = velocity;
+            if (onChanged) onChanged();
+            repaint();
+        }
+        EventsProvider getEvents;
+        ChannelProvider getChannel;
+        std::function<void()> onChanged;
+        int keyWidth = 58, beatWidth = 42;
     };
 
     public:
@@ -1212,6 +1345,14 @@ private:
             addAndMakeVisible(pianoViewport);
             pianoViewport.setViewedComponent(&pianoRoll,false);
             pianoViewport.setScrollBarsShown(true,true);
+            addAndMakeVisible(velocityViewport);
+            velocityViewport.setViewedComponent(&velocityRoll, false);
+            velocityViewport.setScrollBarsShown(false, false);
+            velocityRoll.setCallbacks(
+                [this]()->std::vector<StyleEvent>*{return &proc.styleParser.sections[(size_t)selectedSection()].events;},
+                [this](){return juce::jlimit(1,16,trackBox.getSelectedId());},
+                [this](){markChanged();});
+            velocityRoll.setMetrics(pianoRoll.getKeyWidth(), pianoRoll.getBeatWidth());
             pianoRoll.setCallbacks(
                 [this]()->std::vector<StyleEvent>*{return &proc.styleParser.sections[(size_t)selectedSection()].events;},
                 [this](){return juce::jlimit(1,16,trackBox.getSelectedId());},
@@ -1221,12 +1362,12 @@ private:
             addAndMakeVisible(pencilToolButton);
             addAndMakeVisible(eraserToolButton);
             addAndMakeVisible(selectToolButton);
-            addButton(pencilToolButton, juce::String::charToString(0x270E));
-            addButton(eraserToolButton, juce::String::charToString(0x25B1));
-            addButton(selectToolButton, juce::String::charToString(0x2725));
+            addButton(pencilToolButton, "INSERT NOTE");
+            addButton(eraserToolButton, "ERASE NOTE");
+            addButton(selectToolButton, "MOVE / SCALE");
             pencilToolButton.setTooltip("Insert Note — click in the Piano Roll to add a note");
-            eraserToolButton.setTooltip("Remove Note — click an existing note to delete it");
-            selectToolButton.setTooltip("Move and Scale Note — drag to move a note; drag its right edge to change its length");
+            eraserToolButton.setTooltip("Erase Note — click an existing note to delete it");
+            selectToolButton.setTooltip("Move Scale Note — drag to move a note or a lasso selection; drag its right edge to change its length");
             for (auto* toolButton : { &pencilToolButton, &eraserToolButton, &selectToolButton }) {
                 toolButton->getProperties().set("styleEditorTool", true);
                 toolButton->setClickingTogglesState(true);
@@ -1246,10 +1387,44 @@ private:
             zoomXInButton.setTooltip("Zoom In — horizontal time axis");
             zoomYOutButton.setTooltip("Zoom Out — vertical note axis");
             zoomYInButton.setTooltip("Zoom In — vertical note axis");
-            zoomXOutButton.onClick = [this]() { pianoRoll.zoomOutX(); };
-            zoomXInButton.onClick = [this]() { pianoRoll.zoomInX(); };
-            zoomYOutButton.onClick = [this]() { pianoRoll.zoomOutY(); };
-            zoomYInButton.onClick = [this]() { pianoRoll.zoomInY(); };
+            zoomXOutButton.onClick = [this]() {
+                const int oldWidth = pianoRoll.getBeatWidth();
+                const int centre = pianoViewport.getViewPositionX() + pianoViewport.getWidth() / 2;
+                pianoRoll.zoomOutX();
+                const int newCentre = pianoRoll.getKeyWidth() + juce::roundToInt(
+                    static_cast<float>(centre - pianoRoll.getKeyWidth()) * pianoRoll.getBeatWidth()
+                    / static_cast<float>(juce::jmax(1, oldWidth)));
+                pianoViewport.setViewPosition(juce::jmax(0, newCentre - pianoViewport.getWidth() / 2),
+                                              pianoViewport.getViewPositionY());
+            };
+            zoomXInButton.onClick = [this]() {
+                const int oldWidth = pianoRoll.getBeatWidth();
+                const int centre = pianoViewport.getViewPositionX() + pianoViewport.getWidth() / 2;
+                pianoRoll.zoomInX();
+                const int newCentre = pianoRoll.getKeyWidth() + juce::roundToInt(
+                    static_cast<float>(centre - pianoRoll.getKeyWidth()) * pianoRoll.getBeatWidth()
+                    / static_cast<float>(juce::jmax(1, oldWidth)));
+                pianoViewport.setViewPosition(juce::jmax(0, newCentre - pianoViewport.getWidth() / 2),
+                                              pianoViewport.getViewPositionY());
+            };
+            zoomYOutButton.onClick = [this]() {
+                const int oldHeight = pianoRoll.getRowHeight();
+                const int centre = pianoViewport.getViewPositionY() + pianoViewport.getHeight() / 2;
+                pianoRoll.zoomOutY();
+                const int newCentre = 26 + juce::roundToInt(static_cast<float>(centre - 26)
+                    * pianoRoll.getRowHeight() / static_cast<float>(juce::jmax(1, oldHeight)));
+                pianoViewport.setViewPosition(pianoViewport.getViewPositionX(),
+                    juce::jmax(0, newCentre - pianoViewport.getHeight() / 2));
+            };
+            zoomYInButton.onClick = [this]() {
+                const int oldHeight = pianoRoll.getRowHeight();
+                const int centre = pianoViewport.getViewPositionY() + pianoViewport.getHeight() / 2;
+                pianoRoll.zoomInY();
+                const int newCentre = 26 + juce::roundToInt(static_cast<float>(centre - 26)
+                    * pianoRoll.getRowHeight() / static_cast<float>(juce::jmax(1, oldHeight)));
+                pianoViewport.setViewPosition(pianoViewport.getViewPositionX(),
+                    juce::jmax(0, newCentre - pianoViewport.getHeight() / 2));
+            };
 
             auto setupField = [this](juce::Label& label, juce::TextEditor& editor,
                                      const juce::String& name) {
@@ -1352,6 +1527,7 @@ private:
             };
             saveButton.onClick = [this]() { saveStyle(); };
             refreshProgram(); refreshList(true); refreshSectionLength();
+            startTimerHz(30);
         }
 
         void paint(juce::Graphics& g) override {
@@ -1360,7 +1536,7 @@ private:
             g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(8.0f), 8.0f, 1.0f);
             g.setColour(juce::Colour(0xffd5e5f4));
             g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-            g.drawText("YAMAHA STYLE EDITOR - PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
+            g.drawText("STYLE EDITOR - PIANO ROLL",18,8,getWidth()-36,24,juce::Justification::centredLeft);
         }
         void resized() override {
             const int w = getWidth();
@@ -1368,29 +1544,30 @@ private:
             trackLabel.setBounds(264, 42, 145, 24); trackBox.setBounds(412, 42, 90, 24);
             programLabel.setBounds(520, 42, 92, 24); programBox.setBounds(616, 42, 160, 24);
             const int leftWidth = juce::jmax(450, w - 390);
-            const int viewportHeight = juce::jmax(180, getHeight() - 82 - 312 - 92);
+            constexpr int velocityHeight = 88;
+            const int viewportHeight = juce::jmax(180, getHeight() - 82 - 190 - 92 - velocityHeight - 8);
             const int rollX = 74;
             const int rollWidth = juce::jmax(350, leftWidth - rollX);
             pianoViewport.setBounds(rollX, 82, rollWidth, viewportHeight);
             pianoRoll.setAvailableWidth(rollWidth - 18);
+            velocityViewport.setBounds(rollX, 82 + viewportHeight + 6, rollWidth - 18, velocityHeight);
+            velocityRoll.setSize(pianoRoll.getWidth(), velocityHeight);
+            velocityRoll.setMetrics(pianoRoll.getKeyWidth(), pianoRoll.getBeatWidth());
+            centerNotesInView();
 
-            // Keep the Y zoom controls beside the vertical note keyboard and
-            // the X zoom controls directly below the horizontal time axis.
+            // Keep zoom controls below both editors and beside the note keyboard.
             zoomYOutButton.setBounds(18, 122, 48, 32);
             zoomYInButton.setBounds(18, 160, 48, 32);
-            const int zoomControlsY = 82 + viewportHeight + 7;
+            const int zoomControlsY = 82 + viewportHeight + velocityHeight + 14;
             zoomXOutButton.setBounds(rollX + 58, zoomControlsY, 56, 32);
             zoomXInButton.setBounds(rollX + 120, zoomControlsY, 56, 32);
 
-            const int toolButtonWidth = 44;
-            const int toolButtonHeight = 34;
-            const int toolButtonGap = 8;
-            const int toolStartX = w - (toolButtonWidth * 3 + toolButtonGap * 2) - 18;
-            pencilToolButton.setBounds(toolStartX, 38, toolButtonWidth, toolButtonHeight);
-            eraserToolButton.setBounds(toolStartX + toolButtonWidth + toolButtonGap, 38,
-                                       toolButtonWidth, toolButtonHeight);
-            selectToolButton.setBounds(toolStartX + (toolButtonWidth + toolButtonGap) * 2, 38,
-                                       toolButtonWidth, toolButtonHeight);
+            const int toolButtonGap = 5;
+            const int toolWidths[] = { 82, 82, 116 };
+            const int toolStartX = w - (toolWidths[0] + toolWidths[1] + toolWidths[2] + toolButtonGap * 2) - 18;
+            pencilToolButton.setBounds(toolStartX, 38, toolWidths[0], 34);
+            eraserToolButton.setBounds(toolStartX + toolWidths[0] + toolButtonGap, 38, toolWidths[1], 34);
+            selectToolButton.setBounds(toolStartX + toolWidths[0] + toolWidths[1] + toolButtonGap * 2, 38, toolWidths[2], 34);
             const int rightX = juce::jmax(485, w - 348);
             const int fieldW = 300;
             int y = 88;
@@ -1403,11 +1580,11 @@ private:
             place(durationLabel, durationEditor); place(noteLabel, noteEditor);
             place(velocityLabel, velocityEditor);
             eventInfo.setBounds(rightX, y + 2, fieldW, 42);
-            const int buttonY = getHeight() - 312;
+            const int buttonY = getHeight() - 190;
             const int originalButtonWidth = (w - 48) / 5;
             const int buttonW = originalButtonWidth * 2;
-            const int buttonH = 56;
-            const int buttonGap = 6;
+            const int buttonH = 34;
+            const int buttonGap = 4;
             const int gridW = buttonW * 2 + buttonGap;
             const int gridX = (w - gridW) / 2;
             juce::Component* buttons[] = { &openButton, &newButton, &addSectionButton,
@@ -1426,6 +1603,32 @@ private:
             button.setButtonText(text);
             button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff18372f));
             button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffdcefe6));
+        }
+        void timerCallback() override {
+            const int x = pianoViewport.getViewPositionX();
+            if (velocityViewport.getViewPositionX() != x)
+                velocityViewport.setViewPosition(x, 0);
+            velocityRoll.setMetrics(pianoRoll.getKeyWidth(), pianoRoll.getBeatWidth());
+            velocityRoll.repaint();
+        }
+        void centerNotesInView() {
+            if (pianoViewport.getHeight() <= 0) return;
+            const auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+            const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+            int minNote = 127, maxNote = 0;
+            bool found = false;
+            for (const auto& event : events) {
+                if (event.midiChannel != channel) continue;
+                minNote = juce::jmin(minNote, event.noteNumber);
+                maxNote = juce::jmax(maxNote, event.noteNumber);
+                found = true;
+            }
+            if (!found) return;
+            const int centreNote = (minNote + maxNote) / 2;
+            const int contentY = 26 + (127 - centreNote) * pianoRoll.getRowHeight()
+                               + pianoRoll.getRowHeight() / 2;
+            const int targetY = juce::jmax(0, contentY - pianoViewport.getHeight() / 2);
+            pianoViewport.setViewPosition(pianoViewport.getViewPositionX(), targetY);
         }
         int selectedSection() const {
             return juce::jlimit(0, kStyleSectionCount - 1, sectionBox.getSelectedId() - 1);
@@ -1463,6 +1666,7 @@ private:
             if(selectFirst&&!visibleEvents.empty()){selectedEventIndex=(int)visibleEvents.front();loadSelectedEvent();}
             else if(visibleEvents.empty()){selectedEventIndex=-1;clearFields();}
             pianoRoll.setSelectedEvent(selectedEventIndex);pianoRoll.refresh();repaint();
+            if (selectFirst) centerNotesInView();
         }
         void clearFields(){beatEditor.clear();durationEditor.clear();noteEditor.clear();velocityEditor.clear();}
         void refreshPianoRollSize(){pianoRoll.setSectionBars(proc.styleParser.sections[(size_t)selectedSection()].lengthBars);}
@@ -1491,7 +1695,7 @@ private:
             pianoRoll.refresh();markChanged();
         }
         void openStyle() {
-            chooser = std::make_unique<juce::FileChooser>("Open Yamaha style", juce::File{},
+            chooser = std::make_unique<juce::FileChooser>("Open style file", juce::File{},
                 "*.sty;*.prs;*.bcs;*.sst;*.STY;*.PRS;*.BCS;*.SST");
             chooser->launchAsync(juce::FileBrowserComponent::openMode
                 | juce::FileBrowserComponent::canSelectFiles,
@@ -1517,7 +1721,7 @@ private:
                 });
         }
         void saveStyle() {
-            chooser = std::make_unique<juce::FileChooser>("Save Yamaha STY style",
+            chooser = std::make_unique<juce::FileChooser>("Save style file",
                 juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
                     .getChildFile("New Style.STY"), "*.STY");
             chooser->launchAsync(juce::FileBrowserComponent::saveMode
@@ -1548,7 +1752,11 @@ private:
         juce::ComboBox sectionBox,trackBox,programBox;
         juce::TextButton pencilToolButton, eraserToolButton, selectToolButton;
         juce::TextButton zoomXOutButton, zoomXInButton, zoomYOutButton, zoomYInButton;
-        PianoRoll pianoRoll;juce::Viewport pianoViewport;int selectedEventIndex=-1;
+        PianoRoll pianoRoll;
+        juce::Viewport pianoViewport;
+        VelocityRoll velocityRoll;
+        juce::Viewport velocityViewport;
+        int selectedEventIndex=-1;
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
         juce::TextButton openButton, newButton, addSectionButton, removeSectionButton,
@@ -1598,6 +1806,7 @@ setResizable(true, true);
     setSize(1482, 651);
     setWantsKeyboardFocus(true);
     addKeyListener(this);
+    addMouseListener(this, true);
     setLookAndFeel(&paLookAndFeel);
     skinButton.onClick = [this]() {
         currentSkin = (currentSkin + 1) % 2;
@@ -1937,11 +2146,49 @@ setResizable(true, true);
         pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginOpenButtons[i]);
         styleEditButtons[i].setButtonText("STYLE EDITOR");
+        styleEditButtons[i].setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
         styleEditButtons[i].setTooltip("Open STYLE EDITOR for this style MIDI channel");
         styleEditButtons[i].onClick = [this, i]() { const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)]; if (sourceIndex >= 8 && sourceIndex <= 23) openStyleEditorWindow(sourceIndex - 8 + 1); };
         addAndMakeVisible(styleEditButtons[i]);
     }
 
+    registerShortcutButton(startStopBtn, "transport.startStop", "START / STOP", juce::KeyPress::spaceKey);
+    registerShortcutButton(panicBtn, "transport.panic", "MIDI PANIC");
+    registerShortcutButton(styleEditorBtn, "editor.style", "STYLE EDITOR");
+    registerShortcutButton(arrangerMixerBtn, "view.arrangerMixer", "ARRANGER MIXER");
+    registerShortcutButton(soloSoundsBtn, "view.soloSounds", "SOLO SOUNDS");
+    registerShortcutButton(chordModeButton, "mode.chord", "CHORD MODE");
+    registerShortcutButton(startModeButton, "mode.start", "START MODE");
+    registerShortcutButton(loadStyBtn, "style.load", "SELECT STYLE");
+    registerShortcutButton(scanPluginsBtn, "plugins.scan", "SCAN VSTi");
+    registerShortcutButton(vstOptionsBtn, "plugins.options", "OPTIONS");
+    registerShortcutButton(skinButton, "view.skin", "SKIN");
+    registerShortcutButton(loadSelectedVstiBtn, "plugins.loadInstruments", "LOAD VST INSTRUMENTS");
+    registerShortcutButton(loadDrumsVstiBtn, "plugins.loadDrums", "LOAD VST DRUMS");
+    registerShortcutButton(applyStyleProgramChangeBtn, "style.applyPrograms", "AUTO ASSIGN + APPLY PC");
+    registerShortcutButton(jadeProgramTestBtn, "style.jadeTest", "JADE PROGRAM TEST");
+    registerShortcutButton(tempoUpButton, "tempo.increase", "TEMPO UP");
+    registerShortcutButton(tempoDownButton, "tempo.decrease", "TEMPO DOWN");
+    for (int i = 0; i < kStyleSectionCount; ++i)
+        registerShortcutButton(sectionButtons[static_cast<size_t>(i)],
+            "section." + juce::String(i), getSectionName(static_cast<SectionType>(i)));
+    for (int i = 0; i < 24; ++i) {
+        registerShortcutButton(styleEditButtons[static_cast<size_t>(i)],
+            "track.styleEditor." + juce::String(i), "TRACK " + juce::String(i + 1) + " STYLE EDITOR");
+        registerShortcutButton(pluginSelectButtons[static_cast<size_t>(i)],
+            "track.pluginSelect." + juce::String(i), "TRACK " + juce::String(i + 1) + " PLUGIN");
+        registerShortcutButton(pluginOpenButtons[static_cast<size_t>(i)],
+            "track.pluginOpen." + juce::String(i), "TRACK " + juce::String(i + 1) + " OPEN PLUGIN");
+        registerShortcutButton(soloButtons[static_cast<size_t>(i)],
+            "track.solo." + juce::String(i), "TRACK " + juce::String(i + 1) + " SOLO");
+        registerShortcutButton(muteButtons[static_cast<size_t>(i)],
+            "track.mute." + juce::String(i), "TRACK " + juce::String(i + 1) + " MUTE");
+        registerShortcutButton(octaveDownButtons[static_cast<size_t>(i)],
+            "track.octaveDown." + juce::String(i), "TRACK " + juce::String(i + 1) + " OCTAVE DOWN");
+        registerShortcutButton(octaveUpButtons[static_cast<size_t>(i)],
+            "track.octaveUp." + juce::String(i), "TRACK " + juce::String(i + 1) + " OCTAVE UP");
+    }
+    loadShortcutBindings();
     refreshStyleTrackLabels();
     // Establish the initial control bounds immediately so mixer channel headers
     // are visible as soon as the plugin window opens, without requiring a resize.
@@ -2258,10 +2505,178 @@ int GalaxyHunterOneEditor::mapComputerKeyToNote(int keyCode) const {
 }
 
 bool GalaxyHunterOneEditor::keyPressed(const juce::KeyPress& key, juce::Component*) {
+    for (const auto& binding : shortcutBindings) {
+        if (binding.button != nullptr && binding.keyCode != 0
+            && binding.keyCode == static_cast<int>(juce::CharacterFunctions::toLowerCase(
+                   static_cast<juce::juce_wchar>(key.getKeyCode())))
+            && binding.modifiers == key.getModifiers().getRawFlags()) {
+            binding.button->triggerClick();
+            return true;
+        }
+    }
     int note = mapComputerKeyToNote(key.getKeyCode());
     if (note >= 0 && pressedKeys.find(note) == pressedKeys.end()) { pressedKeys.insert(note); processor.handleVirtualKeyNote(note, true); return true; }
     return false;
 }
+void GalaxyHunterOneEditor::registerShortcutButton(juce::Button& button, const juce::String& id,
+                                                        const juce::String& label, int defaultKeyCode) {
+    ShortcutBinding binding;
+    binding.id = id;
+    binding.label = label;
+    binding.button = &button;
+    binding.keyCode = defaultKeyCode;
+    binding.modifiers = 0;
+    shortcutBindings.push_back(binding);
+}
+
+void GalaxyHunterOneEditor::loadShortcutBindings() {
+    juce::String state;
+    {
+        const juce::ScopedLock lock(processor.keyboardShortcutStateLock);
+        state = processor.keyboardShortcutState;
+    }
+    if (state.isEmpty()) return;
+    auto xml = juce::XmlDocument::parse(state);
+    if (xml == nullptr) return;
+    for (auto* child = xml->getFirstChildElement(); child != nullptr; child = child->getNextElement()) {
+        if (!child->hasTagName("Binding")) continue;
+        const auto id = child->getStringAttribute("id");
+        for (auto& binding : shortcutBindings) {
+            if (binding.id == id) {
+                binding.keyCode = child->getIntAttribute("keyCode", 0);
+                binding.modifiers = child->getIntAttribute("modifiers", 0);
+                binding.midiNote = child->getIntAttribute("midiNote", -1);
+                break;
+            }
+        }
+    }
+    rebuildMidiShortcutMap();
+}
+
+void GalaxyHunterOneEditor::saveShortcutBindings() {
+    juce::XmlElement xml("KeyboardShortcuts");
+    for (const auto& binding : shortcutBindings) {
+        if (binding.keyCode == 0 && binding.midiNote < 0) continue;
+        auto* node = xml.createNewChildElement("Binding");
+        node->setAttribute("id", binding.id);
+        node->setAttribute("keyCode", binding.keyCode);
+        node->setAttribute("modifiers", binding.modifiers);
+        node->setAttribute("midiNote", binding.midiNote);
+    }
+    {
+        const juce::ScopedLock lock(processor.keyboardShortcutStateLock);
+        processor.keyboardShortcutState = xml.toString();
+    }
+    processor.notifyStateChanged();
+}
+
+void GalaxyHunterOneEditor::rebuildMidiShortcutMap() {
+    for (auto& action : processor.midiShortcutActionByNote) action.store(-1);
+    for (size_t i = 0; i < shortcutBindings.size(); ++i) {
+        const int note = shortcutBindings[i].midiNote;
+        if (note >= 0 && note < 128)
+            processor.midiShortcutActionByNote[static_cast<size_t>(note)].store(static_cast<int>(i));
+    }
+}
+
+void GalaxyHunterOneEditor::openShortcutAssignment(juce::Button* button) {
+    if (button == nullptr || shortcutAssignmentOpen) return;
+    auto found = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
+        [button](const ShortcutBinding& item) { return item.button == button; });
+    if (found == shortcutBindings.end()) return;
+    shortcutAssignmentOpen = true;
+    juce::AlertWindow dialog("ADD KEYBOARD SHORTCUT",
+        "Enter a key or combination (for example Ctrl+Space, Alt+F1 or Shift+M).\n"
+        "Leave empty to remove the computer-key shortcut. MIDI note: "
+        + (found->midiNote >= 0 ? juce::String(found->midiNote) : juce::String("not assigned")),
+        juce::AlertWindow::NoIcon, this);
+    juce::String current;
+    if (found->keyCode != 0)
+        current = juce::KeyPress(found->keyCode, juce::ModifierKeys(found->modifiers), 0).getTextDescription();
+    dialog.addTextEditor("shortcut", current, "Shortcut");
+    dialog.addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog.addButton("LEARN MIDI KEY", 2);
+    dialog.addButton("CLEAR MIDI", 3);
+    dialog.addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    const int dialogResult = dialog.runModalLoop();
+    if (dialogResult == 3) {
+        found->midiNote = -1;
+        rebuildMidiShortcutMap();
+        saveShortcutBindings();
+    }
+    if (dialogResult == 2) {
+        pendingMidiShortcutBindingIndex = static_cast<int>(std::distance(shortcutBindings.begin(), found));
+        processor.midiShortcutLearnAction.store(pendingMidiShortcutBindingIndex);
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+            "MIDI SHORTCUT LEARN", "Play one key on your MIDI keyboard now. That note will trigger "
+            + found->label + " and will be removed from the arranger note stream.");
+    }
+    if (dialogResult == 1) {
+        const auto description = dialog.getTextEditorContents("shortcut").trim();
+        if (description.isEmpty()) {
+            found->keyCode = 0;
+            found->modifiers = 0;
+            saveShortcutBindings();
+        } else {
+            juce::StringArray tokens;
+            tokens.addTokens(description, "+", "");
+            tokens.trim();
+            tokens.removeEmptyStrings();
+            int modifiers = 0;
+            int keyCode = 0;
+            for (const auto& raw : tokens) {
+                const auto token = raw.toUpperCase();
+                if (token == "CTRL" || token == "CONTROL") modifiers |= juce::ModifierKeys::ctrlModifier;
+                else if (token == "SHIFT") modifiers |= juce::ModifierKeys::shiftModifier;
+                else if (token == "ALT") modifiers |= juce::ModifierKeys::altModifier;
+                else if (token == "CMD" || token == "COMMAND") modifiers |= juce::ModifierKeys::commandModifier;
+                else if (token == "SPACE") keyCode = juce::KeyPress::spaceKey;
+                else if (token == "ENTER" || token == "RETURN") keyCode = juce::KeyPress::returnKey;
+                else if (token == "TAB") keyCode = juce::KeyPress::tabKey;
+                else if (token == "ESC" || token == "ESCAPE") keyCode = juce::KeyPress::escapeKey;
+                else if (token.length() == 1)
+                    keyCode = static_cast<int>(juce::CharacterFunctions::toLowerCase(token[0]));
+                else if (token.startsWith("F")) {
+                    const int fn = token.substring(1).getIntValue();
+                    if (fn >= 1 && fn <= 12) keyCode = juce::KeyPress::F1Key + fn - 1;
+                }
+            }
+            if (keyCode == 0) {
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                    "SHORTCUT NOT ASSIGNED", "Use a single key or a combination such as Ctrl+Space.");
+            } else {
+                const auto conflict = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
+                    [&](const ShortcutBinding& item) {
+                        return &item != &(*found) && item.keyCode == keyCode && item.modifiers == modifiers;
+                    });
+                if (conflict != shortcutBindings.end()) {
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                        "SHORTCUT CONFLICT", "This shortcut is already assigned to " + conflict->label + ".");
+                } else {
+                    found->keyCode = keyCode;
+                    found->modifiers = modifiers;
+                    saveShortcutBindings();
+                }
+            }
+        }
+    }
+    shortcutAssignmentOpen = false;
+}
+
+void GalaxyHunterOneEditor::mouseMove(const juce::MouseEvent& e) {
+    if (!e.mods.isShiftDown()) {
+        shortcutHoverButton = nullptr;
+        return;
+    }
+    auto* button = dynamic_cast<juce::Button*>(e.eventComponent);
+    if (button == nullptr || button == shortcutHoverButton) return;
+    const auto found = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
+        [button](const ShortcutBinding& item) { return item.button == button; });
+    if (found == shortcutBindings.end()) return;
+    shortcutHoverButton = button;
+    openShortcutAssignment(button);
+}
+
 bool GalaxyHunterOneEditor::keyStateChanged(bool, juce::Component*) {
     static const char* keys = "zsxdcvgbhnjm";
     for (int i = 0; keys[i] != 0; ++i) {
@@ -2330,6 +2745,30 @@ int GalaxyHunterOneEditor::getBoundTrackForSlot(int slotIndex) const {
 }
 
 void GalaxyHunterOneEditor::timerCallback() {
+    const int learnedMidiNote = processor.learnedMidiShortcutNote.exchange(-1);
+    if (learnedMidiNote >= 0 && pendingMidiShortcutBindingIndex >= 0
+        && pendingMidiShortcutBindingIndex < static_cast<int>(shortcutBindings.size())) {
+        auto& binding = shortcutBindings[static_cast<size_t>(pendingMidiShortcutBindingIndex)];
+        const auto conflict = std::find_if(shortcutBindings.begin(), shortcutBindings.end(),
+            [&](const ShortcutBinding& item) { return &item != &binding && item.midiNote == learnedMidiNote; });
+        if (conflict == shortcutBindings.end()) {
+            binding.midiNote = learnedMidiNote;
+            rebuildMidiShortcutMap();
+            saveShortcutBindings();
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+                "MIDI SHORTCUT ASSIGNED", "MIDI note " + juce::String(learnedMidiNote)
+                + " now triggers " + binding.label + ".");
+        } else {
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                "MIDI SHORTCUT CONFLICT", "That MIDI note is already assigned to " + conflict->label + ".");
+        }
+        pendingMidiShortcutBindingIndex = -1;
+    }
+    const int pendingMidiAction = processor.pendingMidiShortcutAction.exchange(-1);
+    if (pendingMidiAction >= 0 && pendingMidiAction < static_cast<int>(shortcutBindings.size())) {
+        auto* button = shortcutBindings[static_cast<size_t>(pendingMidiAction)].button;
+        if (button != nullptr) button->triggerClick();
+    }
     const int transparency = juce::jlimit(0, 50, processor.windowTransparencyPercent.load());
     setAlpha(1.0f - static_cast<float>(transparency) / 100.0f);
     // Tempo-following beat display for the rhythm/transition monitor.
@@ -2457,18 +2896,19 @@ void GalaxyHunterOneEditor::timerCallback() {
         octaveUpButtons[i].setEnabled(!percussion);
         if (percussion) processor.tracks[trk].octaveTranspose.store(0);
 
-        const float amp = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
-        // Calibrated 90 dB meter range: -72 dBFS to +18 dB.
-        // This leaves headroom for hot hosted instruments instead of pinning
-        // the meter at full scale as soon as the fader is raised slightly.
-        const float db = amp > 0.000001f ? 20.0f * std::log10(amp) : -90.0f;
-        constexpr float meterFloorDb = -72.0f;
-        constexpr float meterCeilingDb = 18.0f;
-        const float level = juce::jlimit(0.0f, 1.0f,
+        const float rms = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
+        // Wider range plus RMS measurement keeps hot bass patches from
+        // crowding the top LEDs at the first fader increment.
+        const float db = rms > 0.000001f ? 20.0f * std::log10(rms) : -90.0f;
+        constexpr float meterFloorDb = -60.0f;
+        constexpr float meterCeilingDb = 24.0f;
+        const float targetLevel = juce::jlimit(0.0f, 1.0f,
             (db - meterFloorDb) / (meterCeilingDb - meterFloorDb));
-        // Fast attack, smooth release; retain a short peak hold between UI frames.
-        meterPeakHold[static_cast<size_t>(trk)] =
-            juce::jmax(level, meterPeakHold[static_cast<size_t>(trk)] - 0.045f);
+        // Smooth both directions: approximately 100 ms attack and 350 ms release
+        // at the 15 Hz UI refresh rate.
+        float& displayedLevel = meterPeakHold[static_cast<size_t>(trk)];
+        const float response = targetLevel > displayedLevel ? 0.45f : 0.16f;
+        displayedLevel += (targetLevel - displayedLevel) * response;
     }
 
     std::array<bool, 128> pressedNotes{};
@@ -2715,10 +3155,11 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
             // The segmented green/yellow/red LED ladder is the single audio meter.
 
-            // 16-segment audio peak meter: driven by the track's measured post-fader audio signal.
+            // 16-segment audio level meter: driven by smoothed post-fader block RMS.
             const float ledX = slot.getRight() - 9.0f;
-            const float ledTop = slot.getY() + 75.0f;
-            const float ledHeight = 102.0f;
+            // Match the LED ladder's vertical travel to the adjacent Volume fader.
+            const float ledTop = slot.getY() + 77.0f;
+            const float ledHeight = 133.0f;
             constexpr int ledCount = 16;
             constexpr float ledGap = 1.5f;
             const float ledSegmentHeight = (ledHeight - ledGap * (ledCount - 1)) / ledCount;
@@ -2728,7 +3169,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 : 0;
             for (int led = 0; led < ledCount; ++led) {
                 const float y = ledTop + ledHeight - (led + 1) * (ledSegmentHeight + ledGap) + ledGap;
-                const juce::Colour ledColour = led >= 14 ? juce::Colour(0xffef4444)
+                const juce::Colour ledColour = led >= 12 ? juce::Colour(0xffef4444)
                     : (led >= 10 ? juce::Colour(0xffeab308) : juce::Colour(0xff22c55e));
                 g.setColour(led < litSegments ? ledColour : ledColour.withAlpha(0.16f));
                 g.fillRoundedRectangle(ledX, y, 4.5f, ledSegmentHeight, 1.0f);
@@ -2776,14 +3217,14 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f;
     const float oy = (getHeight() - 704.0f * scaleY) * 0.5f;
     g.addTransform(juce::AffineTransform(scaleX,0.0f,ox,0.0f,scaleY,oy));
-    const std::pair<float,float> mixerRows[]={{112,16},{130,16},{150,19},{178,12},{294,16},{324,18},{354,20}};
-    for(size_t r=0;r<7;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
+    const std::pair<float,float> mixerRows[]={{112,16},{130,16},{150,19},{294,16},{324,18},{354,20}};
+    for(size_t r=0;r<6;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
     // Dedicated caption sits above the physical TEMPO SYNC switch.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 1320, 410, 110, 14, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 1320, 426, 110, 14, juce::Justification::centred);
     g.setColour(processor.dawSync.load() ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(1433.0f, 413.0f, 6.0f, 6.0f);
+    g.fillEllipse(1433.0f, 429.0f, 6.0f, 6.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -2797,7 +3238,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 1440.0f, dy = 437.0f, digitW = 17.0f, digitH = 30.0f, gap = 3.0f;
+        const float dx = 1440.0f, dy = 450.0f, digitW = 17.0f, digitH = 30.0f, gap = 3.0f;
         const juce::Rectangle<float> display(dx - 5.0f, dy - 4.0f, 63.0f, 38.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -2822,7 +3263,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 1500, 450, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 1500, 463, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -2832,11 +3273,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({1520.0f, 428.0f, 10.0f, 7.0f}, true);
-        triangle({1520.0f, 472.0f, 10.0f, 7.0f}, false);
+        triangle({1520.0f, 441.0f, 10.0f, 7.0f}, true);
+        triangle({1520.0f, 485.0f, 10.0f, 7.0f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(1438.0f, 402.0f, 72.0f, 20.0f);
+        const auto popup = juce::Rectangle<float>(1438.0f, 415.0f, 72.0f, 20.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -2847,8 +3288,28 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     }
 }
 
-void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent&) {
-    // Arranger section controls are child TextButtons; no parent hit-testing is needed.
+void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
+    // The BPM display is painted into the editor; double-click it for manual entry.
+    if (e.getNumberOfClicks() < 2) return;
+    const float sx = getWidth() / 1600.0f;
+    const float sy = getHeight() / 704.0f;
+    if (sx <= 0.0f || sy <= 0.0f) return;
+    const float vx = e.position.x / sx;
+    const float vy = e.position.y / sy;
+    if (vx < 1435.0f || vx > 1505.0f || vy < 445.0f || vy > 490.0f) return;
+    juce::AlertWindow dialog("Set tempo", "Enter tempo in BPM (40-260).",
+                             juce::AlertWindow::NoIcon, this);
+    dialog.addTextEditor("bpm", juce::String(juce::roundToInt(processor.tempoBPM.load())), "BPM");
+    dialog.addButton("APPLY", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog.addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    if (dialog.runModalLoop() == 1) {
+        const double bpm = dialog.getTextEditorContents("bpm").getDoubleValue();
+        if (std::isfinite(bpm) && bpm >= 40.0 && bpm <= 260.0)
+            tempoSlider.setValue(bpm, juce::sendNotification);
+        else
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                "INVALID TEMPO", "Enter a tempo from 40 to 260 BPM.");
+    }
 }
 
 void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
@@ -2935,10 +3396,10 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(1340.0f, 460.0f, 90.0f, 32.0f));
-    tempoSlider.setBounds(toScreen(1400.0f, 452.0f, 1.0f, 1.0f));
-    tempoUpButton.setBounds(toScreen(1514.0f, 422.0f, 22.0f, 20.0f));
-    tempoDownButton.setBounds(toScreen(1514.0f, 466.0f, 22.0f, 20.0f));
+    dawSyncButton.setBounds(toScreen(1340.0f, 449.0f, 90.0f, 32.0f));
+    tempoSlider.setBounds(toScreen(1400.0f, 465.0f, 1.0f, 1.0f));
+    tempoUpButton.setBounds(toScreen(1514.0f, 435.0f, 22.0f, 20.0f));
+    tempoDownButton.setBounds(toScreen(1514.0f, 479.0f, 22.0f, 20.0f));
 
     // Keep the interactive controls aligned with the two painted wheel wells.
     pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
@@ -3038,7 +3499,7 @@ void GalaxyHunterOneEditor::resized() {
         const bool hasStyleNotes = isArranger && styleTrackIndices[static_cast<size_t>(i)] >= 8 && styleTrackIndices[static_cast<size_t>(i)] <= 23;
         styleEditButtons[i].setVisible(hasStyleNotes);
         styleEditButtons[i].setEnabled(hasStyleNotes);
-        if (hasStyleNotes) styleEditButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 297.0f, colW - 6.0f, 16.0f));
+        if (hasStyleNotes) styleEditButtons[i].setBounds(toScreen(tx + 1.0f, mixY + 290.0f, colW - 2.0f, 22.0f));
     }
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
