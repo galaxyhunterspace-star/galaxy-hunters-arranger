@@ -980,10 +980,11 @@ private:
 
         void updateCanvasSize() {
             const int fittedBeatWidth = availableWidth > keyWidth + 2
-                ? juce::jmax(12, (availableWidth - keyWidth - 2) / juce::jmax(1, sectionBeats)) : 42;
+                ? juce::jmax(12, juce::roundToInt((availableWidth - keyWidth - 2)
+                    / juce::jmax(1.0, sectionBeats))) : 42;
             beatWidth = juce::jlimit(8, 240, juce::roundToInt(fittedBeatWidth * zoomX));
             rowHeight = juce::jlimit(7, 30, juce::roundToInt(12.0 * zoomY));
-            setSize(juce::jmax(keyWidth + sectionBeats * beatWidth + 2, availableWidth),
+            setSize(juce::jmax(keyWidth + juce::roundToInt(sectionBeats * beatWidth) + 2, availableWidth),
                     headerHeight + 128 * rowHeight + 2);
             repaint();
         }
@@ -1297,7 +1298,7 @@ private:
         juce::Point<float> lassoStart;
         juce::Rectangle<float> lassoRect;
         std::vector<std::pair<int, StyleEvent>> dragOriginalEvents;
-        int sectionBeats = 4;
+        double sectionBeats = 4.0;
         int sectionBars = 1;
         double beatsPerBar = 4.0;
         double snapInterval = 0.25;
