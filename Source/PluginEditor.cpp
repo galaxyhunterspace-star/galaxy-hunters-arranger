@@ -2081,20 +2081,55 @@ private:
             section.present = true;
             const double beatsPerBar = static_cast<double>(proc.styleParser.timeSigNum) * 4.0
                 / juce::jmax(1, proc.styleParser.timeSigDen);
-            const double maxBeat = juce::jmax(0.25, section.lengthBars * beatsPerBar);
-            double start = juce::jlimit(0.0, maxBeat - 0.0625, quantizeBeat(startBeat));
-            double end = juce::jlimit(start + 0.0625, maxBeat, quantizeBeat(endBeat));
-            if (recordTakeReplaceMode) {
+            const double loopBeats = juce::jmax(0.25, section.lengthBars * beatsPerBar);
+
+            // Keep the incoming beat absolute while recording, then fold every take
+            // back into the selected section's loop. This lets later passes overdub
+            // or replace notes at the same musical positions instead of appending
+            // them past the end of the section.
+            const double quantizedStart = juce::jmax(0.0, quantizeBeat(startBeat));
+            const double quantizedEnd = juce::jmax(quantizedStart + 0.0625, quantizeBeat(endBeat));
+            double start = std::fmod(quantizedStart, loopBeats);
+            if (start < 0.0)
+                start += loopBeats;
+            const double duration = juce::jlimit(0.0625, loopBeats, quantizedEnd - quantizedStart);
+
+            auto addLoopSegment = [&](double segmentStart, double segmentLength) {
+                if (segmentLength < 0.0625)
+                    return;
+
                 auto& events = section.events;
-                events.erase(std::remove_if(events.begin(), events.end(),
-                    [ch, note](const StyleEvent& e) { return e.midiChannel == ch && e.noteNumber == note; }), events.end());
-            }
-            StyleEvent added;
-            added.midiChannel = ch; added.trackIndex = ch - 1;
-            added.noteNumber = note; added.velocity = juce::jlimit(1,127,velocity);
-            added.beatOffset = start; added.durationBeats = end - start;
-            section.events.push_back(added);
-            recordHadChanges = true;
+                const auto samePosition = [ch, note, segmentStart](const StyleEvent& e) {
+                    return e.midiChannel == ch && e.noteNumber == note
+                        && std::abs(e.beatOffset - segmentStart) < 0.001;
+                };
+                const auto existing = std::find_if(events.begin(), events.end(), samePosition);
+                if (recordTakeReplaceMode) {
+                    events.erase(std::remove_if(events.begin(), events.end(), samePosition), events.end());
+                } else if (existing != events.end()) {
+                    // Repeating the same note on a later pass must not create
+                    // duplicate events at an identical loop position.
+                    return;
+                }
+
+                StyleEvent added;
+                added.midiChannel = ch;
+                added.trackIndex = ch - 1;
+                added.noteNumber = note;
+                added.velocity = juce::jlimit(1, 127, velocity);
+                added.beatOffset = segmentStart;
+                added.durationBeats = segmentLength;
+                events.push_back(added);
+                recordHadChanges = true;
+            };
+
+            // Notes held across the loop boundary are split into two valid
+            // section-local events so their tail is not clamped to the last beat.
+            const double firstLength = juce::jmin(duration, loopBeats - start);
+            addLoopSegment(start, firstLength);
+            const double remaining = duration - firstLength;
+            if (remaining >= 0.0625)
+                addLoopSegment(0.0, juce::jmin(remaining, loopBeats));
         }
         ~Content() override {
             if (recordSnapshotValid) {
