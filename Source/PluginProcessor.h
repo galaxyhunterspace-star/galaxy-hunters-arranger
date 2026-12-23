@@ -178,6 +178,7 @@ public:
     void stopStyleRecording();
     bool popStyleRecordEvent(StyleRecordEvent& event);
     bool isStyleRecordArmedOrActive() const { return styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load(); }
+    bool isStyleRecordWaitingForFirstKey() const { return styleRecordArmed.load(); }
     double getStyleRecordBeat() const { return styleRecordBeat.load(); }
     void setStyleMetronomeEnabled(bool enabled) { styleMetronomeEnabled.store(enabled); }
     void startStylePlayback(int midiChannel, int sectionIndex);
