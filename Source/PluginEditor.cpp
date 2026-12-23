@@ -48,12 +48,6 @@ juce::Colour skinAccent() {
     return themePalette().accent;
 }
 
-juce::Image panelTexture() {
-    return gArrangerSkin == 0
-        ? juce::ImageCache::getFromMemory(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)
-        : juce::ImageCache::getFromMemory(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize);
-}
-
 std::atomic<int> arrangerDisplayBeat{1};
 std::atomic<int> arrangerDisplayBar{1};
 std::atomic<int> arrangerDisplayBeatsPerBar{4};
@@ -110,12 +104,6 @@ std::unique_ptr<juce::Drawable> createSynthIconDrawable(juce::Colour colour) {
     return std::make_unique<juce::DrawablePath>(dp);
 }
 
-juce::Image getHardwareButtonImage() {
-    static const auto image = juce::ImageCache::getFromMemory(
-        BinaryData::hardware_button_user_png, BinaryData::hardware_button_user_pngSize);
-    return image;
-}
-
 juce::Rectangle<float> fitImageToBounds(const juce::Image& image, juce::Rectangle<float> bounds) {
     if (!image.isValid())
         return {};
@@ -133,7 +121,38 @@ float getButtonCaptionBandHeight(const juce::TextButton& button) {
     const float height = static_cast<float>(button.getHeight());
     return juce::jmin(12.0f, height * 0.4f, juce::jmax(0.0f, height - 6.0f));
 }
+
+juce::Image decodeEmbeddedPng(const void* data, int dataSize) {
+    juce::MemoryInputStream stream(data, static_cast<size_t>(dataSize), false);
+    juce::PNGImageFormat png;
+    return png.decodeImage(stream);
 }
+}
+
+Pa1000LookAndFeel::Pa1000LookAndFeel()
+    : panelTextureDark(decodeEmbeddedPng(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)),
+      panelTextureLight(decodeEmbeddedPng(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize)),
+      hardwareButtonImage(decodeEmbeddedPng(BinaryData::hardware_button_user_png, BinaryData::hardware_button_user_pngSize)),
+      rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
+      verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
+      horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {}
+
+void Pa1000LookAndFeel::releaseCachedImages() noexcept {
+    panelTextureDark = {};
+    panelTextureLight = {};
+    hardwareButtonImage = {};
+    rotaryKnobImage = {};
+    verticalFaderCapImage = {};
+    horizontalFaderCapImage = {};
+}
+
+const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
+    return gArrangerSkin == 0 ? panelTextureDark : panelTextureLight;
+}
+const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept { return hardwareButtonImage; }
+const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept { return rotaryKnobImage; }
+const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept { return verticalFaderCapImage; }
+const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept { return horizontalFaderCapImage; }
 
 juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
     const float fontHeight = juce::jlimit(7.0f, 10.5f, static_cast<float>(buttonHeight) * 0.36f);
@@ -143,8 +162,7 @@ juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHei
 void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPosProportional, float rotaryStartAngle,
                                        float rotaryEndAngle, juce::Slider&) {
-    static const auto knob = juce::ImageCache::getFromMemory(
-        BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize);
+    const auto& knob = getRotaryKnobImage();
     if (knob.isValid()) {
         const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
         const auto bounds = juce::Rectangle<float>(x + (width-side)*0.5f, y + (height-side)*0.5f, side, side);
@@ -168,11 +186,9 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
                                       const juce::Slider::SliderStyle style, juce::Slider& slider) {
     const bool horizontal = style == juce::Slider::LinearHorizontal;
     const auto& palette = themePalette();
-    static const auto verticalCapImage = juce::ImageCache::getFromMemory(
-        BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize);
-    static const auto horizontalCapImage = juce::ImageCache::getFromMemory(
-        BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize);
-    const auto capImage = horizontal ? horizontalCapImage : verticalCapImage;
+    const auto& verticalCapImage = getVerticalFaderCapImage();
+    const auto& horizontalCapImage = getHorizontalFaderCapImage();
+    const auto& capImage = horizontal ? horizontalCapImage : verticalCapImage;
 
     // Always retain a clearly visible JUCE-drawn hardware cap as a fallback.
     // This prevents a missing/undecodable embedded PNG from making the fader appear absent.
@@ -1969,6 +1985,9 @@ GalaxyHunterOneEditor::~GalaxyHunterOneEditor() {
     for (auto& window : pluginEditorWindows) window.reset();
     optionsWindow.reset();
     setLookAndFeel(nullptr);
+    // Release decoded skin bitmaps before the editor's native peer is destroyed.
+    // Avoid leaving graphics resources for static DLL-detach cleanup.
+    paLookAndFeel.releaseCachedImages();
     removeKeyListener(this);
 }
 
@@ -2495,7 +2514,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                                  palette.chassisBottom, 0.0f, 704.0f, false);
     g.setGradientFill(chassis);
     g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);
-    const auto texture = panelTexture();
+    const auto& texture = paLookAndFeel.getPanelTexture();
     if (texture.isValid()) {
         g.setTiledImageFill(texture, 0, 0, 0.92f);
         g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);

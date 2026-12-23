@@ -6,6 +6,13 @@
 
 class Pa1000LookAndFeel : public juce::LookAndFeel_V4 {
 public:
+    Pa1000LookAndFeel();
+    void releaseCachedImages() noexcept;
+    const juce::Image& getPanelTexture() const noexcept;
+    const juce::Image& getHardwareButtonImage() const noexcept;
+    const juce::Image& getRotaryKnobImage() const noexcept;
+    const juce::Image& getVerticalFaderCapImage() const noexcept;
+    const juce::Image& getHorizontalFaderCapImage() const noexcept;
     void setSkin(int newSkin) { skinIndex = juce::jlimit(0, 1, newSkin); }
     int getSkin() const { return skinIndex; }
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -33,6 +40,12 @@ public:
     juce::Font getComboBoxFont(juce::ComboBox& comboBox) override;
 private:
     int skinIndex = 0;
+    juce::Image panelTextureDark;
+    juce::Image panelTextureLight;
+    juce::Image hardwareButtonImage;
+    juce::Image rotaryKnobImage;
+    juce::Image verticalFaderCapImage;
+    juce::Image horizontalFaderCapImage;
 };
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {
