@@ -1575,6 +1575,28 @@ private:
             addButton(recordButton, "REC");
             addButton(stopRecordButton, "START / STOP");
             addButton(recordModeButton, "OVERDUB");
+            addButton(arrangerTransportButton, "ARRANGER START");
+            arrangerTransportButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff174a68));
+            arrangerTransportButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff0e7490));
+            arrangerTransportButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+            arrangerTransportButton.setTooltip("Start or stop the complete arranger without changing the global Start Mode");
+            arrangerTransportButton.onClick = [this]() {
+                proc.setPlaying(!proc.isPlaying.load());
+                arrangerTransportButton.setButtonText(proc.isPlaying.load() ? "ARRANGER STOP" : "ARRANGER START");
+                grabKeyboardFocus();
+            };
+            recordStartBox.addItem("START ON REC", 1);
+            recordStartBox.addItem("START ON FIRST KEY", 2);
+            recordStartBox.setSelectedId(1, juce::dontSendNotification);
+            recordStartBox.setTooltip("Choose whether recording starts with REC or on the first MIDI key press");
+            recordStartBox.onChange = [this]() {
+                const bool firstKey = recordStartBox.getSelectedId() == 2;
+                countInBox.setEnabled(!firstKey);
+                countInBox.setTooltip(firstKey
+                    ? "Count-in is bypassed in FIRST KEY mode; the first MIDI note starts the take"
+                    : "Count-in before recording starts");
+                grabKeyboardFocus();
+            };
             recordButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff991b1b));
             recordButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffdc2626));
             recordButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
@@ -1594,6 +1616,8 @@ private:
             addAndMakeVisible(recordButton);
             addAndMakeVisible(stopRecordButton);
             addAndMakeVisible(recordModeButton);
+            addAndMakeVisible(recordStartBox);
+            addAndMakeVisible(arrangerTransportButton);
             addAndMakeVisible(metronomeButton);
             addAndMakeVisible(clearTrackNotesButton);
             addAndMakeVisible(quantizeBox);
@@ -1807,9 +1831,11 @@ private:
                 recordTargetChannel = juce::jlimit(1,16,trackBox.getSelectedId());
                 recordTakeReplaceMode = recordModeButton.getToggleState();
                 recordTakeQuantizeId = quantizeBox.getSelectedId();
+                const bool waitForFirstKey = recordStartBox.getSelectedId() == 2;
                 proc.beginStyleRecording(recordTargetChannel, recordTargetSection,
-                    recordTakeReplaceMode, recordTakeQuantizeId, countInBox.getSelectedId() - 1);
-                recordButton.setButtonText("STOP REC");
+                    recordTakeReplaceMode, recordTakeQuantizeId, countInBox.getSelectedId() - 1,
+                    waitForFirstKey);
+                recordButton.setButtonText(waitForFirstKey ? "WAIT KEY" : "STOP REC");
                 stopRecordButton.setEnabled(false);
                 undoButton.setEnabled(false);
                 redoButton.setEnabled(false);
@@ -1997,10 +2023,12 @@ private:
             recordButton.setBounds(recX, recY, 72, 32); recX += 80;
             stopRecordButton.setBounds(recX, recY, 104, 32); recX += 112;
             recordModeButton.setBounds(recX, recY, 94, 30); recX += 98;
+            recordStartBox.setBounds(recX, recY + 3, 128, 24); recX += 134;
             quantizeBox.setBounds(recX, recY + 3, 92, 24); recX += 98;
             countInBox.setBounds(recX, recY + 3, 120, 24); recX += 126;
             metronomeButton.setBounds(recX, recY, 104, 30); recX += 108;
-            clearTrackNotesButton.setBounds(recX, recY, 150, 30);
+            clearTrackNotesButton.setBounds(recX, recY, 150, 30); recX += 158;
+            arrangerTransportButton.setBounds(recX, recY, 132, 30);
 
             const int toolButtonGap = 5;
             const int toolWidths[] = { 82, 82, 116 };
@@ -2186,6 +2214,9 @@ private:
                     stopRecordButton.setEnabled(true);
                 }
             }
+            arrangerTransportButton.setButtonText(proc.isPlaying.load() ? "ARRANGER STOP" : "ARRANGER START");
+            if (recordSnapshotValid)
+                recordButton.setButtonText(proc.isStyleRecordWaitingForFirstKey() ? "WAIT KEY" : "STOP REC");
             const int x = pianoViewport.getViewPositionX();
             if (velocityViewport.getViewPositionX() != x)
                 velocityViewport.setViewPosition(x, 0);
@@ -2431,8 +2462,8 @@ private:
         juce::TextButton openButton, newButton, addSectionButton, removeSectionButton,
             addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
             undoButton, redoButton, recordButton, stopRecordButton, recordModeButton,
-            metronomeButton, clearTrackNotesButton;
-        juce::ComboBox quantizeBox, countInBox, copySourceBox, timeSignatureBox, gridQuantizeBox;
+            metronomeButton, clearTrackNotesButton, arrangerTransportButton;
+        juce::ComboBox quantizeBox, countInBox, recordStartBox, copySourceBox, timeSignatureBox, gridQuantizeBox;
         juce::TextButton quantizeSelectedButton, quantizeLengthButton, deleteDoublesButton;
         juce::Label timeSignatureLabel, gridQuantizeLabel, copySectionLabel;
         std::array<juce::ToggleButton, kStyleSectionCount> copyDestinationButtons;

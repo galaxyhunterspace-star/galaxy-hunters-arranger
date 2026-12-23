@@ -174,10 +174,11 @@ public:
     void handleVirtualKeyNote(int midiNote, bool isDown);
     void queueStylePreviewNote(int midiChannel, int midiNote, bool isDown);
     struct StyleRecordEvent { int type = 0; int note = 60; int velocity = 90; double beat = 0.0; };
-    void beginStyleRecording(int midiChannel, int sectionIndex, bool replaceMode, int quantizeId, int countInBars);
+    void beginStyleRecording(int midiChannel, int sectionIndex, bool replaceMode, int quantizeId, int countInBars, bool waitForFirstKey = false);
     void stopStyleRecording();
     bool popStyleRecordEvent(StyleRecordEvent& event);
     bool isStyleRecordArmedOrActive() const { return styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load(); }
+    bool isStyleRecordWaitingForFirstKey() const { return styleRecordArmed.load(); }
     double getStyleRecordBeat() const { return styleRecordBeat.load(); }
     void setStyleMetronomeEnabled(bool enabled) { styleMetronomeEnabled.store(enabled); }
     void startStylePlayback(int midiChannel, int sectionIndex);
@@ -220,6 +221,7 @@ private:
     // Live MIDI monitor for the armed Style Editor track; consumed only by its hosted VSTi.
     std::array<juce::MidiBuffer, 24> styleRecordMonitorMidi;
     std::atomic<bool> styleRecordArmed{false}, styleRecordActive{false}, styleRecordCountingIn{false};
+    std::atomic<bool> styleRecordWaitForFirstKey{false};
     std::atomic<int> styleRecordChannel{1}, styleRecordSection{3}, styleRecordQuantizeId{1}, styleRecordCountInBars{1};
     std::atomic<bool> styleRecordReplaceMode{false}, styleMetronomeEnabled{false};
     std::atomic<double> styleRecordBeat{0.0}, styleRecordCountInElapsed{0.0};
