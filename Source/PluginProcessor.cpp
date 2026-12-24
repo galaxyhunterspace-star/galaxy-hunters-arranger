@@ -1719,7 +1719,7 @@ void GalaxyHunterOneProcessor::loadLicenseState() {
                 consumedLicenseCodes.addIfNotAlreadyThere(item->getStringAttribute("value").toUpperCase());
     const bool master = activeLicenseCode == "GH-MASTER-ALWAYS-2026";
     const bool userKey = consumedLicenseCodes.contains(activeLicenseCode);
-    licenseValid.store(master || (userKey && consumedLicenseCodes.contains(activeLicenseCode)));
+    licenseValid.store(master || userKey);
 }
 
 void GalaxyHunterOneProcessor::saveLicenseState() const {
@@ -1741,7 +1741,10 @@ bool GalaxyHunterOneProcessor::activateLicense(const juce::String& enteredCode) 
         saveLicenseState();
         return true;
     }
-        juce::StringArray validCodes{
+        if (licenseValid.load() && code == activeLicenseCode)
+        return true;
+
+    juce::StringArray validCodes{
         "GH-LVYM-4NJZ-5VN9-P9DE",
         "GH-3LUE-9Z8M-7PUV-N4NM",
         "GH-2DYS-23KB-QJ6X-DWAC",
