@@ -390,7 +390,9 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         juce::roundToInt(captionHeight)).reduced(2, 0);
     const int textColourId = button.getToggleState()
         ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
-    auto textColour = button.findColour(textColourId);
+    auto textColour = (button.getToggleState()
+        || static_cast<bool>(button.getProperties()["activeSection"]))
+        ? juce::Colour(0xff32e58b) : button.findColour(textColourId);
     if (highlighted)
         textColour = textColour.brighter(0.12f);
     if (down)
