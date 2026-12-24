@@ -4108,9 +4108,11 @@ void GalaxyHunterOneEditor::timerCallback() {
 void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const auto& palette = themePalette();
     const float virtH = 704.0f;
-    const float scaleX = getWidth() / 1600.0f;
-    const float scaleY = getHeight() / virtH;
-    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f, oy = (getHeight() - virtH * scaleY) * 0.5f;
+    const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / virtH);
+    const float scaleX = scale;
+    const float scaleY = scale;
+    const float ox = (getWidth() - 1600.0f * scale) * 0.5f;
+    const float oy = (getHeight() - virtH * scale) * 0.5f;
     g.addTransform(juce::AffineTransform(scaleX, 0.0f, ox, 0.0f, scaleY, oy));
 
     // Unified machined-aluminium chassis. All interactive controls are painted live by JUCE.
@@ -4517,9 +4519,11 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
 
 void GalaxyHunterOneEditor::resized() {
     const float virtH = 704.0f;
-    const float scaleX = getWidth() / 1600.0f;
-    const float scaleY = getHeight() / virtH;
-    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f, oy = (getHeight() - virtH * scaleY) * 0.5f;
+    const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / virtH);
+    const float scaleX = scale;
+    const float scaleY = scale;
+    const float ox = (getWidth() - 1600.0f * scale) * 0.5f;
+    const float oy = (getHeight() - virtH * scale) * 0.5f;
     auto toScreen = [&](float px, float py, float pw, float ph) {
         return juce::Rectangle<int>(juce::roundToInt(ox + px * scaleX), juce::roundToInt(oy + py * scaleY),
                                     juce::jmax(1, juce::roundToInt(pw * scaleX)), juce::jmax(1, juce::roundToInt(ph * scaleY)));
