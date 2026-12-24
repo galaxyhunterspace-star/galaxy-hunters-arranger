@@ -2367,8 +2367,12 @@ private:
             if (code == 'Y') { redo(); return true; }
             return false;
         }
-        bool keyPressed(const juce::KeyPress& key) override { return handleStyleEditorShortcut(key); }
-        bool keyPressed(const juce::KeyPress& key, juce::Component*) override { return handleStyleEditorShortcut(key); }
+        bool keyPressed(const juce::KeyPress& key) override { return handleStyleEditorShortcut(key) || true; }
+        bool keyPressed(const juce::KeyPress& key, juce::Component* originatingComponent) override {
+            if (handleStyleEditorShortcut(key)) return true;
+            // Let text fields receive normal typing; consume other keys while this editor is active.
+            return dynamic_cast<juce::TextEditor*>(originatingComponent) == nullptr;
+        }
         bool keyStateChanged(bool, juce::Component*) override { return false; }
         void paint(juce::Graphics& g) override {
             g.fillAll(juce::Colour(0xff111820));
@@ -2938,7 +2942,8 @@ setResizable(true, true);
     // Open at 70% of the previous standard size while preserving the original layout proportions.
     setSize(1344, 582);
     setWantsKeyboardFocus(true);
-    addKeyListener(this);
+    // Listen through child controls as well, so keys are handled by the plugin while its editor is focused.
+    addKeyListener(this, true);
     addMouseListener(this, true);
     setLookAndFeel(&paLookAndFeel);
     skinButton.onClick = [this]() {
@@ -3778,7 +3783,7 @@ int GalaxyHunterOneEditor::mapComputerKeyToNote(int keyCode) const {
     }
 }
 
-bool GalaxyHunterOneEditor::keyPressed(const juce::KeyPress& key, juce::Component*) {
+bool GalaxyHunterOneEditor::keyPressed(const juce::KeyPress& key, juce::Component* originatingComponent) {
     for (const auto& binding : shortcutBindings) {
         if (binding.button != nullptr && binding.keyCode != 0
             && binding.keyCode == static_cast<int>(juce::CharacterFunctions::toLowerCase(
@@ -3790,7 +3795,8 @@ bool GalaxyHunterOneEditor::keyPressed(const juce::KeyPress& key, juce::Componen
     }
     int note = mapComputerKeyToNote(key.getKeyCode());
     if (note >= 0 && pressedKeys.find(note) == pressedKeys.end()) { pressedKeys.insert(note); processor.handleVirtualKeyNote(note, true); return true; }
-    return false;
+    // Preserve text entry, but consume all other keys so DAW shortcuts do not fire over the plugin.
+    return dynamic_cast<juce::TextEditor*>(originatingComponent) == nullptr;
 }
 void GalaxyHunterOneEditor::registerShortcutButton(juce::Button& button, const juce::String& id,
                                                         const juce::String& label, int defaultKeyCode) {
