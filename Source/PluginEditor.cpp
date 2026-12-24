@@ -161,27 +161,54 @@ juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHei
 }
 
 void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
-                                       float sliderPosProportional, float rotaryStartAngle,
-                                       float rotaryEndAngle, juce::Slider&) {
+                                       float sliderPosProportional, float, float,
+                                       juce::Slider&) {
     const auto& knob = getRotaryKnobImage();
-    if (knob.isValid()) {
-        const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
-        const auto bounds = juce::Rectangle<float>(x + (width-side)*0.5f, y + (height-side)*0.5f, side, side);
-        const float angle = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle-rotaryStartAngle);
-        const float rotation = angle - juce::MathConstants<float>::pi * 1.5f;
-        const float imageScale = side / static_cast<float>(knob.getWidth());
-        const float cosine = std::cos(rotation) * imageScale;
-        const float sine = std::sin(rotation) * imageScale;
-        const float sourceCentreX = knob.getWidth() * 0.5f;
-        const float sourceCentreY = knob.getHeight() * 0.5f;
-        const auto centre = bounds.getCentre();
-        const juce::AffineTransform knobTransform(
-            cosine, -sine, centre.x - cosine * sourceCentreX + sine * sourceCentreY,
-            sine, cosine, centre.y - sine * sourceCentreX - cosine * sourceCentreY);
-        g.drawImageTransformed(knob, knobTransform, false);
-    }
-}
+    if (!knob.isValid())
+        return;
 
+    const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
+    const auto bounds = juce::Rectangle<float>(x + (width - side) * 0.5f,
+                                                y + (height - side) * 0.5f, side, side);
+    g.drawImageWithin(knob, juce::roundToInt(bounds.getX()), juce::roundToInt(bounds.getY()),
+                      juce::roundToInt(side), juce::roundToInt(side),
+                      juce::RectanglePlacement::centred);
+
+    // Repaint the indicator track so the supplied knob artwork can show a
+    // genuinely bipolar pan value instead of a permanently right-facing arc.
+    const auto centre = bounds.getCentre();
+    const float radius = side * 0.397f;
+    const float trackWidth = juce::jmax(2.0f, side * 0.058f);
+    g.setColour(juce::Colour(0xff17191d).withAlpha(0.96f));
+    g.drawEllipse(centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f,
+                  trackWidth);
+
+    const float value = juce::jlimit(-1.0f, 1.0f,
+        sliderPosProportional * 2.0f - 1.0f);
+    if (std::abs(value) > 0.002f) {
+        const float top = -juce::MathConstants<float>::halfPi;
+        const float end = value > 0.0f
+            ? top + value * juce::MathConstants<float>::halfPi
+            : top + value * juce::MathConstants<float>::halfPi;
+        juce::Path indicator;
+        indicator.addCentredArc(centre.x, centre.y, radius, radius, 0.0f,
+                                top, end, true);
+        g.setColour(juce::Colour(0xffffc400));
+        g.strokePath(indicator, juce::PathStrokeType(trackWidth * 0.72f,
+                      juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(juce::Colour(0xffffe36b));
+        const float markerRadius = trackWidth * 0.25f;
+        const float markerX = centre.x + std::sin(end) * radius;
+        const float markerY = centre.y - std::cos(end) * radius;
+        g.fillEllipse(markerX - markerRadius, markerY - markerRadius,
+                      markerRadius * 2.0f, markerRadius * 2.0f);
+    }
+
+    // Fixed centre reference mark: zero remains visually at twelve o'clock.
+    g.setColour(juce::Colour(0xffffd54a));
+    g.fillRoundedRectangle(centre.x - side * 0.012f, bounds.getY() + side * 0.185f,
+                           side * 0.024f, side * 0.105f, side * 0.012f);
+}
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
                                       const juce::Slider::SliderStyle style, juce::Slider& slider) {
