@@ -24,7 +24,7 @@ struct HostedTrackSlot {
     std::atomic<float> pan{0.0f}; // -1.0 = L, 0.0 = centre, +1.0 = R
     std::atomic<int> octaveTranspose{0};
     std::atomic<float> outputLevel{0.0f};
-    juce::String hostedPluginName{"INT"};
+    juce::String hostedPluginName{};
     juce::String hostedPluginIdentifier;
     juce::String hostedPluginDescriptionXml;
     juce::String pendingPluginStateIdentifier;

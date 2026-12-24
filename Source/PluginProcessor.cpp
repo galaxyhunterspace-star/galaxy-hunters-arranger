@@ -116,7 +116,7 @@ GalaxyHunterOneProcessor::GalaxyHunterOneProcessor()
     for (int i = 0; i < 24; ++i) {
         tracks[i].muted.store(false);
         tracks[i].volume.store((i == 9) ? 0.9f : 0.75f);
-        tracks[i].hostedPluginName = "INT";
+        tracks[i].hostedPluginName.clear();
         tracks[i].recordArmed.store(false);
     }
 
@@ -1028,7 +1028,7 @@ int GalaxyHunterOneProcessor::getStoredUnloadedPluginCount() const {
     const juce::ScopedLock lock(pluginInstanceLock);
     int count = 0;
     for (const auto& track : tracks) {
-        const bool hasSavedAssignment = track.hostedPluginName != "INT"
+        const bool hasSavedAssignment = track.hostedPluginName.isNotEmpty() && !track.hostedPluginName.equalsIgnoreCase("INT")
             || track.hostedPluginIdentifier.isNotEmpty()
             || track.hostedPluginDescriptionXml.isNotEmpty();
         if (track.pluginInstance == nullptr && hasSavedAssignment)
@@ -1056,7 +1056,7 @@ void GalaxyHunterOneProcessor::clearPluginForTrack(int trackIndex) {
         slot.pluginPrepared = false;
         slot.pendingMidi.clear();
         slot.pendingProgramChange.store(false);
-        slot.hostedPluginName = "INT";
+        slot.hostedPluginName.clear();
         slot.hostedPluginIdentifier.clear();
         slot.hostedPluginDescriptionXml.clear();
         slot.pendingPluginStateIdentifier.clear();
@@ -2425,48 +2425,10 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     trackBuf.setSize(totalCh, numSamples, true, true, false);
                 inst->processBlock(trackBuf, slotMidi);
             } else {
-                // Style audition is VSTi-only: never substitute the internal synth.
-                if (!stylePlaybackActive.load()) {
-                    for (const auto metadata : tracks[i].pendingMidi) {
-                        const auto msg = metadata.getMessage();
-                        if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
-                        else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
-                    }
-                }
+                // Empty VSTi slot: discard MIDI and produce silence. Never fall back to INT/internal synth.
                 tracks[i].pendingMidi.clear();
-                if (!stylePlaybackActive.load()) {
-                    for (const auto metadata : stylePreviewForTrack) {
-                        const auto msg = metadata.getMessage();
-                        if (msg.isNoteOn())
-                            triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
-                        else if (msg.isNoteOff())
-                            triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
-                    }
-                    if (i < 8) {
-                        for (const auto metadata : soloMidiByTrack[i]) {
-                            const auto msg = metadata.getMessage();
-                            if (msg.isNoteOn()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(), true);
-                            else if (msg.isNoteOff()) triggerInternalVoice(i, msg.getChannel(), msg.getNoteNumber(), 0.0f, false);
-                        }
-                    }
-                }
-                for (auto& v : voices) {
-                    if (!v.active || v.trackIndex != i) continue;
-                    const double baseFreq = 440.0 * std::pow(2.0, (v.note - 69) / 12.0);
-                    const double bendSemitones = ((static_cast<double>(pitchBendValue.load()) - 8192.0) / 8192.0) * 2.0;
-                    const double bendRatio = std::pow(2.0, bendSemitones / 12.0);
-                    const double modulationDepth = static_cast<double>(modulationValue.load()) / 127.0;
-                    for (int s = 0; s < numSamples; ++s) {
-                        const double vibrato = 1.0 + modulationDepth * 0.004 * std::sin(v.phase * 0.07);
-                        const double inc = juce::MathConstants<double>::twoPi * baseFreq * bendRatio * vibrato / currentSampleRate;
-                        const float sample = static_cast<float>(std::sin(v.phase) * 0.12 * v.velocity * v.env);
-                        trackBuf.addSample(0, s, sample);
-                        if (trackBuf.getNumChannels() > 1)
-                            trackBuf.addSample(1, s, sample);
-                        v.phase += inc;
-                        v.env *= 0.99997f;
-                    }
-                }
+                for (auto& voice : voices)
+                    if (voice.trackIndex == i) voice.active = false;
             }
         }
 
@@ -2764,7 +2726,8 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
             ? t->getIntAttribute("transposeOctaves", 0)
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
         tracks[idx].octaveTranspose.store(octaves);
-        tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", "INT");
+        tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", {});
+        if (tracks[idx].hostedPluginName.equalsIgnoreCase("INT")) tracks[idx].hostedPluginName.clear();
         tracks[idx].hostedPluginIdentifier = t->getStringAttribute("pluginIdentifier");
         tracks[idx].hostedPluginDescriptionXml = t->getStringAttribute("pluginDescriptionXml");
         tracks[idx].pendingPluginStateIdentifier = tracks[idx].hostedPluginIdentifier;

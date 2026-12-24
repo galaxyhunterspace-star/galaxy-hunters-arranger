@@ -651,12 +651,12 @@ void VstiStatusWindow::Content::paint(juce::Graphics& g) {
         const bool loading = processor.isPluginLoadingForTrack(trackIndex);
         const bool loaded = processor.isPluginLoadedForTrack(trackIndex);
         const auto& assignedName = processor.tracks[static_cast<size_t>(trackIndex)].hostedPluginName;
-        const bool isInternal = assignedName == "INT";
+        const bool isEmpty = assignedName.isEmpty() || assignedName.equalsIgnoreCase("INT");
         juce::String status;
         juce::Colour statusColour;
         if (loading) { status = "LOADING"; statusColour = juce::Colour(0xfffbbf24); }
         else if (loaded) { status = "LOADED"; statusColour = juce::Colour(0xff34d399); }
-        else if (isInternal) { status = "INT / BUILT-IN"; statusColour = palette.secondaryText; }
+        else if (isEmpty) { status = "EMPTY"; statusColour = palette.secondaryText; }
         else { status = "UNLOADED"; statusColour = juce::Colour(0xfff59e0b); }
         g.setColour(palette.cardTop); g.fillRoundedRectangle(rowBounds, 5.0f);
         g.setColour(palette.cardEdge); g.drawRoundedRectangle(rowBounds, 5.0f, 1.0f);
@@ -664,7 +664,7 @@ void VstiStatusWindow::Content::paint(juce::Graphics& g) {
         g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
         g.drawText(trackName, rowBounds.getX() + 8.0f, rowBounds.getY() + 3.0f,
                    rowBounds.getWidth() - 16.0f, 13.0f, juce::Justification::centredLeft, true);
-        const juce::String detail = isInternal ? juce::String("Built-in instrument") : assignedName;
+        const juce::String detail = isEmpty ? juce::String("No instrument loaded") : assignedName;
         g.setColour(palette.secondaryText); g.setFont(juce::Font(juce::FontOptions(9.0f)));
         g.drawText(detail, rowBounds.getX() + 8.0f, rowBounds.getY() + 15.0f,
                    rowBounds.getWidth() - 100.0f, 11.0f, juce::Justification::centredLeft, true);
@@ -3465,8 +3465,8 @@ void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
     const bool hasPlugin = processor.isPluginLoadedForTrack(trackIndex);
     const auto assignedName = processor.tracks[trackIndex].hostedPluginName;
     const auto assignedIdentifier = processor.tracks[trackIndex].hostedPluginIdentifier;
-    const bool hasAssignment = assignedName != "INT" || assignedIdentifier.isNotEmpty();
-    menu.addItem(1, "Built-in sound (INT)", true, !hasAssignment);
+    const bool hasAssignment = (assignedName.isNotEmpty() && !assignedName.equalsIgnoreCase("INT")) || assignedIdentifier.isNotEmpty();
+    menu.addItem(1, "Clear slot (empty)", true, !hasAssignment);
     menu.addItem(3, "Open instrument window", hasPlugin);
     menu.addSeparator();
     std::vector<juce::PluginDescription> descs;
@@ -3487,7 +3487,7 @@ void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
     }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pluginSelectButtons[trackIndex]),
         [this, trackIndex, descs = std::move(descs)](int result) {
-            if (result == 1) { pluginEditorWindows[trackIndex].reset(); processor.clearPluginForTrack(trackIndex); pluginSelectButtons[trackIndex].setButtonText("INT"); return; }
+            if (result == 1) { pluginEditorWindows[trackIndex].reset(); processor.clearPluginForTrack(trackIndex); pluginSelectButtons[trackIndex].setButtonText({}); return; }
             if (result == 3) { openPluginEditorForTrack(trackIndex); return; }
             if (result >= 100 && result - 100 < static_cast<int>(descs.size())) {
                 const auto desc = descs[static_cast<size_t>(result - 100)];
@@ -3496,7 +3496,7 @@ void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
                 juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
                 processor.loadPluginForTrack(trackIndex, desc, [safeThis, trackIndex, desc](bool ok, juce::String) {
                     if (safeThis != nullptr) {
-                        safeThis->pluginSelectButtons[trackIndex].setButtonText(ok ? desc.name : "INT");
+                        safeThis->pluginSelectButtons[trackIndex].setButtonText(ok ? desc.name : juce::String{});
                         if (ok)
                             safeThis->openPluginEditorForTrack(trackIndex);
                     }
@@ -3986,7 +3986,7 @@ void GalaxyHunterOneEditor::timerCallback() {
             ? ("LOADING: " + assignedName)
             : (hasPlugin ? ("ACTIVE VSTi: " + assignedName)
                          : (assignedName != "INT" ? ("STORED / UNLOADED: " + assignedName)
-                                                   : "BUILT-IN INSTRUMENT")));
+                                                   : "EMPTY SLOT")));
         pluginOpenButtons[i].setEnabled(hasPlugin);
         pluginOpenButtons[i].setAlpha(hasPlugin ? 1.0f : 0.35f);
 
@@ -4000,7 +4000,7 @@ void GalaxyHunterOneEditor::timerCallback() {
         const juce::String toneTitle = isArranger
             ? styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false)
             : ((processor.tracks[trk].hostedPluginName != "INT")
-                ? processor.tracks[trk].hostedPluginName : juce::String("Internal Synth"));
+                ? processor.tracks[trk].hostedPluginName : juce::String("EMPTY"));
         if (trackNameLabels[i].getText() != trackTitle)
             trackNameLabels[i].setText(trackTitle, juce::dontSendNotification);
         if (trackToneLabels[i].getText() != toneTitle)
@@ -4605,7 +4605,7 @@ void GalaxyHunterOneEditor::resized() {
         const juce::String toneName = isArranger
             ? styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false)
             : ((processor.tracks[trk].hostedPluginName != "INT")
-                ? processor.tracks[trk].hostedPluginName : juce::String("Internal Synth"));
+                ? processor.tracks[trk].hostedPluginName : juce::String("EMPTY"));
         trackNameLabels[i].setText(lbl, juce::dontSendNotification);
         trackToneLabels[i].setText(toneName, juce::dontSendNotification);
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
