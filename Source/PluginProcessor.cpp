@@ -1221,7 +1221,7 @@ void GalaxyHunterOneProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
         if (isDown) { leftHandStartRequest.store(true); heldLeftHandNotes.insert(midiNote); }
         else heldLeftHandNotes.erase(midiNote);
         chordUpdatePending = true;
-        chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.065));
+        chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.030));
         return;
     }
     if (isDown) {
@@ -1764,7 +1764,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     midiMessages.addEvents(midiShortcutPassThrough, 0, numSamples, 0);
 
     // Commit a chord only after the complete left-hand note set has remained
-    // unchanged for 65 ms. The state lock also serializes virtual-key and MIDI input.
+    // unchanged for 30 ms. The state lock also serializes virtual-key and MIDI input.
     bool confirmedLeftHandRelease = false;
     bool confirmedChordChanged = false;
     std::set<int> confirmedChordNotes;
@@ -1961,7 +1961,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         }
         if (chordChanged) {
             chordUpdatePending = true;
-            chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.065));
+            chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.030));
             // A new or changing chord invalidates a release decision from an earlier block.
             confirmedLeftHandRelease = false;
         }
