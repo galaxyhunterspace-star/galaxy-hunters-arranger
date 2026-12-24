@@ -2942,8 +2942,8 @@ setResizable(true, true);
     // Open at 70% of the previous standard size while preserving the original layout proportions.
     setSize(1344, 582);
     setWantsKeyboardFocus(true);
-    // Listen through child controls as well, so keys are handled by the plugin while its editor is focused.
-    addKeyListener(this, true);
+    // JUCE forwards key events from this component and its child components to this listener.
+    addKeyListener(this);
     addMouseListener(this, true);
     setLookAndFeel(&paLookAndFeel);
     skinButton.onClick = [this]() {
