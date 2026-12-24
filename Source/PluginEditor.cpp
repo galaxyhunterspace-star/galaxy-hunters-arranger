@@ -2665,6 +2665,7 @@ private:
                         // Calculate the source style's baseline register once on load.
                         // Subsequent piano-roll edits must not silently cancel pitch changes.
                         proc.recalculateAutomaticOctaveTransposition();
+                        proc.resetBassTransposeTracking();
                         proc.loadedStyleName = file.getFileName();
                         proc.loadedStylePath = file.getFullPathName();
                         int firstAvailable = static_cast<int>(SectionType::MainA);
@@ -2946,6 +2947,7 @@ setResizable(true, true);
                     if (processor.styParser.loadFromFile(file)) {
                         // Establish the automatic octave baseline from the imported source style.
                         processor.recalculateAutomaticOctaveTransposition();
+                        processor.resetBassTransposeTracking();
                         processor.loadedStyleName = file.getFileName();
                         processor.loadedStylePath = file.getFullPathName();
                         // Initialize each arranger channel from the style's MIDI CC7 value.
@@ -4035,6 +4037,7 @@ void GalaxyHunterOneEditor::timerCallback() {
     }
     arrangerDisplayBeat.store(beatCount);
     arrangerDisplayBar.store(barCount);
+    repaint(); // Keep the beat LEDs synchronized with the tempo clock.
     bool anyMelodyLoaded = false;
     bool anyDrumLoaded = false;
     const int guidedCount = getActiveStyleTrackCount();
@@ -4369,12 +4372,18 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     for (int beat = 1; beat <= 4; ++beat) {
         const float bx = beatStartX + (beat - 1) * 17.0f;
         const bool firstBeat = beat == 1;
+        const bool activeBeat = playing && arrangerDisplayBeat.load() == beat;
         const auto ledColour = firstBeat ? juce::Colour(0xff32e875)
                                          : juce::Colour(0xffff3038);
-        g.setColour(ledColour.withAlpha(0.24f));
+        // Only the current beat is illuminated; beat 1 is green and beats 2-4 are red.
+        g.setColour(ledColour.withAlpha(activeBeat ? 0.38f : 0.10f));
         g.fillRoundedRectangle(bx - 1.0f, beatY - 1.0f, 12.0f, 12.0f, 1.0f);
-        g.setColour(ledColour);
+        g.setColour(activeBeat ? ledColour : ledColour.darker(0.78f));
         g.fillRect(bx, beatY, 10.0f, 10.0f);
+        if (activeBeat) {
+            g.setColour(ledColour.withAlpha(0.32f));
+            g.drawRect(bx - 1.0f, beatY - 1.0f, 12.0f, 12.0f, 1.0f);
+        }
         g.setColour(juce::Colours::white.withAlpha(0.78f));
         g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
         g.drawText(juce::String(beat), static_cast<int>(bx), static_cast<int>(beatY + 11.0f), 10, 9,

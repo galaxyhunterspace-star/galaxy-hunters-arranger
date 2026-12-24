@@ -1188,7 +1188,7 @@ void GalaxyHunterOneProcessor::requestSection(SectionType next) {
 void GalaxyHunterOneProcessor::setPlaying(bool play) {
     const bool wasPlaying = isPlaying.exchange(play);
     if (play && !wasPlaying) {
-        lastTransposedBassNote = -1;
+        resetBassTransposeTracking();
         currentBeat = 0.0;
         currentSectionStartBeat = 0.0;
         clockTickCounter = 0;
@@ -1450,11 +1450,31 @@ void GalaxyHunterOneProcessor::recalculateAutomaticOctaveTransposition() {
     }
 }
 
+void GalaxyHunterOneProcessor::resetBassTransposeTracking() {
+    for (auto& lastNote : lastTransposedBassNote)
+        lastNote.store(-1);
+}
+
 int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackIndex) {
-    if (styleParser.isPercussionChannel(channel)) return note; // Preserve rhythm parts identified in the loaded style
+    if (styleParser.isPercussionChannel(channel)) return note;
     const int idx = juce::jlimit(0, 23, trackIndex);
     const int channelIndex = juce::jlimit(0, 15, channel - 1);
-    const int automaticOctaves = automaticOctaveTranspose[static_cast<size_t>(channelIndex)].load();
+
+    // Detect the Intro/Ending bass counterpart before applying automatic
+    // register correction. Bass register remains anchored to the source style.
+    bool isBassPart = (channel == 11);
+    if (channel == 2) {
+        constexpr size_t introBass = 1;
+        constexpr size_t mainBass = 10;
+        isBassPart = styleParser.channelPrograms[introBass] >= 0
+            && styleParser.channelPrograms[introBass] == styleParser.channelPrograms[mainBass]
+            && styleParser.channelBankMsb[introBass] == styleParser.channelBankMsb[mainBass]
+            && styleParser.channelBankLsb[introBass] == styleParser.channelBankLsb[mainBass];
+    }
+    // Automatic octave inference could shift bass by +/-12 semitones on style/plugin restore.
+    const int automaticOctaves = isBassPart ? 0
+        : automaticOctaveTranspose[static_cast<size_t>(channelIndex)].load();
+
     int chordShift = 0;
     ChordQuality chordQuality = ChordQuality::Major;
     {
@@ -1468,35 +1488,23 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
     int64_t chordTransposedNote = static_cast<int64_t>(note) + chordShift + qualityShift;
 
-    // Channel 11 is the Yamaha Main/Fill bass part. Channel 2 can be its
-    // Intro/Ending counterpart when both parts use the same patch and bank.
-    bool isBassPart = (channel == 11);
-    if (channel == 2) {
-        constexpr size_t introBass = 1;
-        constexpr size_t mainBass = 10;
-        isBassPart = styleParser.channelPrograms[introBass] >= 0
-            && styleParser.channelPrograms[introBass] == styleParser.channelPrograms[mainBass]
-            && styleParser.channelBankMsb[introBass] == styleParser.channelBankMsb[mainBass]
-            && styleParser.channelBankLsb[introBass] == styleParser.channelBankLsb[mainBass];
-    }
-
     if (isBassPart) {
-        // First chord chooses the nearest root interval to C. Later chords
-        // choose the octave nearest to the previously emitted bass note:
-        // C1 -> A0 -> F0, rather than jumping back up to F1.
-        if (lastTransposedBassNote < 0) {
+        auto& lastNote = lastTransposedBassNote[static_cast<size_t>(channelIndex)];
+        const int previousBassNote = lastNote.load();
+        // Keep voice-leading state per MIDI channel, so Intro/Ending and
+        // Main/Fill bass parts cannot pull one another into another octave.
+        if (previousBassNote < 0) {
             while (chordTransposedNote - note > 6) chordTransposedNote -= 12;
             while (chordTransposedNote - note < -6) chordTransposedNote += 12;
         } else {
-            while (chordTransposedNote - lastTransposedBassNote > 6) chordTransposedNote -= 12;
-            while (chordTransposedNote - lastTransposedBassNote < -6) chordTransposedNote += 12;
+            while (chordTransposedNote - previousBassNote > 6) chordTransposedNote -= 12;
+            while (chordTransposedNote - previousBassNote < -6) chordTransposedNote += 12;
         }
         chordTransposedNote = juce::jlimit<int64_t>(0, 127, chordTransposedNote);
-        lastTransposedBassNote = static_cast<int>(chordTransposedNote);
+        lastNote.store(static_cast<int>(chordTransposedNote));
     }
 
-    // Apply global and per-track transposition after voice-leading so those
-    // controls do not affect the octave-selection decision.
+    // Global and explicitly selected per-track octave shifts remain effective.
     const int64_t transposedNote = chordTransposedNote + masterTranspose.load()
         + static_cast<int64_t>(automaticOctaves + tracks[idx].octaveTranspose.load()) * 12;
     return static_cast<int>(juce::jlimit<int64_t>(0, 127, transposedNote));
@@ -1504,6 +1512,7 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
 
 void GalaxyHunterOneProcessor::advanceSectionAtBarBoundary() {
     if (!sectionChangePending) return;
+    resetBassTransposeTracking();
     if (playingFillBeforeNext) {
         currentSection = pendingSection;
         pendingSection = postFillSection;
@@ -1811,7 +1820,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         leftHandStartRequest.store(false);
         lastPressedMidiNote.store(-1);
         for (auto& note : livePressedNotes) note.store(false);
-        lastTransposedBassNote = -1;
+        resetBassTransposeTracking();
         for (auto& channelRoutes : soloHeldNoteRoutes)
             for (auto& noteRoute : channelRoutes)
                 noteRoute.outputNoteByTrack.fill(-1);
@@ -2756,6 +2765,7 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         }
     }
     recalculateAutomaticOctaveTransposition();
+    resetBassTransposeTracking();
     for (auto* t : state->getChildIterator()) {
         if (!t->hasTagName("Track")) continue;
         const int idx = t->getIntAttribute("index", -1);
