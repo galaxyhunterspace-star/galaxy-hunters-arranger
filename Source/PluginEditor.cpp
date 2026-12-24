@@ -4362,17 +4362,20 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                    juce::Justification::centred);
     }
 
-    const int beatsPerBar = juce::jlimit(1, 8, arrangerDisplayBeatsPerBar.load());
-    const int activeBeat = juce::jlimit(1, beatsPerBar, arrangerDisplayBeat.load());
+    const int beatsPerBar = juce::jlimit(1, 4, arrangerDisplayBeatsPerBar.load());
     const int barNumber = juce::jmax(1, arrangerDisplayBar.load());
     const float beatStartX = heroCard.getX() + 13.0f;
     const float beatY = heroCard.getY() + 82.0f;
-    for (int beat = 1; beat <= beatsPerBar; ++beat) {
+    for (int beat = 1; beat <= 4; ++beat) {
         const float bx = beatStartX + (beat - 1) * 17.0f;
-        const bool lit = playing && beat == activeBeat;
-        g.setColour(lit ? juce::Colour(0xffff613f) : juce::Colour(0xff35404d));
-        g.fillEllipse(bx, beatY, 10.0f, 10.0f);
-        g.setColour(lit ? juce::Colour(0xffffd0b8) : juce::Colour(0xff8491a0));
+        const bool firstBeat = beat == 1;
+        const auto ledColour = firstBeat ? juce::Colour(0xff32e875)
+                                         : juce::Colour(0xffff3038);
+        g.setColour(ledColour.withAlpha(0.24f));
+        g.fillRoundedRectangle(bx - 1.0f, beatY - 1.0f, 12.0f, 12.0f, 1.0f);
+        g.setColour(ledColour);
+        g.fillRect(bx, beatY, 10.0f, 10.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.78f));
         g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
         g.drawText(juce::String(beat), static_cast<int>(bx), static_cast<int>(beatY + 11.0f), 10, 9,
                    juce::Justification::centred);
@@ -4630,39 +4633,63 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
         const auto section = static_cast<SectionType>(i);
         const bool available = processor.styleParser.hasSection(section);
         sectionButtons[static_cast<size_t>(i)].setVisible(available);
-        if (!available) continue;
-        visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
+        if (available)
+            visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
     }
 
-    constexpr float x = 78.0f;
-    constexpr float y = 226.0f;
-    constexpr float tileWidth = 88.0f;
-    constexpr float gapX = 4.0f;
-    constexpr float gapY = 2.5f;
-    constexpr float tileHeight = 24.0f;
-    const float virtualHeight = 704.0f;
-    const float scaleX = getWidth() / 1600.0f;
-    const float scaleY = getHeight() / virtualHeight;
-    const float offsetX = (getWidth() - 1600.0f * scaleX) * 0.5f;
-    const float offsetY = (getHeight() - virtualHeight * scaleY) * 0.5f;
+    // Four dedicated rows: INTRO, MAIN, FILL IN, then ENDING + BREAK.
+    // Keep the original virtual coordinate system so all controls scale together.
+    struct RowLayout {
+        std::array<SectionType, 5> sections;
+        int count;
+        float y;
+        float width;
+    };
+    const std::array<RowLayout, 4> rows{{
+        {{{SectionType::Intro1, SectionType::Intro2, SectionType::Intro3,
+           SectionType::Intro1, SectionType::Intro1}}, 3, 226.0f, 88.0f},
+        {{{SectionType::MainA, SectionType::MainB, SectionType::MainC,
+           SectionType::MainD, SectionType::MainA}}, 4, 252.0f, 66.0f},
+        {{{SectionType::FillA, SectionType::FillB, SectionType::FillC,
+           SectionType::FillD, SectionType::FillA}}, 4, 278.0f, 66.0f},
+        {{{SectionType::Outro1, SectionType::Outro2, SectionType::Outro3,
+           SectionType::Outro4, SectionType::Break}}, 5, 304.0f, 66.0f}
+    }};
 
-    for (int slot = 0; slot < visibleSectionCount; ++slot) {
-        const auto section = visibleSectionTypes[static_cast<size_t>(slot)];
-        const int index = static_cast<int>(section);
-        const float tileX = x + (slot % 4) * (tileWidth + gapX);
-        const float tileY = y + (slot / 4) * (tileHeight + gapY);
-        partTiles[static_cast<size_t>(slot)] = { tileX, tileY, tileWidth, tileHeight };
-        auto& button = sectionButtons[static_cast<size_t>(index)];
-        const auto fullName = getSectionName(section);
-        button.setButtonText(fullName.toUpperCase());
-        button.setTooltip("Play " + fullName);
-        button.setBounds(
-            juce::roundToInt(offsetX + tileX * scaleX),
-            juce::roundToInt(offsetY + tileY * scaleY),
-            juce::jmax(1, juce::roundToInt(tileWidth * scaleX)),
-            juce::jmax(1, juce::roundToInt(tileHeight * scaleY)));
-        button.getProperties().set("activeSection", static_cast<int>(processor.currentSection) == index);
+    const float gapX = 4.0f;
+    const float tileHeight = 24.0f;
+    const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
+    const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
+    const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
+
+    for (const auto& row : rows) {
+        for (int slot = 0; slot < row.count; ++slot) {
+            const auto section = row.sections[static_cast<size_t>(slot)];
+            const int index = static_cast<int>(section);
+            const float tileX = 78.0f + slot * (row.width + gapX);
+            partTiles[static_cast<size_t>(visibleSectionCount++)] =
+                { tileX, row.y, row.width, tileHeight };
+            auto& button = sectionButtons[static_cast<size_t>(index)];
+            const auto fullName = getSectionName(section);
+            const bool available = processor.styleParser.hasSection(section);
+            button.setVisible(available);
+            button.setButtonText(fullName.toUpperCase());
+            button.setTooltip("Play " + fullName);
+            button.setBounds(
+                juce::roundToInt(offsetX + tileX * scale),
+                juce::roundToInt(offsetY + row.y * scale),
+                juce::jmax(1, juce::roundToInt(row.width * scale)),
+                juce::jmax(1, juce::roundToInt(tileHeight * scale)));
+            button.getProperties().set("activeSection",
+                static_cast<int>(processor.currentSection) == index);
+        }
     }
+
+    // Preserve the count of style-available sections for existing editor logic.
+    visibleSectionCount = 0;
+    for (int i = 0; i < kStyleSectionCount; ++i)
+        if (processor.styleParser.hasSection(static_cast<SectionType>(i)))
+            ++visibleSectionCount;
 }
 
 void GalaxyHunterOneEditor::resized() {
