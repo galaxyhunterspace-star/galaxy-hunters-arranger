@@ -1454,79 +1454,186 @@ private:
         using EventsProvider = std::function<std::vector<StyleEvent>*()>;
         using ChannelProvider = std::function<int()>;
         using SelectionProvider = std::function<std::set<int>()>;
+
+        VelocityRoll() {
+            setMouseCursor(juce::MouseCursor::CrosshairCursor);
+        }
+
         void setCallbacks(EventsProvider events, ChannelProvider channel, SelectionProvider selection,
                           std::function<void()> changed) {
-            getEvents = std::move(events); getChannel = std::move(channel);
-            getSelection = std::move(selection); onChanged = std::move(changed);
+            getEvents = std::move(events);
+            getChannel = std::move(channel);
+            getSelection = std::move(selection);
+            onChanged = std::move(changed);
         }
+
         void setMetrics(int keyWidthValue, int beatWidthValue) {
-            keyWidth = keyWidthValue; beatWidth = juce::jmax(1, beatWidthValue); repaint();
+            keyWidth = keyWidthValue;
+            beatWidth = juce::jmax(1, beatWidthValue);
+            repaint();
         }
+
         void paint(juce::Graphics& g) override {
             g.fillAll(juce::Colour(0xff101923));
-            g.setColour(juce::Colour(0xff263746)); g.drawRect(getLocalBounds(), 1);
-            g.setColour(juce::Colour(0xff9fb4c7));
+            g.setColour(juce::Colour(0xff263746));
+            g.drawRect(getLocalBounds(), 1);
+
             g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+            g.setColour(juce::Colour(0xff9fb4c7));
             g.drawText("VELOCITY", 4, 2, keyWidth - 8, 14, juce::Justification::centred);
+
             auto* events = getEvents ? getEvents() : nullptr;
-            if (events == nullptr) return;
+            if (events == nullptr)
+                return;
+
             const int channel = getChannel ? getChannel() : 1;
+            const auto selected = getSelection ? getSelection() : std::set<int>{};
             const float baseY = static_cast<float>(getHeight() - 7);
             const float usableHeight = static_cast<float>(juce::jmax(12, getHeight() - 25));
-            for (const auto& event : *events) {
-                if (event.midiChannel != channel) continue;
-                const float x = static_cast<float>(keyWidth) + static_cast<float>(event.beatOffset) * beatWidth - 3.0f;
-                constexpr float barW = 6.0f;
-                const float barH = usableHeight * static_cast<float>(juce::jlimit(1, 127, event.velocity)) / 127.0f;
-                g.setColour(juce::Colour(0xff34d399).withAlpha(0.85f));
-                g.fillRoundedRectangle(x, baseY - barH, barW, barH, 2.0f);
-                g.setColour(juce::Colour(0xffa7f3d0));
-                g.drawLine(x + barW * 0.5f, baseY - barH, x + barW * 0.5f, baseY, 0.7f);
+
+            // Velocity ruler: values increase upwards, matching the MIDI velocity range.
+            g.setFont(juce::Font(juce::FontOptions(8.0f)));
+            for (const int value : {1, 32, 64, 96, 127}) {
+                const float y = baseY - usableHeight * static_cast<float>(value) / 127.0f;
+                g.setColour(juce::Colour(0xff536879).withAlpha(0.65f));
+                g.drawHorizontalLine(juce::roundToInt(y), static_cast<float>(keyWidth),
+                                     static_cast<float>(getWidth()));
+                g.setColour(juce::Colour(0xff9fb4c7));
+                g.drawText(juce::String(value), 2, juce::roundToInt(y) - 6,
+                           juce::jmax(24, keyWidth - 8), 12, juce::Justification::centredRight);
             }
-        }
-        void mouseDown(const juce::MouseEvent& e) override { gestureChanged = false; editAt(e.position); }
-        void mouseDrag(const juce::MouseEvent& e) override { editAt(e.position); }
-        void mouseUp(const juce::MouseEvent&) override {
-            if (gestureChanged && onChanged) onChanged();
-            gestureChanged = false;
-        }
-    private:
-        void editAt(juce::Point<float> point) {
-            auto* events = getEvents ? getEvents() : nullptr;
-            if (events == nullptr) return;
-            const int channel = getChannel ? getChannel() : 1;
-            int best = -1; float bestDistance = 12.0f;
+
+            constexpr float barW = 7.0f;
             for (int i = 0; i < static_cast<int>(events->size()); ++i) {
                 const auto& event = (*events)[static_cast<size_t>(i)];
-                if (event.midiChannel != channel) continue;
-                const float centreX = static_cast<float>(keyWidth) + static_cast<float>(event.beatOffset) * beatWidth;
-                const float distance = std::abs(point.x - centreX);
-                if (distance < bestDistance) { bestDistance = distance; best = i; }
+                if (event.midiChannel != channel)
+                    continue;
+
+                const float x = static_cast<float>(keyWidth)
+                              + static_cast<float>(event.beatOffset) * beatWidth
+                              - barW * 0.5f;
+                const float barH = usableHeight
+                    * static_cast<float>(juce::jlimit(1, 127, event.velocity)) / 127.0f;
+                const bool isSelected = selected.find(i) != selected.end();
+
+                g.setColour(isSelected ? juce::Colour(0xffffc45c)
+                                       : juce::Colour(0xff34d399).withAlpha(0.88f));
+                g.fillRoundedRectangle(x, baseY - barH, barW, barH, 1.5f);
+                g.setColour(isSelected ? juce::Colour(0xffffe0a3)
+                                       : juce::Colour(0xffa7f3d0));
+                g.drawLine(x + barW * 0.5f, baseY - barH,
+                           x + barW * 0.5f, baseY, 0.8f);
             }
-            if (best < 0) return;
+        }
+
+        void mouseDown(const juce::MouseEvent& e) override {
+            gestureChanged = false;
+            activeEventIndex = findEventAt(e.position);
+            editActiveEvent(e.position);
+        }
+
+        void mouseDrag(const juce::MouseEvent& e) override {
+            editActiveEvent(e.position);
+        }
+
+        void mouseUp(const juce::MouseEvent&) override {
+            if (gestureChanged && onChanged)
+                onChanged();
+            gestureChanged = false;
+            activeEventIndex = -1;
+        }
+
+    private:
+        int findEventAt(juce::Point<float> point) const {
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (events == nullptr)
+                return -1;
+
+            const int channel = getChannel ? getChannel() : 1;
+            const auto selected = getSelection ? getSelection() : std::set<int>{};
+            const float baseY = static_cast<float>(getHeight() - 7);
+            const float usableHeight = static_cast<float>(juce::jmax(12, getHeight() - 25));
+            constexpr float barW = 7.0f;
+
+            int best = -1;
+            float bestDistance = std::numeric_limits<float>::max();
+            // First hit-test the actual bar. This distinguishes nearby notes and prefers
+            // the currently selected note when bars occupy the same horizontal position.
+            for (int i = 0; i < static_cast<int>(events->size()); ++i) {
+                const auto& event = (*events)[static_cast<size_t>(i)];
+                if (event.midiChannel != channel)
+                    continue;
+
+                const float centreX = static_cast<float>(keyWidth)
+                                    + static_cast<float>(event.beatOffset) * beatWidth;
+                const float barH = usableHeight
+                    * static_cast<float>(juce::jlimit(1, 127, event.velocity)) / 127.0f;
+                const bool insideBar = std::abs(point.x - centreX) <= barW * 0.5f
+                                    && point.y >= baseY - barH && point.y <= baseY;
+                if (!insideBar)
+                    continue;
+
+                const float distance = std::abs(point.x - centreX);
+                const bool candidateSelected = selected.find(i) != selected.end();
+                const bool bestSelected = best >= 0 && selected.find(best) != selected.end();
+                if (best < 0 || (candidateSelected && !bestSelected)
+                    || (candidateSelected == bestSelected && distance < bestDistance)) {
+                    best = i;
+                    bestDistance = distance;
+                }
+            }
+
+            // If the pointer is above a short bar, choose the closest bar center,
+            // but never switch the target after mouseDown during the drag.
+            if (best >= 0)
+                return best;
+
+            bestDistance = 12.0f;
+            for (int i = 0; i < static_cast<int>(events->size()); ++i) {
+                const auto& event = (*events)[static_cast<size_t>(i)];
+                if (event.midiChannel != channel)
+                    continue;
+                const float centreX = static_cast<float>(keyWidth)
+                                    + static_cast<float>(event.beatOffset) * beatWidth;
+                const float distance = std::abs(point.x - centreX);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        void editActiveEvent(juce::Point<float> point) {
+            auto* events = getEvents ? getEvents() : nullptr;
+            if (events == nullptr || activeEventIndex < 0
+                || activeEventIndex >= static_cast<int>(events->size()))
+                return;
+
+            auto& event = (*events)[static_cast<size_t>(activeEventIndex)];
+            const int channel = getChannel ? getChannel() : 1;
+            if (event.midiChannel != channel)
+                return;
+
             const float usableHeight = static_cast<float>(juce::jmax(12, getHeight() - 25));
             const int velocity = juce::jlimit(1, 127, juce::roundToInt(
                 (static_cast<float>(getHeight() - 7) - point.y) / usableHeight * 127.0f));
-            const auto selected = getSelection ? getSelection() : std::set<int>{};
-            if (selected.size() > 1 && selected.find(best) != selected.end()) {
-                for (const int index : selected)
-                    if (index >= 0 && index < static_cast<int>(events->size())
-                        && (*events)[static_cast<size_t>(index)].midiChannel == channel)
-                        (*events)[static_cast<size_t>(index)].velocity = velocity;
-            } else {
-                (*events)[static_cast<size_t>(best)].velocity = velocity;
+
+            if (event.velocity != velocity) {
+                event.velocity = velocity;
+                gestureChanged = true;
+                repaint();
             }
-            gestureChanged = true;
-            repaint();
         }
+
         EventsProvider getEvents;
         ChannelProvider getChannel;
         SelectionProvider getSelection;
         std::function<void()> onChanged;
         bool gestureChanged = false;
+        int activeEventIndex = -1;
         int keyWidth = 58, beatWidth = 42;
     };
-
     public:
         Content(GalaxyHunterOneProcessor& p, int initialChannel, int initialSection, std::function<void()> onChanged)
             : proc(p), changed(std::move(onChanged)), lastHistoryState(p.styleParser) {
