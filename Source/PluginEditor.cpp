@@ -4662,12 +4662,13 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
 
+    int tileSlot = 0;
     for (const auto& row : rows) {
         for (int slot = 0; slot < row.count; ++slot) {
             const auto section = row.sections[static_cast<size_t>(slot)];
             const int index = static_cast<int>(section);
             const float tileX = 78.0f + slot * (row.width + gapX);
-            partTiles[static_cast<size_t>(visibleSectionCount++)] =
+            partTiles[static_cast<size_t>(tileSlot++)] =
                 { tileX, row.y, row.width, tileHeight };
             auto& button = sectionButtons[static_cast<size_t>(index)];
             const auto fullName = getSectionName(section);
@@ -4685,11 +4686,6 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
         }
     }
 
-    // Preserve the count of style-available sections for existing editor logic.
-    visibleSectionCount = 0;
-    for (int i = 0; i < kStyleSectionCount; ++i)
-        if (processor.styleParser.hasSection(static_cast<SectionType>(i)))
-            ++visibleSectionCount;
 }
 
 void GalaxyHunterOneEditor::resized() {
