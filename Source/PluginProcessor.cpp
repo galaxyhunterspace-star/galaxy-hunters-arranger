@@ -110,6 +110,7 @@ juce::String GalaxyHunterOneProcessor::getCurrentScanningPlugin() const {
 GalaxyHunterOneProcessor::GalaxyHunterOneProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
+    loadLicenseState();
     pluginFormatManager.addDefaultFormats();
     for (auto& action : midiShortcutActionByNote) action.store(-1);
 
@@ -1696,10 +1697,177 @@ void GalaxyHunterOneProcessor::releaseResources() {
     }
 }
 
+
+juce::File GalaxyHunterOneProcessor::getLicenseStateFile() {
+    auto folder = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("UniversalArranger");
+    folder.createDirectory();
+    return folder.getChildFile("license_state.dat");
+}
+
+void GalaxyHunterOneProcessor::loadLicenseState() {
+    const auto xml = juce::XmlDocument::parse(getLicenseStateFile());
+    if (xml == nullptr || !xml->hasTagName("GalaxyHunterLicense")) {
+        licenseValid.store(false);
+        return;
+    }
+    activeLicenseCode = xml->getStringAttribute("active").trim().toUpperCase();
+    consumedLicenseCodes.clear();
+    if (auto* used = xml->getChildByName("ConsumedCodes"))
+        for (auto* item : used->getChildIterator())
+            if (item->hasTagName("Code"))
+                consumedLicenseCodes.addIfNotAlreadyThere(item->getStringAttribute("value").toUpperCase());
+    const bool master = activeLicenseCode == "GH-MASTER-ALWAYS-2026";
+    const bool userKey = validCodes.contains(activeLicenseCode);
+    licenseValid.store(master || (userKey && consumedLicenseCodes.contains(activeLicenseCode)));
+}
+
+void GalaxyHunterOneProcessor::saveLicenseState() const {
+    juce::XmlElement root("GalaxyHunterLicense");
+    root.setAttribute("active", activeLicenseCode);
+    auto* used = root.createNewChildElement("ConsumedCodes");
+    for (const auto& code : consumedLicenseCodes) {
+        auto* item = used->createNewChildElement("Code");
+        item->setAttribute("value", code);
+    }
+    getLicenseStateFile().replaceWithText(root.toString());
+}
+
+bool GalaxyHunterOneProcessor::activateLicense(const juce::String& enteredCode) {
+    const auto code = enteredCode.trim().toUpperCase();
+    if (code == "GH-MASTER-ALWAYS-2026") {
+        activeLicenseCode = code;
+        licenseValid.store(true);
+        saveLicenseState();
+        return true;
+    }
+        juce::StringArray validCodes{
+        "GH-LVYM-4NJZ-5VN9-P9DE",
+        "GH-3LUE-9Z8M-7PUV-N4NM",
+        "GH-2DYS-23KB-QJ6X-DWAC",
+        "GH-N2XZ-J6MS-4BTP-MDHQ",
+        "GH-XMMA-T9LK-8LKD-PSE6",
+        "GH-U6EU-SJ9R-SAAW-P7UM",
+        "GH-UPPE-MADB-CECH-2Q3L",
+        "GH-KGGJ-TPAB-7ZMR-PEZB",
+        "GH-GKE3-WLJP-6K48-WWMN",
+        "GH-X2ZE-ADLZ-CLHQ-55F7",
+        "GH-PXU6-L9YF-7DET-7NJW",
+        "GH-NJT5-VCNK-BBRH-RVXZ",
+        "GH-PTGR-UY4W-HY2Z-ACRF",
+        "GH-BRHZ-YLSH-F9K3-9KEL",
+        "GH-W75S-FSTZ-RHT9-52AM",
+        "GH-GV3Z-4VSW-9AT4-LL7Q",
+        "GH-NF6C-E4TU-84L7-ABN2",
+        "GH-KGVZ-GBG4-TS44-AX4G",
+        "GH-NJWD-DC4Z-95HH-NMLX",
+        "GH-2Z5A-8DWS-MJU5-7NX3",
+        "GH-2SNT-4YCZ-GVSC-AG5R",
+        "GH-Q236-6BJ2-M5TA-LTBX",
+        "GH-QPE3-DEQV-M73Z-4RYT",
+        "GH-HHJV-H9N4-TX94-SD6P",
+        "GH-MKT5-H47E-K7GW-LTCQ",
+        "GH-XWDW-A4WN-N4WU-7ZE9",
+        "GH-NPH8-99D3-ED2S-329R",
+        "GH-E6UL-5RWG-LM6Y-XP4N",
+        "GH-6NV2-THL9-6YJ8-SDH2",
+        "GH-URLF-CMTJ-XR22-Q7GD",
+        "GH-6M73-9P9P-QPVR-SR9H",
+        "GH-YSP6-CVBP-4ZQU-57FY",
+        "GH-J8Y3-KCUE-HTTW-4MCF",
+        "GH-6FEM-JVEP-3KTV-WS3U",
+        "GH-2WDM-EX72-K4FK-HGLW",
+        "GH-VFCP-3662-WEAV-6SGT",
+        "GH-8D89-DNY9-5M34-MQ63",
+        "GH-WHNW-8EKD-6RRT-VCUF",
+        "GH-KJZV-RCZP-49ZB-PW3F",
+        "GH-223K-X3W6-KYZK-VLRE",
+        "GH-PGYF-YFDT-EKET-KGGE",
+        "GH-U53P-CL9R-DS7K-VAL5",
+        "GH-7C4U-9A5E-E932-LMHE",
+        "GH-5YA6-7GDX-B9FV-CP9V",
+        "GH-97M2-74E5-5ELX-PQHS",
+        "GH-L2UL-RW3R-3ARV-V4RS",
+        "GH-4CY8-TN6J-QWK4-ST5N",
+        "GH-LGXJ-T6WK-4P5Z-N5X2",
+        "GH-977U-8EL5-ZNZW-5DJK",
+        "GH-R3PC-EU97-K7KB-XRHW",
+        "GH-248E-8BH8-79PD-Y6CQ",
+        "GH-DZEL-5HPN-B58P-5A52",
+        "GH-ZDXB-LFJM-3DPF-B6LL",
+        "GH-3LXK-WX9M-YWNL-5J4B",
+        "GH-CVFN-KBVJ-JRZU-89LH",
+        "GH-MH9J-VPSB-4UGS-V84N",
+        "GH-W8MK-CQCH-KTF4-LC2P",
+        "GH-NQE8-8VLS-QBH2-B3MZ",
+        "GH-9NFN-8MZ9-VA3L-4TZL",
+        "GH-CYVJ-MZVN-BJ7B-9M3F",
+        "GH-7XX8-4F8X-C9CA-7EPK",
+        "GH-L3G2-NYBA-PCEV-67XH",
+        "GH-QR9H-LB8F-S93N-EDV2",
+        "GH-Z74T-Z9LY-925B-KG8A",
+        "GH-KHPM-4ZK6-HYJF-NFQR",
+        "GH-UBM6-KUF4-RC75-6TGQ",
+        "GH-L4KR-2KFS-PPMD-3QJZ",
+        "GH-GDQL-QZPW-L7US-UMKP",
+        "GH-4GRC-BFS4-AZBN-N3XL",
+        "GH-FUB7-7HPD-HPJ2-GU8Y",
+        "GH-WJTM-YR36-FTVR-J375",
+        "GH-E8A2-N63P-LGLT-GE6R",
+        "GH-QRHS-W99J-7UMY-HQHR",
+        "GH-LVU5-4XKM-FTAJ-MC78",
+        "GH-NKDP-SWYQ-UZ6Z-X8VP",
+        "GH-AYSA-APCA-7857-RLJT",
+        "GH-B6N8-FT22-G9QG-QTZ6",
+        "GH-7DFG-HGM8-VK58-2SFG",
+        "GH-PR98-ZP84-XJET-QS97",
+        "GH-66KC-MGW9-FFUZ-7MLL",
+        "GH-DR9K-VAXB-RNH3-6NF8",
+        "GH-CWCB-836X-AHKX-G3JP",
+        "GH-RPY5-FPB7-7GD6-Z5E3",
+        "GH-N2LX-PLRD-V9WU-KRFX",
+        "GH-DKD9-QAEP-XEC8-8CEF",
+        "GH-U2VK-KHTK-AB8B-3ZRA",
+        "GH-99RS-NST7-Y44V-6S2K",
+        "GH-Z8NV-MJZL-5HB5-DGXT",
+        "GH-BY43-5FBS-6H4L-ZY8W",
+        "GH-UE23-APSP-BK69-Q82G",
+        "GH-9TWT-DKFW-5PPU-8X2N",
+        "GH-KNU7-QA8U-EJ7Y-4KVS",
+        "GH-AYPJ-JUJM-8VLH-VEN5",
+        "GH-MQS8-X99T-LHD5-EUG6",
+        "GH-YDFQ-WWQ5-BBP9-REZA",
+        "GH-R3CU-VT88-DPVB-GP9K",
+        "GH-ZX8Y-NQU9-S595-7KSZ",
+        "GH-KN94-NZTJ-2DPW-GH4W",
+        "GH-ZBG4-GQNS-T2CE-GT4F",
+        "GH-96BD-JUDB-BPB3-3NGN"
+    };
+    if (code.isEmpty() || !validCodes.contains(code) || consumedLicenseCodes.contains(code)
+        || (activeLicenseCode.isNotEmpty() && activeLicenseCode != code)) {
+        activeLicenseCode.clear();
+        licenseValid.store(false);
+        saveLicenseState();
+        return false;
+    }
+    activeLicenseCode = code;
+    consumedLicenseCodes.addIfNotAlreadyThere(code);
+    licenseValid.store(true);
+    saveLicenseState();
+    return true;
+}
+
+juce::String GalaxyHunterOneProcessor::getLicenseStatus() const {
+    if (!licenseValid.load()) return "LOCKED — ENTER A VALID ACTIVATION CODE";
+    return activeLicenseCode == "GH-MASTER-ALWAYS-2026"
+        ? "ACTIVE — MASTER CODE" : "ACTIVE — USER LICENSE (THIS COMPUTER)";
+}
+
 void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
+    if (!licenseValid.load()) { midiMessages.clear(); return; }
 
     // MIDI-learned shortcuts are consumed at the processor input, so they also
     // work when the DAW (rather than the plug-in editor) owns computer-key focus.
