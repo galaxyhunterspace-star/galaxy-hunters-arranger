@@ -2616,6 +2616,7 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
         sectionNode->setAttribute("index", sectionIndex);
         sectionNode->setAttribute("lengthBars", section.lengthBars);
         sectionNode->setAttribute("present", section.present ? 1 : 0);
+        sectionNode->setAttribute("trackLoopBarsVersion", 1);
         for (int channel = 0; channel < 16; ++channel)
             sectionNode->setAttribute("trackLoopBars" + juce::String(channel),
                 section.trackLoopBars[static_cast<size_t>(channel)]);
@@ -2759,9 +2760,15 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
                 section.lengthBars = juce::jlimit(1, 255, child->getIntAttribute("lengthBars", 1));
                 section.present = child->getIntAttribute("present", 0) != 0;
                 section.trackLoopBars.fill(1);
-                for (int channel = 0; channel < 16; ++channel)
-                    section.trackLoopBars[static_cast<size_t>(channel)] = juce::jlimit(0, 8,
+                const bool hasIndependentLoopSettings = child->getIntAttribute("trackLoopBarsVersion", 0) >= 1;
+                for (int channel = 0; channel < 16; ++channel) {
+                    const int savedBars = juce::jlimit(0, 8,
                         child->getIntAttribute("trackLoopBars" + juce::String(channel), 1));
+                    // Older project states used 0 as the implicit default (SECTION).
+                    // Migrate those defaults to 1 BAR; versioned 0 remains an explicit SECTION choice.
+                    section.trackLoopBars[static_cast<size_t>(channel)] =
+                        (!hasIndependentLoopSettings && savedBars == 0) ? 1 : savedBars;
+                }
                 section.events.clear();
                 for (auto* note = child->getFirstChildElement(); note != nullptr; note = note->getNextElement()) {
                     if (!note->hasTagName("Note")) continue;
