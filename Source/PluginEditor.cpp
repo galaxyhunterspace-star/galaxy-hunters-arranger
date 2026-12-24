@@ -368,6 +368,27 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
                        || static_cast<bool>(button.getProperties()["greenOutline"])
                        || static_cast<bool>(button.getProperties()["activeSection"])
                        || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
+    const bool styleEditorControl = static_cast<bool>(button.getProperties()["styleEditorControl"]);
+    if (styleEditorControl) {
+        const auto face = r.reduced(2.0f);
+        const auto base = button.findColour(button.getToggleState()
+            ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
+        g.setColour(juce::Colours::black.withAlpha(0.82f));
+        g.fillRoundedRectangle(face.translated(0.0f, down ? 1.0f : 2.0f), 4.0f);
+        juce::ColourGradient blue(base.brighter(highlighted ? 0.38f : 0.22f),
+            face.getX(), face.getY(), base.darker(0.42f), face.getX(), face.getBottom(), false);
+        g.setGradientFill(blue);
+        g.fillRoundedRectangle(face, 4.0f);
+        g.setColour(base.brighter(isActive ? 0.9f : 0.48f).withAlpha(isActive ? 0.98f : 0.78f));
+        g.drawRoundedRectangle(face, 4.0f, isActive ? 2.0f : 1.1f);
+        g.setColour(juce::Colour(0xff75caff).withAlpha(isActive ? 0.34f : 0.14f));
+        g.drawRoundedRectangle(face.reduced(2.0f), 3.0f, 0.8f);
+        if (down) {
+            g.setColour(juce::Colours::black.withAlpha(0.18f));
+            g.fillRoundedRectangle(face, 4.0f);
+        }
+        return;
+    }
     const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
     const auto& buttonImage = useSmallButton
         ? (isActive ? getHardwareButtonSmallImage() : getHardwareButtonSmallOffImage())
@@ -400,6 +421,15 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
         g.setColour(juce::Colour(0xffff3030).withAlpha(
             static_cast<bool>(button.getProperties()["redPulse"]) ? 0.9f : 0.75f));
         g.drawRoundedRectangle(faceBounds.expanded(1.0f), cornerRadius, 2.5f);
+    }
+    if (static_cast<bool>(button.getProperties()["blueOutline"])) {
+        const auto led = juce::Colour(0xff43c8ff);
+        g.setColour(led.withAlpha(0.22f));
+        g.drawRoundedRectangle(faceBounds.expanded(3.0f), cornerRadius + 2.0f, 5.0f);
+        g.setColour(led.withAlpha(0.62f));
+        g.drawRoundedRectangle(faceBounds.expanded(1.5f), cornerRadius + 1.0f, 2.8f);
+        g.setColour(juce::Colour(0xffa6eaff));
+        g.drawRoundedRectangle(faceBounds, cornerRadius, 1.15f);
     }
     if (highlighted) {
         g.setColour(juce::Colours::white.withAlpha(0.10f));
@@ -1114,7 +1144,13 @@ private:
         }
         void setSectionBarsAndSignature(int bars, int numerator, int denominator) {
             sectionBars = juce::jlimit(1, 255, bars);
+            displayBars = juce::jmax(2, sectionBars);
             setTimeSignature(numerator, denominator);
+        }
+        void setDisplayBars(int bars) {
+            displayBars = juce::jlimit(2, 255, bars);
+            updateCanvasSize();
+            repaint();
         }
         void setSnapInterval(double interval) {
             snapInterval = interval > 0.0 ? juce::jlimit(1.0 / 96.0, 4.0, interval) : 0.0;
@@ -1147,12 +1183,13 @@ private:
         void refresh() { repaint(); }
 
         void updateCanvasSize() {
+            const double displayBeats = juce::jmax(2, displayBars) * beatsPerBar;
             const int fittedBeatWidth = availableWidth > keyWidth + 2
                 ? juce::jmax(12, juce::roundToInt((availableWidth - keyWidth - 2)
-                    / juce::jmax(1.0, sectionBeats))) : 42;
+                    / juce::jmax(1.0, displayBeats))) : 42;
             beatWidth = juce::jlimit(8, 240, juce::roundToInt(fittedBeatWidth * zoomX));
             rowHeight = juce::jlimit(7, 30, juce::roundToInt(12.0 * zoomY));
-            setSize(juce::jmax(keyWidth + juce::roundToInt(sectionBeats * beatWidth) + 2, availableWidth),
+            setSize(juce::jmax(keyWidth + juce::roundToInt(displayBeats * beatWidth) + 2, availableWidth),
                     headerHeight + 128 * rowHeight + 2);
             repaint();
         }
@@ -1295,14 +1332,38 @@ private:
 
             grabKeyboardFocus();
             if (hit >= 0 && (e.mods.isCtrlDown() || e.mods.isCommandDown())) {
-                StyleEvent duplicate = (*events)[static_cast<size_t>(hit)];
-                events->push_back(duplicate);
-                selectedEvent = static_cast<int>(events->size()) - 1;
-                selectedEvents.clear(); selectedEvents.insert(selectedEvent);
+                std::vector<std::pair<int, StyleEvent>> sourceNotes;
+                if (selectedEvents.find(hit) != selectedEvents.end()) {
+                    for (const int index : selectedEvents) {
+                        if (index >= 0 && index < static_cast<int>(events->size())
+                            && (*events)[static_cast<size_t>(index)].midiChannel == channel)
+                            sourceNotes.emplace_back(index, (*events)[static_cast<size_t>(index)]);
+                    }
+                }
+                if (sourceNotes.empty())
+                    sourceNotes.emplace_back(hit, (*events)[static_cast<size_t>(hit)]);
+
+                selectedEvents.clear();
+                dragOriginalEvents.clear();
+                int draggedCopyIndex = -1;
+                for (const auto& sourceNote : sourceNotes) {
+                    events->push_back(sourceNote.second);
+                    const int copyIndex = static_cast<int>(events->size()) - 1;
+                    selectedEvents.insert(copyIndex);
+                    dragOriginalEvents.emplace_back(copyIndex, sourceNote.second);
+                    if (sourceNote.first == hit) {
+                        draggedCopyIndex = copyIndex;
+                        originalEvent = sourceNote.second;
+                    }
+                }
+                if (draggedCopyIndex < 0 || dragOriginalEvents.empty()) {
+                    dragOriginalEvents.clear();
+                    return;
+                }
+                selectedEvent = draggedCopyIndex;
                 dragging = true; dragChanged = true; ctrlDuplicating = true;
                 dragMode = DragMode::Move;
-                dragStart = e.position; originalEvent = duplicate;
-                dragOriginalEvents.clear(); dragOriginalEvents.emplace_back(selectedEvent, duplicate);
+                dragStart = e.position;
                 if (onSelection) onSelection(selectedEvent);
                 repaint(); return;
             }
@@ -1482,6 +1543,7 @@ private:
         std::vector<std::pair<int, StyleEvent>> dragOriginalEvents;
         double sectionBeats = 4.0;
         int sectionBars = 1;
+        int displayBars = 2;
         double beatsPerBar = 4.0;
         double snapInterval = 0.25;
         int beatWidth = 42;
@@ -1693,6 +1755,7 @@ private:
             for (int i = 0; i < kStyleSectionCount; ++i) sectionBox.addItem(names[i], i + 1);
             sectionBox.setSelectedId(juce::jlimit(1, kStyleSectionCount, initialSection + 1), juce::dontSendNotification);
             sectionBox.onChange = [this]() {
+                copySourceBox.setSelectedId(sectionBox.getSelectedId(), juce::dontSendNotification);
                 proc.stopStylePlayback();
                 stopRecordButton.setToggleState(false, juce::dontSendNotification);
                 refreshList(true); refreshSectionLength();
@@ -2055,10 +2118,15 @@ private:
                 copySourceBox.addItem(copySectionNames[i], i + 1);
                 auto& destination = copyDestinationButtons[static_cast<size_t>(i)];
                 destination.setButtonText(copySectionNames[i]);
+                destination.getProperties().set("styleEditorControl", true);
+                destination.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff0b3768));
+                destination.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff14518d));
+                destination.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffeaf6ff));
+                destination.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
                 destination.setTooltip("Copy the complete source section to " + juce::String(copySectionNames[i]));
                 addAndMakeVisible(destination);
             }
-            copySourceBox.setSelectedId(4, juce::dontSendNotification);
+            copySourceBox.setSelectedId(sectionBox.getSelectedId(), juce::dontSendNotification);
             copyDestinationButtons[4].setToggleState(true, juce::dontSendNotification);
             addButton(copySectionButton, "COPY SECTION");
             addAndMakeVisible(copySectionButton);
@@ -2406,8 +2474,11 @@ private:
     private:
         static void addButton(juce::TextButton& button, const juce::String& text) {
             button.setButtonText(text);
-            button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff18372f));
-            button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffdcefe6));
+            button.getProperties().set("styleEditorControl", true);
+            button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff0b3768));
+            button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff14518d));
+            button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffeaf6ff));
+            button.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
         }
         double quantizeBeat(double beat) const {
             const int id = recordTakeQuantizeId;
@@ -2691,9 +2762,11 @@ private:
                 juce::dontSendNotification);
         }
         void refreshPianoRollSize(){
+            const auto& section = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
             pianoRoll.setSectionBarsAndSignature(
                 selectedTrackLoopBars(),
                 proc.styleParser.timeSigNum, proc.styleParser.timeSigDen);
+            pianoRoll.setDisplayBars(juce::jmax(2, section.lengthBars));
         }
         void loadSelectedEvent(){
             const auto& events=proc.styleParser.sections[(size_t)selectedSection()].events;
@@ -3272,6 +3345,7 @@ setResizable(true, true);
         addAndMakeVisible(pluginSelectButtons[i]);
 
         styleEditButtons[i].getProperties().set("buttonSize", "small");
+        styleEditButtons[i].getProperties().set("blueOutline", true);
         styleEditButtons[i].setButtonText("");
         styleEditButtons[i].setTooltip("Open the Style Editor for this arranger MIDI track");
         styleEditButtons[i].onClick = [this, i]() {
