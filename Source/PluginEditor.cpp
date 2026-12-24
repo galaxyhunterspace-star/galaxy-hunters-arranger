@@ -134,6 +134,7 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
     : panelTextureDark(decodeEmbeddedPng(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)),
       panelTextureLight(decodeEmbeddedPng(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize)),
       hardwareButtonImage(decodeEmbeddedPng(BinaryData::hardware_button_user_png, BinaryData::hardware_button_user_pngSize)),
+      hardwareButtonSmallImage(decodeEmbeddedPng(BinaryData::hardware_button_small_png, BinaryData::hardware_button_small_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {}
@@ -142,6 +143,7 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     panelTextureDark = {};
     panelTextureLight = {};
     hardwareButtonImage = {};
+    hardwareButtonSmallImage = {};
     rotaryKnobImage = {};
     verticalFaderCapImage = {};
     horizontalFaderCapImage = {};
@@ -151,6 +153,7 @@ const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
     return gArrangerSkin == 0 ? panelTextureDark : panelTextureLight;
 }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept { return hardwareButtonImage; }
+const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept { return hardwareButtonSmallImage; }
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept { return rotaryKnobImage; }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept { return verticalFaderCapImage; }
 const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept { return horizontalFaderCapImage; }
@@ -174,40 +177,54 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                       juce::roundToInt(side), juce::roundToInt(side),
                       juce::RectanglePlacement::centred);
 
-    // Repaint the indicator track so the supplied knob artwork can show a
-    // genuinely bipolar pan value instead of a permanently right-facing arc.
+    // Bipolar glowing yellow pan arc & rotating needle: 0 sits straight up at 12 o'clock.
+    // In JUCE Path::addCentredArc, 0 radians is 12 o'clock (+sin x, -cos y).
     const auto centre = bounds.getCentre();
-    const float radius = side * 0.397f;
-    const float trackWidth = juce::jmax(2.0f, side * 0.058f);
-    g.setColour(juce::Colour(0xff17191d).withAlpha(0.96f));
-    g.drawEllipse(centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f,
-                  trackWidth);
-
     const float value = juce::jlimit(-1.0f, 1.0f,
         sliderPosProportional * 2.0f - 1.0f);
-    if (std::abs(value) > 0.002f) {
-        const float top = -juce::MathConstants<float>::halfPi;
-        const float end = value > 0.0f
-            ? top + value * juce::MathConstants<float>::halfPi
-            : top + value * juce::MathConstants<float>::halfPi;
+    const float maxSweep = juce::MathConstants<float>::pi * 0.75f; // +-135 deg from 12 o'clock
+    const float angle = value * maxSweep;
+
+    const float arcRadius = side * 0.398f;
+    const float arcWidth = juce::jmax(1.8f, side * 0.058f);
+    if (std::abs(value) > 0.004f) {
         juce::Path indicator;
-        indicator.addCentredArc(centre.x, centre.y, radius, radius, 0.0f,
-                                top, end, true);
-        g.setColour(juce::Colour(0xffffc400));
-        g.strokePath(indicator, juce::PathStrokeType(trackWidth * 0.72f,
+        indicator.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f,
+                                0.0f, angle, true);
+        g.setColour(juce::Colour(0xffffb703).withAlpha(0.28f));
+        g.strokePath(indicator, juce::PathStrokeType(arcWidth * 1.9f,
                       juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(juce::Colour(0xffffe36b));
-        const float markerRadius = trackWidth * 0.25f;
-        const float markerX = centre.x + std::sin(end) * radius;
-        const float markerY = centre.y - std::cos(end) * radius;
-        g.fillEllipse(markerX - markerRadius, markerY - markerRadius,
-                      markerRadius * 2.0f, markerRadius * 2.0f);
+        g.setColour(juce::Colour(0xffffc800));
+        g.strokePath(indicator, juce::PathStrokeType(arcWidth * 0.88f,
+                      juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(juce::Colour(0xfffff3a0).withAlpha(0.92f));
+        g.strokePath(indicator, juce::PathStrokeType(arcWidth * 0.30f,
+                      juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    // Fixed centre reference mark: zero remains visually at twelve o'clock.
-    g.setColour(juce::Colour(0xffffd54a));
-    g.fillRoundedRectangle(centre.x - side * 0.012f, bounds.getY() + side * 0.185f,
-                           side * 0.024f, side * 0.105f, side * 0.012f);
+    // Fixed glowing 12 o'clock zero reference tick on the outer ring.
+    const float tickW = juce::jmax(1.4f, side * 0.032f);
+    const float tickH = juce::jmax(2.6f, side * 0.095f);
+    const float tickY = centre.y - arcRadius - tickH * 0.5f;
+    g.setColour(juce::Colour(0xffffb703).withAlpha(0.32f));
+    g.fillRoundedRectangle(centre.x - tickW, tickY - 0.8f, tickW * 2.0f, tickH + 1.6f, tickW);
+    g.setColour(juce::Colour(0xffffe566));
+    g.fillRoundedRectangle(centre.x - tickW * 0.5f, tickY, tickW, tickH, tickW * 0.5f);
+
+    // Rotating glowing yellow needle on the brushed metallic cap (points to 12 o'clock at pan = 0).
+    const float needleInner = side * 0.095f;
+    const float needleOuter = side * 0.258f;
+    const float needleW = juce::jmax(1.5f, side * 0.044f);
+    const float sx = std::sin(angle);
+    const float cyCos = -std::cos(angle);
+    const juce::Point<float> p0(centre.x + sx * needleInner, centre.y + cyCos * needleInner);
+    const juce::Point<float> p1(centre.x + sx * needleOuter, centre.y + cyCos * needleOuter);
+    g.setColour(juce::Colour(0xffffa800).withAlpha(0.34f));
+    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 2.1f);
+    g.setColour(juce::Colour(0xffffd000));
+    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW);
+    g.setColour(juce::Colour(0xfffff6b8));
+    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 0.36f);
 }
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
@@ -335,7 +352,8 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
                    captionBounds.getRight() - 2.0f, captionBounds.getBottom(), 0.7f);
     }
 
-    const auto buttonImage = getHardwareButtonImage();
+    const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
+    const auto& buttonImage = useSmallButton ? getHardwareButtonSmallImage() : getHardwareButtonImage();
     const auto imageBounds = fitImageToBounds(buttonImage, r);
     const auto faceBounds = imageBounds.isEmpty() ? r : imageBounds;
     const float cornerRadius = faceBounds.getHeight() * 0.16f;
@@ -3003,6 +3021,8 @@ setResizable(true, true);
     globalTransposeLabel.setColour(juce::Label::outlineColourId, juce::Colour(0xff65798a));
     globalTransposeLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(globalTransposeLabel);
+    globalTransposeUpButton.getProperties().set("buttonSize", "small");
+    globalTransposeDownButton.getProperties().set("buttonSize", "small");
     globalTransposeUpButton.setButtonText(juce::String::charToString(0x25B2));
     globalTransposeDownButton.setButtonText(juce::String::charToString(0x25BC));
     globalTransposeUpButton.setTooltip("Global transpose up by one semitone (maximum +12)");
@@ -3042,6 +3062,7 @@ setResizable(true, true);
 
     for (int i = 0; i < kStyleSectionCount; ++i) {
         const auto section = static_cast<SectionType>(i);
+        sectionButtons[static_cast<size_t>(i)].getProperties().set("buttonSize", "small");
         sectionButtons[static_cast<size_t>(i)].setButtonText(getSectionName(section).toUpperCase());
         sectionButtons[static_cast<size_t>(i)].onClick = [this, section]() {
             if (processor.styleParser.hasSection(section))
@@ -3155,6 +3176,7 @@ setResizable(true, true);
         pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i), &pluginSelectButtons[i]); };
         addAndMakeVisible(pluginSelectButtons[i]);
 
+        styleEditButtons[i].getProperties().set("buttonSize", "small");
         styleEditButtons[i].setButtonText("");
         styleEditButtons[i].setTooltip("Open the Style Editor for this arranger MIDI track");
         styleEditButtons[i].onClick = [this, i]() {

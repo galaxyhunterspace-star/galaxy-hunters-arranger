@@ -11,6 +11,7 @@ public:
     void releaseCachedImages() noexcept;
     const juce::Image& getPanelTexture() const noexcept;
     const juce::Image& getHardwareButtonImage() const noexcept;
+    const juce::Image& getHardwareButtonSmallImage() const noexcept;
     const juce::Image& getRotaryKnobImage() const noexcept;
     const juce::Image& getVerticalFaderCapImage() const noexcept;
     const juce::Image& getHorizontalFaderCapImage() const noexcept;
@@ -44,6 +45,7 @@ private:
     juce::Image panelTextureDark;
     juce::Image panelTextureLight;
     juce::Image hardwareButtonImage;
+    juce::Image hardwareButtonSmallImage;
     juce::Image rotaryKnobImage;
     juce::Image verticalFaderCapImage;
     juce::Image horizontalFaderCapImage;
