@@ -1,4 +1,4 @@
-name: Build Windows VST3 Plugin
+name: Build Windows VST3 Plugin # grouped arranger status layout
 
 on:
   push:
