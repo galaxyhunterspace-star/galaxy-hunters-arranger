@@ -90,6 +90,10 @@ private:
         juce::TextButton scanNowBtn{"SCAN NOW"};
         juce::TextButton scanNewBtn{"SCAN NEW VSTi"};
         juce::TextButton closeBtn{"CLOSE"};
+        juce::Label licenseTitle{"licenseTitle", "PRODUCT ACTIVATION"};
+        juce::TextEditor licenseCodeInput;
+        juce::TextButton activateLicenseBtn{"ACTIVATE"};
+        juce::Label licenseStatusLabel{"licenseStatus", ""};
 
         class StringListModel : public juce::ListBoxModel {
         public:
