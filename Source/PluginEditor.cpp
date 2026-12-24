@@ -295,8 +295,10 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
     const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
         || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
-    const float top = volumeFader ? static_cast<float>(y) : static_cast<float>(y + 7);
-    const float bottom = volumeFader ? static_cast<float>(y + height) : static_cast<float>(y + height - 7);
+    const float top = volumeFader ? 1.0f : static_cast<float>(y + 7);
+    const float bottom = volumeFader
+        ? static_cast<float>(juce::jmax(2, slider.getHeight() - 1))
+        : static_cast<float>(y + height - 7);
     const float trackW = volumeFader ? 5.0f : (pitch ? 12.0f : 10.0f);
 
     g.setColour(palette.wheelInset);
@@ -325,7 +327,13 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
         : 224.0f / 384.0f;
     const float capH = baseCapW * capAspect;
-    const float capPosition = juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, sliderPos);
+    const float propPos = volumeFader
+        ? static_cast<float>(slider.valueToProportionOfLength(slider.getValue()))
+        : 0.0f;
+    const float mappedSliderPos = volumeFader
+        ? ((bottom - capH * 0.5f) - propPos * ((bottom - top) - capH))
+        : sliderPos;
+    const float capPosition = juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, mappedSliderPos);
     const juce::Rectangle<float> cap(cx - capW * 0.5f, capPosition - capH * 0.5f, capW, capH);
     g.setOpacity(1.0f);
     if (capImage.isValid())
@@ -344,13 +352,7 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const float captionHeight = textButton != nullptr ? getButtonCaptionBandHeight(*textButton) : 0.0f;
     const auto captionBounds = bounds.removeFromTop(captionHeight);
     const auto r = bounds;
-    if (!captionBounds.isEmpty()) {
-        g.setColour(palette.panelHeader);
-        g.fillRect(captionBounds);
-        g.setColour(palette.panelEdge.withAlpha(0.62f));
-        g.drawLine(captionBounds.getX() + 2.0f, captionBounds.getBottom(),
-                   captionBounds.getRight() - 2.0f, captionBounds.getBottom(), 0.7f);
-    }
+    // Keep text labels clean directly above the hardware button without brown background bands.
 
     const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
     const auto& buttonImage = useSmallButton ? getHardwareButtonSmallImage() : getHardwareButtonImage();
@@ -982,18 +984,7 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
     const float whiteWidth = area.getWidth() / whiteKeyCount, blackWidth = whiteWidth * 0.58f, blackHeight = area.getHeight() * 0.62f;
     static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
     static constexpr bool hasBlackAfterWhite[7] = { true, true, false, true, true, true, false };
-    const juce::Colour layerColours[3] = { juce::Colour(0xfff59e0b), juce::Colour(0xff34d399), juce::Colour(0xffa78bfa) };
-    auto drawLayerIndicators = [&](juce::Rectangle<float> key, int note) {
-        if (note < layerChordSplit) {
-            g.setColour(skinAccent().withAlpha(0.18f)); g.fillRect(key.reduced(1.0f, 1.0f)); return;
-        }
-        for (int layer = 0; layer < 3; ++layer)
-            if (note >= layerLow[static_cast<size_t>(layer)] && note <= layerHigh[static_cast<size_t>(layer)]) {
-                g.setColour(layerColours[layer]);
-                g.fillRect(key.getX() + 1.0f, key.getBottom() - (layer + 1) * 2.0f - 1.0f,
-                           juce::jmax(1.0f, key.getWidth() - 2.0f), 2.0f);
-            }
-    };
+    // Zone range indicators are shown strictly in SplitPointMarker above the keyboard.
 
     for (int i = 0; i < whiteKeyCount; ++i) {
         const int note = juce::jlimit(21, 108, firstNote + (i / 7) * 12 + whiteSemitones[i % 7]);
@@ -1002,7 +993,6 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         g.setColour(pressed ? juce::Colour(0xffffb35c) : juce::Colour(0xfff0f0eb));
         g.fillRect(key.reduced(0.5f, 0.0f));
         if (!pressed) {
-            drawLayerIndicators(key, note);
             g.setColour(juce::Colour(0xffaab4bf).withAlpha(0.65f));
             g.drawRect(key.reduced(1.0f, 0.5f), 1.0f);
         }
@@ -1023,7 +1013,6 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         g.setColour(pressed ? skinAccent() : juce::Colour(0xff17191d));
         g.fillRoundedRectangle(key, 2.0f);
         if (!pressed) {
-            drawLayerIndicators(key, note);
             g.setColour(juce::Colour(0xff56616d));
             g.drawRoundedRectangle(key, 1.8f, 1.0f);
         }
@@ -4163,26 +4152,28 @@ void GalaxyHunterOneEditor::timerCallback() {
                 rms = std::sqrt(rms * rms + secRms * secRms);
             }
         }
-        // Wider range plus RMS measurement keeps hot bass patches from
-        // crowding the top LEDs at the first fader increment.
-        const float db = rms > 0.000001f ? 20.0f * std::log10(rms) : -90.0f;
-        // Fourteen green/yellow segments cover -60..0 dBFS. The two red
-        // segments are reserved strictly for levels above 0 dBFS.
+        // Calibrated console scale (-48..0+ dBFS) so fader moves visibly change LED level:
+        // 1..8 green (-48..-18 dBFS), 9..14 yellow (-18..-3 dBFS), 15..16 red (>-3 dBFS).
+        const float db = rms > 0.00001f ? 20.0f * std::log10(rms) : -90.0f;
         float targetSegments = 0.0f;
-        if (db > -60.0f) {
-            if (db <= 0.0f)
-                targetSegments = 14.0f * ((db + 60.0f) / 60.0f);
+        if (db > -48.0f) {
+            if (db <= -18.0f)
+                targetSegments = 8.0f * ((db + 48.0f) / 30.0f);
+            else if (db <= -3.0f)
+                targetSegments = 8.0f + 6.0f * ((db + 18.0f) / 15.0f);
+            else if (db <= 0.0f)
+                targetSegments = 14.0f + ((db + 3.0f) / 3.0f);
             else
-                targetSegments = 14.0f + juce::jlimit(0.0f, 2.0f, db / 3.0f);
+                targetSegments = 15.0f + juce::jlimit(0.0f, 1.0f, db / 3.0f);
         }
         const float targetLevel = juce::jlimit(0.0f, 1.0f, targetSegments / 16.0f);
-        // Smooth both directions: approximately 100 ms attack and 350 ms release
-        // at the 15 Hz UI refresh rate.
         float& displayedLevel = meterPeakHold[static_cast<size_t>(trk)];
-        const float response = targetLevel > displayedLevel ? 0.45f : 0.16f;
+        const float response = targetLevel > displayedLevel ? 0.65f : 0.22f;
         displayedLevel += (targetLevel - displayedLevel) * response;
-        // Red LEDs are a live over-0 dB indication, not a lingering peak-hold state.
-        if (db > 0.0f)
+        if (displayedLevel < 0.005f && targetLevel == 0.0f)
+            displayedLevel = 0.0f;
+        // Red LEDs are reserved for hot/clipping levels above -3 dBFS.
+        if (db > -3.0f)
             displayedLevel = juce::jmax(displayedLevel, 14.001f / 16.0f);
         else
             displayedLevel = juce::jmin(displayedLevel, 14.0f / 16.0f);
@@ -4331,7 +4322,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("SELECT STYLE", 268, 130, 80, 24, juce::Justification::centredRight);
+    g.drawText("SELECT STYLE", 308, 132, 80, 18, juce::Justification::centredRight);
 
     const char* groupNames[5] = {"INTRO", "MAIN", "FILL", "BREAK", "ENDING"};
     const float groupGap = 4.0f;
@@ -4419,12 +4410,12 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             g.setFont(juce::Font(juce::FontOptions(caption.length()>14?6.0f:7.2f).withStyle("Bold")));
             g.drawText(caption, tag.toNearestInt().reduced(3, 0), juce::Justification::centredLeft);
         };
-        drawParameterTag("CHANNEL", 112);
-        drawParameterTag("PATCH", 130);
-        drawParameterTag("SOLO / MUTE", 150, 19);
-        drawParameterTag("PANORAMA", 335);
-        drawParameterTag("TRANSPOSE BY OCTAVE", 367);
-        drawParameterTag("INSTRUMENT", 388);
+        drawParameterTag("CHANNEL", 112, 18);
+        drawParameterTag("PATCH", 131, 16);
+        drawParameterTag("SOLO / MUTE", 149, 27);
+        drawParameterTag("PANORAMA", 333, 32);
+        drawParameterTag("TRANSPOSE BY OCTAVE", 367, 19);
+        drawParameterTag("INSTRUMENT", 388, 19);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
         g.setColour(palette.primaryText);
         g.drawText("ARRANGER TRACKS", static_cast<int>(trackStartX), 74, static_cast<int>(arrangerWidth), 20, juce::Justification::left);
@@ -4506,12 +4497,12 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f;
     const float oy = (getHeight() - 704.0f * scaleY) * 0.5f;
     g.addTransform(juce::AffineTransform(scaleX,0.0f,ox,0.0f,scaleY,oy));
-    const std::pair<float,float> mixerRows[]={{112,16},{130,16},{150,19},{335,20},{367,20},{388,18},{407,38}};
+    const std::pair<float,float> mixerRows[]={{112,18},{131,16},{149,27},{333,32},{367,19},{388,19},{408,37}};
     for(size_t r=0;r<7;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
     // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 78, 419, 112, 12, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 294, 414, 76, 12, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
@@ -4698,7 +4689,7 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(78.0f, 388.0f, 112.0f, 28.0f));
+    dawSyncButton.setBounds(toScreen(304.0f, 391.0f, 56.0f, 20.0f));
     tempoSlider.setBounds(toScreen(382.0f, 389.0f, 40.0f, 24.0f));
     tempoUpButton.setBounds(toScreen(424.0f, 389.0f, 20.0f, 13.0f));
     tempoDownButton.setBounds(toScreen(424.0f, 404.0f, 20.0f, 13.0f));
@@ -4711,7 +4702,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
-    loadStyBtn.setBounds(toScreen(352.0f, 130.0f, 86.0f, 24.0f));
+    loadStyBtn.setBounds(toScreen(392.0f, 132.0f, 44.0f, 18.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 18.0f, topH = 32.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
@@ -4797,7 +4788,7 @@ void GalaxyHunterOneEditor::resized() {
             volSliders[i].setTooltip("Solo layer volume");
         }
         // Match the Volume fader's top edge and 133 px height to its LED ladder.
-        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 77.0f, colW - 19.0f, 133.0f));
+        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 133.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         const float pan = static_cast<float>(panSliders[i].getValue());
@@ -4839,7 +4830,7 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(478.0f, 417.0f, 82.0f, 18.0f));
+    styleEditorLabel.setBounds(toScreen(479.0f, 408.0f, 78.0f, 37.0f));
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
     // increases key width instead of extending past MIDI 108 and duplicating notes.

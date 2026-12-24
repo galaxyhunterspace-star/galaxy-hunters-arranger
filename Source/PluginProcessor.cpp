@@ -2461,25 +2461,32 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             }
         }
 
-        double sumSquares = 0.0;
-        int measuredSamples = 0;
-        for (int ch = 0; ch < juce::jmin(2, buffer.getNumChannels()); ++ch) {
+        const int numCh = juce::jmin(2, buffer.getNumChannels());
+        float maxChannelRms = 0.0f;
+        for (int ch = 0; ch < numCh; ++ch) {
             const float* src = trackBuf.getReadPointer(ch);
             float* dst = buffer.getWritePointer(ch);
+            const float channelPan = (ch == 0 ? leftPanGain : rightPanGain);
+            double chSumSquares = 0.0;
             for (int s = 0; s < numSamples; ++s) {
-                const float channelPan = (ch == 0 ? leftPanGain : rightPanGain);
                 const float outSample = audible ? (src[s] * vol * channelPan) : 0.0f;
                 dst[s] += outSample;
-                sumSquares += static_cast<double>(outSample) * static_cast<double>(outSample);
-                ++measuredSamples;
+                chSumSquares += static_cast<double>(outSample) * static_cast<double>(outSample);
+            }
+            if (numSamples > 0 && audible) {
+                const float chRms = static_cast<float>(std::sqrt(chSumSquares / static_cast<double>(numSamples)));
+                maxChannelRms = juce::jmax(maxChannelRms, chRms);
             }
         }
-        // Post-fader block RMS prevents one isolated bass transient from
-        // driving the channel LED ladder to full scale.
-        const float rms = measuredSamples > 0
-            ? static_cast<float>(std::sqrt(sumSquares / static_cast<double>(measuredSamples)))
-            : 0.0f;
-        tracks[i].outputLevel.store(rms);
+        // Calibrated post-fader max-channel RMS with inter-block decay so hard-panned
+        // tracks read accurately and fast drum/piano transients are not skipped at 15 Hz.
+        if (!audible) {
+            tracks[i].outputLevel.store(0.0f);
+        } else {
+            const float prev = tracks[i].outputLevel.load();
+            const float held = (maxChannelRms >= prev) ? maxChannelRms : (prev * 0.88f);
+            tracks[i].outputLevel.store(held < 0.00001f ? 0.0f : held);
+        }
     }
 
     if (styleRecordCountingIn.load()) {
