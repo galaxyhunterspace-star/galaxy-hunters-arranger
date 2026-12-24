@@ -1718,7 +1718,7 @@ void GalaxyHunterOneProcessor::loadLicenseState() {
             if (item->hasTagName("Code"))
                 consumedLicenseCodes.addIfNotAlreadyThere(item->getStringAttribute("value").toUpperCase());
     const bool master = activeLicenseCode == "GH-MASTER-ALWAYS-2026";
-    const bool userKey = validCodes.contains(activeLicenseCode);
+    const bool userKey = consumedLicenseCodes.contains(activeLicenseCode);
     licenseValid.store(master || (userKey && consumedLicenseCodes.contains(activeLicenseCode)));
 }
 
