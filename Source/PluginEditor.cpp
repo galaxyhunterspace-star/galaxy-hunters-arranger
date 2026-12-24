@@ -596,18 +596,34 @@ void VstiStatusWindow::Content::paint(juce::Graphics& g) {
     g.drawText("HOSTED VSTi MEMORY STATUS", 18, 12, getWidth() - 36, 25, juce::Justification::centredLeft);
     g.setFont(juce::Font(juce::FontOptions(10.5f)));
     g.setColour(palette.secondaryText);
-    g.drawText("Live view of all 24 track slots. Loaded means the VSTi instance currently exists in memory.",
+    g.drawText("16 MIDI arranger tracks + 3 Live Layer zones. Loaded means the VSTi instance currently exists in memory.",
                18, 39, getWidth() - 36, 20, juce::Justification::centredLeft);
     const float margin = 18.0f, gap = 14.0f, top = 72.0f;
     const float columnWidth = (bounds.getWidth() - margin * 2.0f - gap) * 0.5f;
-    const float rowHeight = juce::jmax(27.0f, (bounds.getHeight() - top - 18.0f) / 12.0f);
-    for (int track = 0; track < 24; ++track) {
-        const int column = track / 12, row = track % 12;
+    const float rowHeight = juce::jmax(27.0f, (bounds.getHeight() - top - 18.0f) / 10.0f);
+    for (int displayRow = 0; displayRow < 19; ++displayRow) {
+        const int column = displayRow / 10, row = displayRow % 10;
         const float x = margin + column * (columnWidth + gap), y = top + row * rowHeight;
         const auto rowBounds = juce::Rectangle<float>(x, y, columnWidth, rowHeight - 4.0f);
-        const bool loading = processor.isPluginLoadingForTrack(track);
-        const bool loaded = processor.isPluginLoadedForTrack(track);
-        const auto& assignedName = processor.tracks[static_cast<size_t>(track)].hostedPluginName;
+
+        int trackIndex = 0;
+        juce::String trackName;
+        if (displayRow < 16) {
+            trackIndex = displayRow + 8;
+            trackName = getTrackName ? getTrackName(trackIndex)
+                                     : juce::String("MIDI CH ") + juce::String(displayRow + 1);
+        } else {
+            const int zone = displayRow - 16;
+            trackIndex = juce::jlimit(0, 7, processor.soloZoneTrack[static_cast<size_t>(zone)].load());
+            const bool zoneEnabled = processor.soloLayerEnabled[static_cast<size_t>(zone)].load();
+            trackName = "LIVE LAYER " + juce::String(zone + 1)
+                      + "  -  SLOT " + juce::String(trackIndex + 1)
+                      + (zoneEnabled ? "  -  ACTIVE" : "  -  DISABLED");
+        }
+
+        const bool loading = processor.isPluginLoadingForTrack(trackIndex);
+        const bool loaded = processor.isPluginLoadedForTrack(trackIndex);
+        const auto& assignedName = processor.tracks[static_cast<size_t>(trackIndex)].hostedPluginName;
         const bool isInternal = assignedName == "INT";
         juce::String status;
         juce::Colour statusColour;
@@ -617,7 +633,6 @@ void VstiStatusWindow::Content::paint(juce::Graphics& g) {
         else { status = "UNLOADED"; statusColour = juce::Colour(0xfff59e0b); }
         g.setColour(palette.cardTop); g.fillRoundedRectangle(rowBounds, 5.0f);
         g.setColour(palette.cardEdge); g.drawRoundedRectangle(rowBounds, 5.0f, 1.0f);
-        const juce::String trackName = getTrackName ? getTrackName(track) : juce::String("TRACK ") + juce::String(track + 1);
         g.setColour(palette.primaryText);
         g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
         g.drawText(trackName, rowBounds.getX() + 8.0f, rowBounds.getY() + 3.0f,
@@ -2786,7 +2801,7 @@ setResizable(true, true);
     styleEditorLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(styleEditorLabel);
 
-    showVstiStatusBtn.setTooltip("Show live loaded / unloaded / built-in VSTi status for all 24 track slots");
+    showVstiStatusBtn.setTooltip("Show VSTi status for 16 MIDI arranger tracks and 3 Live Layer zones");
     showVstiStatusBtn.onClick = [this]() {
         if (vstiStatusWindow == nullptr) {
             vstiStatusWindow = std::make_unique<VstiStatusWindow>(processor, paLookAndFeel,
