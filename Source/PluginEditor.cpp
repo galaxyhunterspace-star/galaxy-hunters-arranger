@@ -4637,55 +4637,67 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
             visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
     }
 
-    // Four dedicated rows: INTRO, MAIN, FILL IN, then ENDING + BREAK.
-    // Keep the original virtual coordinate system so all controls scale together.
-    struct RowLayout {
-        std::array<SectionType, 5> sections;
+    // Four vertical control columns. Each column keeps its section buttons and
+    // its transport/mode button on the same vertical axis.
+    struct ColumnLayout {
+        std::array<SectionType, 4> sections;
+        std::array<const char*, 4> captions;
         int count;
-        float y;
-        float width;
+        juce::TextButton* actionButton;
     };
-    const std::array<RowLayout, 4> rows{{
-        {{{SectionType::Intro1, SectionType::Intro2, SectionType::Intro3,
-           SectionType::Intro1, SectionType::Intro1}}, 3, 226.0f, 88.0f},
-        {{{SectionType::MainA, SectionType::MainB, SectionType::MainC,
-           SectionType::MainD, SectionType::MainA}}, 4, 252.0f, 66.0f},
-        {{{SectionType::FillA, SectionType::FillB, SectionType::FillC,
-           SectionType::FillD, SectionType::FillA}}, 4, 278.0f, 66.0f},
-        {{{SectionType::Outro1, SectionType::Outro2, SectionType::Outro3,
-           SectionType::Outro4, SectionType::Break}}, 5, 304.0f, 66.0f}
+    const std::array<ColumnLayout, 4> columns{{
+        {{{SectionType::Intro1, SectionType::MainA, SectionType::FillA, SectionType::Outro1}},
+         {{"INTRO A", "MAIN A", "FILL A", "ENDING 1"}}, 4, &startStopBtn},
+        {{{SectionType::Intro2, SectionType::MainB, SectionType::FillB, SectionType::Outro2}},
+         {{"INTRO B", "MAIN B", "FILL B", "ENDING 2"}}, 4, &panicBtn},
+        {{{SectionType::Intro3, SectionType::MainC, SectionType::FillC, SectionType::Outro3}},
+         {{"INTRO C", "MAIN C", "FILL C", "ENDING 3"}}, 4, &chordModeButton},
+        {{{SectionType::MainD, SectionType::FillD, SectionType::Break, SectionType::Break}},
+         {{"MAIN D", "FILL D", "D BREAK", ""}}, 3, &startModeButton}
     }};
 
-    const float gapX = 4.0f;
+    const float columnX = 78.0f;
+    const float columnWidth = 84.0f;
+    const float columnGap = 8.0f;
+    const float firstY = 226.0f;
     const float tileHeight = 24.0f;
+    const float rowGap = 4.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
 
     int tileSlot = 0;
-    for (const auto& row : rows) {
-        for (int slot = 0; slot < row.count; ++slot) {
-            const auto section = row.sections[static_cast<size_t>(slot)];
+    for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex) {
+        const auto& column = columns[columnIndex];
+        const float x = columnX + static_cast<float>(columnIndex) * (columnWidth + columnGap);
+        for (int row = 0; row < column.count; ++row) {
+            const auto section = column.sections[static_cast<size_t>(row)];
             const int index = static_cast<int>(section);
-            const float tileX = 78.0f + slot * (row.width + gapX);
-            partTiles[static_cast<size_t>(tileSlot++)] =
-                { tileX, row.y, row.width, tileHeight };
+            const float y = firstY + static_cast<float>(row) * (tileHeight + rowGap);
+            partTiles[static_cast<size_t>(tileSlot++)] = { x, y, columnWidth, tileHeight };
+
             auto& button = sectionButtons[static_cast<size_t>(index)];
-            const auto fullName = getSectionName(section);
             const bool available = processor.styleParser.hasSection(section);
             button.setVisible(available);
-            button.setButtonText(fullName.toUpperCase());
-            button.setTooltip("Play " + fullName);
+            button.setButtonText(column.captions[static_cast<size_t>(row)]);
+            button.setTooltip("Play " + getSectionName(section));
             button.setBounds(
-                juce::roundToInt(offsetX + tileX * scale),
-                juce::roundToInt(offsetY + row.y * scale),
-                juce::jmax(1, juce::roundToInt(row.width * scale)),
+                juce::roundToInt(offsetX + x * scale),
+                juce::roundToInt(offsetY + y * scale),
+                juce::jmax(1, juce::roundToInt(columnWidth * scale)),
                 juce::jmax(1, juce::roundToInt(tileHeight * scale)));
             button.getProperties().set("activeSection",
                 static_cast<int>(processor.currentSection) == index);
         }
-    }
 
+        // The action button is directly below the section buttons in its column.
+        const float actionY = firstY + static_cast<float>(column.count) * (tileHeight + rowGap);
+        column.actionButton->setBounds(
+            juce::roundToInt(offsetX + x * scale),
+            juce::roundToInt(offsetY + actionY * scale),
+            juce::jmax(1, juce::roundToInt(columnWidth * scale)),
+            juce::jmax(1, juce::roundToInt(tileHeight * scale)));
+    }
 }
 
 void GalaxyHunterOneEditor::resized() {
@@ -4727,10 +4739,8 @@ void GalaxyHunterOneEditor::resized() {
     // Dynamic section buttons are positioned and shown by rebuildVisibleSectionTiles().
 
     breakBtnRect = {};
-    startStopBtn.setBounds(toScreen(78.0f, 338.0f, 88.0f, 28.0f));
-    panicBtn.setBounds(toScreen(171.0f, 338.0f, 66.0f, 28.0f));
-    chordModeButton.setBounds(toScreen(242.0f, 338.0f, 92.0f, 28.0f));
-    startModeButton.setBounds(toScreen(339.0f, 338.0f, 105.0f, 28.0f));
+    // START/STOP, MIDI PANIC, CHORD MODE and START MODE are placed by
+    // rebuildVisibleSectionTiles() as the final item in their own columns.
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
