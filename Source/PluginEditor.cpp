@@ -2206,7 +2206,7 @@ private:
             };
             removeSectionButton.onClick = [this]() {
                 auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
-                s.present = false; s.events.clear(); s.trackLoopBars.fill(0);
+                s.present = false; s.events.clear(); s.trackLoopBars.fill(1);
                 refreshList(false); refreshSectionLength(); markChanged();
             };
             addTrackButton.onClick = [this]() {
@@ -2862,8 +2862,8 @@ GalaxyHunterOneEditor::GalaxyHunterOneEditor(GalaxyHunterOneProcessor& p)
 setResizable(true, true);
     setResizeLimits(760, 334, 10000, 4400);
 
-    // Open at the requested compact arranger size; the virtual layout scales proportionally.
-    setSize(960, 416);
+    // Open at twice the previous standard size; all controls use the same proportional layout scale.
+    setSize(1920, 832);
     setWantsKeyboardFocus(true);
     addKeyListener(this);
     addMouseListener(this, true);
@@ -4603,11 +4603,11 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
 void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const auto& palette = themePalette();
-    const float scaleX = getWidth() / 1600.0f;
-    const float scaleY = getHeight() / 704.0f;
-    const float ox = (getWidth() - 1600.0f * scaleX) * 0.5f;
-    const float oy = (getHeight() - 704.0f * scaleY) * 0.5f;
-    g.addTransform(juce::AffineTransform(scaleX,0.0f,ox,0.0f,scaleY,oy));
+    const float virtualHeight = 704.0f;
+    const float uniformScale = juce::jmin(getWidth() / 1600.0f, getHeight() / virtualHeight);
+    const float ox = (getWidth() - 1600.0f * uniformScale) * 0.5f;
+    const float oy = (getHeight() - virtualHeight * uniformScale) * 0.5f;
+    g.addTransform(juce::AffineTransform(uniformScale, 0.0f, ox, 0.0f, uniformScale, oy));
     const std::pair<float,float> mixerRows[]={{112,18},{131,16},{149,27},{333,32},{367,19},{388,19},{408,37}};
     for(size_t r=0;r<7;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
     // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.

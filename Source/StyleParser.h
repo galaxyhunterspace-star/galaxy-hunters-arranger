@@ -32,7 +32,7 @@ struct StyleEvent {
 struct StyleSectionData {
     int lengthBars = 1;
     // 0 follows the section length; positive values define an independent MIDI-channel loop.
-    std::array<int, 16> trackLoopBars{};
+    std::array<int, 16> trackLoopBars{{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}};
     bool present = false; // true when the source style explicitly contains this section marker
     std::vector<StyleEvent> events;
 };
@@ -306,7 +306,7 @@ private:
         for (auto& s : sections) {
             s.events.clear();
             s.lengthBars = 1;
-            s.trackLoopBars.fill(0);
+            s.trackLoopBars.fill(1);
             s.present = false;
         }
         tempoBPM = 120.0; timeSigNum = 4; timeSigDen = 4;

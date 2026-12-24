@@ -2758,10 +2758,10 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
                 auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
                 section.lengthBars = juce::jlimit(1, 255, child->getIntAttribute("lengthBars", 1));
                 section.present = child->getIntAttribute("present", 0) != 0;
-                section.trackLoopBars.fill(0);
+                section.trackLoopBars.fill(1);
                 for (int channel = 0; channel < 16; ++channel)
                     section.trackLoopBars[static_cast<size_t>(channel)] = juce::jlimit(0, 8,
-                        child->getIntAttribute("trackLoopBars" + juce::String(channel), 0));
+                        child->getIntAttribute("trackLoopBars" + juce::String(channel), 1));
                 section.events.clear();
                 for (auto* note = child->getFirstChildElement(); note != nullptr; note = note->getNextElement()) {
                     if (!note->hasTagName("Note")) continue;
