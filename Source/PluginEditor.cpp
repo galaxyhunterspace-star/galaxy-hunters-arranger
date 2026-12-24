@@ -1705,7 +1705,22 @@ private:
             trackBox.onChange = [this]() {
                 proc.stopStylePlayback();
                 stopRecordButton.setToggleState(false, juce::dontSendNotification);
-                refreshList(true); refreshProgram();
+                refreshList(true); refreshProgram(); refreshTrackLoopBox(); refreshPianoRollSize();
+            };
+
+            addAndMakeVisible(loopLabel); loopLabel.setText("LOOP", juce::dontSendNotification);
+            addAndMakeVisible(trackLoopBox);
+            trackLoopBox.addItem("SECTION", 1);
+            for (int bars = 1; bars <= 8; ++bars)
+                trackLoopBox.addItem(juce::String(bars) + (bars == 1 ? " BAR" : " BARS"), bars + 1);
+            trackLoopBox.setTooltip("Independent loop length for this MIDI track; SECTION follows the section length.");
+            trackLoopBox.onChange = [this]() {
+                auto& section = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
+                const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+                section.trackLoopBars[static_cast<size_t>(channel - 1)] =
+                    trackLoopBox.getSelectedId() <= 1 ? 0 : juce::jlimit(1, 8, trackLoopBox.getSelectedId() - 1);
+                refreshPianoRollSize();
+                markChanged();
             };
 
             addAndMakeVisible(programLabel); programLabel.setText("GM PROGRAM", juce::dontSendNotification);
@@ -1942,7 +1957,7 @@ private:
                 const auto selected = pianoRoll.getSelectedEvents();
                 const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
                 const double interval = selectedQuantizeInterval();
-                const double maxBeat = proc.styleParser.sections[static_cast<size_t>(selectedSection())].lengthBars
+                const double maxBeat = selectedTrackLoopBars()
                     * static_cast<double>(proc.styleParser.timeSigNum) * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
                 bool edited = false;
                 for (const int index : selected) {
@@ -1962,7 +1977,7 @@ private:
                 const auto selected = pianoRoll.getSelectedEvents();
                 const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
                 const double interval = selectedQuantizeInterval();
-                const double maxBeat = proc.styleParser.sections[static_cast<size_t>(selectedSection())].lengthBars
+                const double maxBeat = selectedTrackLoopBars()
                     * static_cast<double>(proc.styleParser.timeSigNum) * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
                 bool edited = false;
                 for (const int index : selected) {
@@ -2074,6 +2089,8 @@ private:
                         for (const auto& event : source.events)
                             if (event.midiChannel == currentChannel)
                                 destination.events.push_back(event);
+                        destination.trackLoopBars[static_cast<size_t>(currentChannel - 1)] =
+                            source.trackLoopBars[static_cast<size_t>(currentChannel - 1)];
                         destination.present = destination.present || source.present;
                     }
                     copied = true;
@@ -2083,6 +2100,10 @@ private:
                     refreshList(true);
                     if (copyAllTracks)
                         refreshSectionLength();
+                    else {
+                        refreshTrackLoopBox();
+                        refreshPianoRollSize();
+                    }
                     markChanged();
                 }
                 grabKeyboardFocus();
@@ -2185,7 +2206,7 @@ private:
             };
             removeSectionButton.onClick = [this]() {
                 auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
-                s.present = false; s.events.clear();
+                s.present = false; s.events.clear(); s.trackLoopBars.fill(0);
                 refreshList(false); refreshSectionLength(); markChanged();
             };
             addTrackButton.onClick = [this]() {
@@ -2210,6 +2231,7 @@ private:
                     auto& events = section.events;
                     events.erase(std::remove_if(events.begin(), events.end(),
                         [ch](const StyleEvent& e) { return e.midiChannel == ch; }), events.end());
+                    section.trackLoopBars[static_cast<size_t>(ch - 1)] = 0;
                 }
                 proc.styleParser.channelPrograms[static_cast<size_t>(ch - 1)] = -1;
                 proc.styleParser.channelBankMsb[static_cast<size_t>(ch - 1)] = 0;
@@ -2223,6 +2245,10 @@ private:
                 e.midiChannel = juce::jlimit(1, 16, trackBox.getSelectedId());
                 e.trackIndex = e.midiChannel - 1;
                 e.beatOffset = s.events.empty() ? 0.0 : s.events.back().beatOffset + 0.5;
+                const double trackLoopBeats = selectedTrackLoopBars()
+                    * static_cast<double>(proc.styleParser.timeSigNum) * 4.0
+                    / juce::jmax(1, proc.styleParser.timeSigDen);
+                e.beatOffset = std::fmod(e.beatOffset, trackLoopBeats);
                 e.durationBeats = 0.5;
                 s.events.push_back(e);
                 refreshList(false);selectedEventIndex=(int)s.events.size()-1;
@@ -2288,7 +2314,8 @@ private:
             const int w = getWidth();
             sectionLabel.setBounds(18, 42, 75, 24); sectionBox.setBounds(96, 42, 150, 24);
             trackLabel.setBounds(264, 42, 145, 24); trackBox.setBounds(412, 42, 90, 24);
-            programLabel.setBounds(520, 42, 92, 24); programBox.setBounds(616, 42, 160, 24);
+            loopLabel.setBounds(516, 42, 42, 24); trackLoopBox.setBounds(558, 42, 82, 24);
+            programLabel.setBounds(650, 42, 70, 24); programBox.setBounds(722, 42, 160, 24);
             const int leftWidth = juce::jmax(450, w - 390);
             constexpr int velocityHeight = 88;
             const int viewportHeight = juce::jmax(180, getHeight() - 82 - 190 - 92 - velocityHeight - 8);
@@ -2399,7 +2426,9 @@ private:
             section.present = true;
             const double beatsPerBar = static_cast<double>(proc.styleParser.timeSigNum) * 4.0
                 / juce::jmax(1, proc.styleParser.timeSigDen);
-            const double loopBeats = juce::jmax(0.25, section.lengthBars * beatsPerBar);
+            const int configuredLoopBars = section.trackLoopBars[static_cast<size_t>(ch - 1)] > 0
+                ? section.trackLoopBars[static_cast<size_t>(ch - 1)] : juce::jmax(1, section.lengthBars);
+            const double loopBeats = juce::jmax(0.25, configuredLoopBars * beatsPerBar);
 
             // Keep the incoming beat absolute while recording, then fold every take
             // back into the selected section's loop. This lets later passes overdub
@@ -2543,7 +2572,8 @@ private:
             for (int section = 0; section < kStyleSectionCount; ++section) {
                 const auto& x = a.sections[static_cast<size_t>(section)];
                 const auto& y = b.sections[static_cast<size_t>(section)];
-                if (x.lengthBars != y.lengthBars || x.present != y.present || x.events.size() != y.events.size())
+                if (x.lengthBars != y.lengthBars || x.trackLoopBars != y.trackLoopBars
+                    || x.present != y.present || x.events.size() != y.events.size())
                     return false;
                 for (size_t i = 0; i < x.events.size(); ++i) {
                     const auto& p = x.events[i]; const auto& q = y.events[i];
@@ -2600,10 +2630,12 @@ private:
             const int ch = juce::jlimit(1, 16, trackBox.getSelectedId());
             const int program = proc.styleParser.channelPrograms[static_cast<size_t>(ch - 1)];
             programBox.setSelectedId(program >= 0 ? program + 1 : 1, juce::dontSendNotification);
+            refreshTrackLoopBox();
         }
         void refreshSectionLength() {
             const auto& s = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
             barsEditor.setText(juce::String(juce::jmax(1,s.lengthBars)),juce::dontSendNotification);
+            refreshTrackLoopBox();
             refreshPianoRollSize();
         }
         void applySectionLength() {
@@ -2612,8 +2644,13 @@ private:
             const double sectionBeats = s.lengthBars * static_cast<double>(proc.styleParser.timeSigNum)
                 * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
             for (auto& event : s.events) {
-                event.durationBeats = juce::jlimit(0.0625, sectionBeats, event.durationBeats);
-                event.beatOffset = juce::jlimit(0.0, juce::jmax(0.0, sectionBeats - event.durationBeats), event.beatOffset);
+                const int channelIndex = juce::jlimit(0, 15, event.midiChannel - 1);
+                const int trackBars = s.trackLoopBars[static_cast<size_t>(channelIndex)] > 0
+                    ? s.trackLoopBars[static_cast<size_t>(channelIndex)] : s.lengthBars;
+                const double trackBeats = static_cast<double>(trackBars) * proc.styleParser.timeSigNum
+                    * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
+                event.durationBeats = juce::jlimit(0.0625, trackBeats, event.durationBeats);
+                event.beatOffset = juce::jlimit(0.0, juce::jmax(0.0, trackBeats - event.durationBeats), event.beatOffset);
             }
         }
         void refreshList(bool selectFirst) {
@@ -2640,9 +2677,22 @@ private:
             timeSignatureBox.addItem(current, 1000);
             timeSignatureBox.setSelectedId(1000, juce::dontSendNotification);
         }
+        int selectedTrackLoopBars() const {
+            const auto& section = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
+            const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+            const int configured = section.trackLoopBars[static_cast<size_t>(channel - 1)];
+            return configured > 0 ? configured : juce::jmax(1, section.lengthBars);
+        }
+        void refreshTrackLoopBox() {
+            const auto& section = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
+            const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+            const int configured = section.trackLoopBars[static_cast<size_t>(channel - 1)];
+            trackLoopBox.setSelectedId(configured <= 0 ? 1 : juce::jlimit(2, 9, configured + 1),
+                juce::dontSendNotification);
+        }
         void refreshPianoRollSize(){
             pianoRoll.setSectionBarsAndSignature(
-                proc.styleParser.sections[(size_t)selectedSection()].lengthBars,
+                selectedTrackLoopBars(),
                 proc.styleParser.timeSigNum, proc.styleParser.timeSigDen);
         }
         void loadSelectedEvent(){
@@ -2659,7 +2709,7 @@ private:
             auto& events=section.events;
             if(selectedEventIndex<0||selectedEventIndex>=(int)events.size())return;
             auto& e=events[(size_t)selectedEventIndex];
-            const double sectionBeats=juce::jmax(1,section.lengthBars)
+            const double sectionBeats=juce::jmax(1,selectedTrackLoopBars())
                 * static_cast<double>(proc.styleParser.timeSigNum) * 4.0
                 / juce::jmax(1, proc.styleParser.timeSigDen);
             e.durationBeats=juce::jlimit(0.0625,sectionBeats,durationEditor.getText().getDoubleValue());
@@ -2677,7 +2727,7 @@ private:
             }
             e.midiChannel = juce::jlimit(1, 16, trackBox.getSelectedId());
             e.trackIndex = e.midiChannel - 1;
-            pianoRoll.setSectionBars(section.lengthBars);
+            pianoRoll.setSectionBars(selectedTrackLoopBars());
             pianoRoll.refresh();markChanged();
         }
         void openStyle() {
@@ -2738,8 +2788,8 @@ private:
 
         GalaxyHunterOneProcessor& proc;
         std::function<void()> changed;
-        juce::Label sectionLabel, trackLabel, programLabel;
-        juce::ComboBox sectionBox,trackBox,programBox;
+        juce::Label sectionLabel, trackLabel, loopLabel, programLabel;
+        juce::ComboBox sectionBox,trackBox,trackLoopBox,programBox;
         juce::TextButton pencilToolButton, eraserToolButton, selectToolButton;
         juce::TextButton zoomXOutButton, zoomXInButton, zoomYOutButton, zoomYInButton;
         PianoRoll pianoRoll;

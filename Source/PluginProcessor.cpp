@@ -2004,8 +2004,10 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             advanceSectionAtBarBoundary();
 
         const auto& sec = styleParser.sections[static_cast<size_t>(currentSection)];
-        const int effectiveBars = juce::jmax(1, sec.lengthBars);
-        const double loopBeats = static_cast<double>(effectiveBars * beatsPerBar);
+        int effectiveBars = juce::jmax(1, sec.lengthBars);
+        for (const int bars : sec.trackLoopBars)
+            effectiveBars = juce::jmax(effectiveBars, bars);
+        const double loopBeats = static_cast<double>(effectiveBars) * beatsPerBar;
 
         auto queueDueStyleNoteOffs = [&](double throughBeat) {
             auto it = scheduledStyleNoteOffs.begin();
@@ -2029,14 +2031,20 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                 if ((styleRecordArmed.load() || styleRecordActive.load() || styleRecordCountingIn.load())
                     && ev.midiChannel == styleRecordChannel.load())
                     continue;
-                const double evBeat = std::fmod(ev.beatOffset, loopBeats);
-                const double normEv = evBeat < 0.0 ? (evBeat + loopBeats) : evBeat;
-                if (normEv < sliceStart || normEv >= sliceEnd)
-                    continue;
-
                 const int styleChannel = juce::jlimit(0, 15, ev.midiChannel - 1);
                 const int trk = 8 + styleChannel;
+                const int channelBars = sec.trackLoopBars[static_cast<size_t>(styleChannel)] > 0
+                    ? sec.trackLoopBars[static_cast<size_t>(styleChannel)]
+                    : juce::jmax(1, sec.lengthBars);
+                const double trackLoopBeats = static_cast<double>(channelBars) * beatsPerBar;
+                const double rawEventBeat = std::fmod(ev.beatOffset, trackLoopBeats);
+                const double eventPhase = rawEventBeat < 0.0 ? rawEventBeat + trackLoopBeats : rawEventBeat;
                 const bool isChordPart = ev.midiChannel >= 12 && ev.midiChannel <= 14;
+
+                // Emit every repetition that falls inside this section slice.
+                for (double normEv = eventPhase; normEv < sliceEnd - 1.0e-10; normEv += trackLoopBeats) {
+                    if (normEv < sliceStart - 1.0e-10)
+                        continue;
 
                 // CHD1, CHD2 and PAD store chord rhythm, not the chord voicing.
                 // Treat simultaneous notes on one chord channel as one rhythmic hit.
@@ -2047,9 +2055,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     for (const auto& other : sec.events) {
                         if (other.midiChannel != ev.midiChannel)
                             continue;
-                        const double otherBeatRaw = std::fmod(other.beatOffset, loopBeats);
-                        const double otherBeat = otherBeatRaw < 0.0 ? otherBeatRaw + loopBeats : otherBeatRaw;
-                        if (std::abs(otherBeat - normEv) > 1.0e-8)
+                        const double otherBeatRaw = std::fmod(other.beatOffset, trackLoopBeats);
+                        const double otherBeat = otherBeatRaw < 0.0 ? otherBeatRaw + trackLoopBeats : otherBeatRaw;
+                        if (std::abs(otherBeat - eventPhase) > 1.0e-8)
                             continue;
                         if (&other != &ev && &other < &ev)
                             alreadyHandled = true;
@@ -2077,9 +2085,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     std::vector<int> sourceHitNotes;
                     for (const auto& sourceEvent : sec.events) {
                         if (sourceEvent.midiChannel != ev.midiChannel) continue;
-                        const double sourceBeatRaw = std::fmod(sourceEvent.beatOffset, loopBeats);
-                        const double sourceBeat = sourceBeatRaw < 0.0 ? sourceBeatRaw + loopBeats : sourceBeatRaw;
-                        if (std::abs(sourceBeat - normEv) <= 1.0e-8)
+                        const double sourceBeatRaw = std::fmod(sourceEvent.beatOffset, trackLoopBeats);
+                        const double sourceBeat = sourceBeatRaw < 0.0 ? sourceBeatRaw + trackLoopBeats : sourceBeatRaw;
+                        if (std::abs(sourceBeat - eventPhase) <= 1.0e-8)
                             sourceHitNotes.push_back(sourceEvent.noteNumber);
                     }
                     int sourceRegister = ev.noteNumber;
@@ -2155,6 +2163,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                 scheduledStyleNoteOffs.push_back({
                     eventBeat + juce::jmax(0.05, ev.durationBeats), trk, ev.midiChannel, note
                 });
+                }
             }
         };
 
@@ -2206,7 +2215,9 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         const auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
         const double beatsPerBar = juce::jmax(1.0,
             static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
-        const double loopBeats = juce::jmax(1.0, static_cast<double>(juce::jmax(1, section.lengthBars)) * beatsPerBar);
+        const int auditionLoopBars = section.trackLoopBars[static_cast<size_t>(channel - 1)] > 0
+            ? section.trackLoopBars[static_cast<size_t>(channel - 1)] : juce::jmax(1, section.lengthBars);
+        const double loopBeats = juce::jmax(1.0, static_cast<double>(auditionLoopBars) * beatsPerBar);
         const double previousBeat = stylePlaybackBeat;
         const double nextBeat = previousBeat + beatsPerSample * numSamples;
         auto queueBoundary = [&](double phase, const StyleEvent& event, bool noteOn) {
@@ -2605,6 +2616,9 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
         sectionNode->setAttribute("index", sectionIndex);
         sectionNode->setAttribute("lengthBars", section.lengthBars);
         sectionNode->setAttribute("present", section.present ? 1 : 0);
+        for (int channel = 0; channel < 16; ++channel)
+            sectionNode->setAttribute("trackLoopBars" + juce::String(channel),
+                section.trackLoopBars[static_cast<size_t>(channel)]);
         for (const auto& event : section.events) {
             auto* note = sectionNode->createNewChildElement("Note");
             note->setAttribute("beatOffset", event.beatOffset);
@@ -2744,6 +2758,10 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
                 auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
                 section.lengthBars = juce::jlimit(1, 255, child->getIntAttribute("lengthBars", 1));
                 section.present = child->getIntAttribute("present", 0) != 0;
+                section.trackLoopBars.fill(0);
+                for (int channel = 0; channel < 16; ++channel)
+                    section.trackLoopBars[static_cast<size_t>(channel)] = juce::jlimit(0, 8,
+                        child->getIntAttribute("trackLoopBars" + juce::String(channel), 0));
                 section.events.clear();
                 for (auto* note = child->getFirstChildElement(); note != nullptr; note = note->getNextElement()) {
                     if (!note->hasTagName("Note")) continue;

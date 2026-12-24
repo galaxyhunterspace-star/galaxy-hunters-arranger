@@ -31,6 +31,8 @@ struct StyleEvent {
 
 struct StyleSectionData {
     int lengthBars = 1;
+    // 0 follows the section length; positive values define an independent MIDI-channel loop.
+    std::array<int, 16> trackLoopBars{};
     bool present = false; // true when the source style explicitly contains this section marker
     std::vector<StyleEvent> events;
 };
@@ -182,17 +184,37 @@ public:
             includedSections.push_back(sectionIndex);
             addAt(juce::MidiMessage::textMetaEvent(0x06,
                 sectionDisplayName(static_cast<SectionType>(sectionIndex))), sectionStartTick);
-            double sectionEndBeats = static_cast<double>(juce::jmax(1, section.lengthBars)) * beatsPerBar;
+            int exportBars = juce::jmax(1, section.lengthBars);
+            for (const int bars : section.trackLoopBars)
+                exportBars = juce::jmax(exportBars, bars);
+            for (int channel = 0; channel < 16; ++channel) {
+                const int bars = section.trackLoopBars[static_cast<size_t>(channel)];
+                if (bars > 0)
+                    addAt(juce::MidiMessage::textMetaEvent(0x01,
+                        "GHLOOP:" + juce::String(sectionIndex) + ":" + juce::String(channel + 1)
+                            + ":" + juce::String(bars)), sectionStartTick);
+            }
+            double sectionEndBeats = static_cast<double>(exportBars) * beatsPerBar;
+            const double exportLengthBeats = sectionEndBeats;
             for (const auto& event : section.events) {
                 const int channel = juce::jlimit(1, 16, event.midiChannel);
+                const int channelIndex = channel - 1;
                 const int note = juce::jlimit(0, 127, event.noteNumber);
                 const int velocity = juce::jlimit(1, 127, event.velocity);
-                const double beat = juce::jmax(0.0, event.beatOffset);
+                const int trackBars = section.trackLoopBars[static_cast<size_t>(channelIndex)] > 0
+                    ? section.trackLoopBars[static_cast<size_t>(channelIndex)]
+                    : juce::jmax(1, section.lengthBars);
+                const double trackLoopBeats = static_cast<double>(trackBars) * beatsPerBar;
+                const double rawBeat = std::fmod(juce::jmax(0.0, event.beatOffset), trackLoopBeats);
+                const double phase = rawBeat < 0.0 ? rawBeat + trackLoopBeats : rawBeat;
                 const double duration = juce::jmax(0.01, event.durationBeats);
-                const double onTick = sectionStartTick + beat * ppq;
-                addAt(juce::MidiMessage::noteOn(channel, note, static_cast<juce::uint8>(velocity)), onTick);
-                addAt(juce::MidiMessage::noteOff(channel, note), onTick + duration * ppq);
-                sectionEndBeats = juce::jmax(sectionEndBeats, beat + duration);
+                // Yamaha style files use one shared section length, so expand shorter channel loops.
+                for (double beat = phase; beat < exportLengthBeats - 1.0e-9; beat += trackLoopBeats) {
+                    const double onTick = sectionStartTick + beat * ppq;
+                    addAt(juce::MidiMessage::noteOn(channel, note, static_cast<juce::uint8>(velocity)), onTick);
+                    addAt(juce::MidiMessage::noteOff(channel, note), onTick + duration * ppq);
+                }
+                sectionEndBeats = juce::jmax(sectionEndBeats, phase + duration);
             }
             sectionStartTick += std::ceil(sectionEndBeats / beatsPerBar) * beatsPerBar * ppq;
         }
@@ -281,7 +303,12 @@ private:
     struct SectionMarker { double tick = 0.0; int sectionIndex = -1; };
 
     void clear() {
-        for (auto& s : sections) { s.events.clear(); s.lengthBars = 1; s.present = false; }
+        for (auto& s : sections) {
+            s.events.clear();
+            s.lengthBars = 1;
+            s.trackLoopBars.fill(0);
+            s.present = false;
+        }
         tempoBPM = 120.0; timeSigNum = 4; timeSigDen = 4;
         channelPrograms.fill(-1);
         channelBankMsb.fill(0);
@@ -470,6 +497,19 @@ private:
                     if (metaType == 0x01 || metaType == 0x03 || metaType == 0x06 || metaType == 0x07) {
                         const auto label = msg.getTextFromTextMetaEvent().trim();
                         if (label.isNotEmpty() && !markerLabelsSeen.contains(label)) markerLabelsSeen.add(label);
+                        if (metaType == 0x01 && label.startsWith("GHLOOP:")) {
+                            juce::StringArray fields;
+                            fields.addTokens(label, ":", "");
+                            if (fields.size() == 4) {
+                                const int sectionIndex = fields[1].getIntValue();
+                                const int channel = fields[2].getIntValue();
+                                const int bars = fields[3].getIntValue();
+                                if (sectionIndex >= 0 && sectionIndex < kStyleSectionCount
+                                    && channel >= 1 && channel <= 16 && bars >= 1 && bars <= 8)
+                                    sections[static_cast<size_t>(sectionIndex)].trackLoopBars[static_cast<size_t>(channel - 1)] = bars;
+                            }
+                            continue;
+                        }
                         SectionType section;
                         bool ketronPlayable = false;
                         if (ketronMarkerFromLabel(label, section, ketronPlayable)) {
