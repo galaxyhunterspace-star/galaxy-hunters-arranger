@@ -560,7 +560,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     GalaxyHunterOneProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested)
     : processor(proc), ownerWindow(owner), scanCallback(std::move(onScanRequested))
 {
-    setSize(620, 510);
+    setSize(620, 570);
     vst3ListBox.setModel(&vst3Model);
     vst2ListBox.setModel(&vst2Model);
     addAndMakeVisible(addVst3Btn); addAndMakeVisible(removeVst3Btn); addAndMakeVisible(vst3ListBox);
@@ -585,6 +585,25 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     transparencySlider.setTooltip("Requested editor-window transparency. The DAW host and operating system must support alpha-composited plug-in windows.");
     transparencySlider.onValueChange = [this]() { processor.windowTransparencyPercent.store(juce::jlimit(0, 50, juce::roundToInt(transparencySlider.getValue()))); };
     addAndMakeVisible(transparencySlider);
+
+    licenseTitle.setColour(juce::Label::textColourId, skinAccent());
+    licenseTitle.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+    addAndMakeVisible(licenseTitle);
+    licenseCodeInput.setTextToShowWhenEmpty("Enter your Galaxy Hunter code", themePalette().mutedText);
+    licenseCodeInput.setInputRestrictions(24, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
+    addAndMakeVisible(licenseCodeInput);
+    addAndMakeVisible(activateLicenseBtn);
+    licenseStatusLabel.setColour(juce::Label::textColourId, processor.isLicenseValid() ? juce::Colour(0xff55dd88) : juce::Colour(0xffff6666));
+    licenseStatusLabel.setText(processor.getLicenseStatus(), juce::dontSendNotification);
+    licenseStatusLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    addAndMakeVisible(licenseStatusLabel);
+    activateLicenseBtn.onClick = [this]() {
+        const bool ok = processor.activateLicense(licenseCodeInput.getText());
+        licenseStatusLabel.setText(processor.getLicenseStatus(), juce::dontSendNotification);
+        licenseStatusLabel.setColour(juce::Label::textColourId, ok ? juce::Colour(0xff55dd88) : juce::Colour(0xffff6666));
+        licenseCodeInput.clear();
+    };
+
     addAndMakeVisible(scanNowBtn);
     addAndMakeVisible(scanNewBtn);
     addAndMakeVisible(closeBtn);
@@ -635,6 +654,8 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.drawRect(16, 222, 588, 120);
     g.setColour(themePalette().mutedText);
     g.drawText("0% = opaque   •   50% = maximum requested transparency", 16, 412, 588, 18, juce::Justification::left);
+    g.setColour(themePalette().panelEdge);
+    g.drawLine(16.0f, 448.0f, 604.0f, 448.0f, 1.0f);
 }
 
 void VstPathsOptionsWindow::ContentComponent::resized() {
@@ -643,9 +664,13 @@ void VstPathsOptionsWindow::ContentComponent::resized() {
     rememberPluginsBtn.setBounds(16, 382, 330, 26);
     transparencyLabel.setBounds(16, 418, 180, 24);
     transparencySlider.setBounds(198, 416, 406, 28);
-    scanNowBtn.setBounds(220, 466, 120, 30);
-    scanNewBtn.setBounds(348, 466, 150, 30);
-    closeBtn.setBounds(506, 466, 98, 30);
+    licenseTitle.setBounds(16, 452, 190, 22);
+    licenseCodeInput.setBounds(16, 476, 390, 28);
+    activateLicenseBtn.setBounds(414, 476, 190, 28);
+    licenseStatusLabel.setBounds(16, 506, 588, 20);
+    scanNowBtn.setBounds(220, 530, 120, 30);
+    scanNewBtn.setBounds(348, 530, 150, 30);
+    closeBtn.setBounds(506, 530, 98, 30);
 }
 
 void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
