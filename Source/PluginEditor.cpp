@@ -2733,8 +2733,8 @@ GalaxyHunterOneEditor::GalaxyHunterOneEditor(GalaxyHunterOneProcessor& p)
 setResizable(true, true);
     setResizeLimits(760, 334, 10000, 4400);
 
-    // Initial window is enlarged by a further 30% for a more readable first launch.
-    setSize(1482, 704);
+    // Open at the requested compact arranger size; the virtual layout scales proportionally.
+    setSize(960, 416);
     setWantsKeyboardFocus(true);
     addKeyListener(this);
     addMouseListener(this, true);
@@ -2961,7 +2961,6 @@ setResizable(true, true);
     addAndMakeVisible(showVstiStatusBtn);
 
     panicBtn.setTooltip("MIDI PANIC: stop playback, release stuck notes and reset sustain/controllers on all hosted instruments");
-    panicBtn.getProperties().set("redOutline", true);
     panicBtn.onClick = [this]() { processor.requestMidiPanic(); };
     addAndMakeVisible(panicBtn);
 
