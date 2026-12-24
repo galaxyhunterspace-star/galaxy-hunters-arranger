@@ -1081,7 +1081,7 @@ public:
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(false);
         setResizable(true, true);
-        setResizeLimits(1020, 820, 2200, 1600);
+        setResizeLimits(2040, 1640, 4400, 3200);
         setContentOwned(new Content(proc, initialChannel, initialSection, std::move(onChanged)), true);
         pinButton.setClickingTogglesState(true);
         pinButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1e293b));
@@ -1091,7 +1091,7 @@ public:
         pinButton.onClick = [this]() { setPinned(pinButton.getToggleState()); };
         addAndMakeVisible(pinButton);
         setPinned(true);
-        centreWithSize(1240, 920);
+        centreWithSize(2480, 1840);
         setVisible(true);
         toFront(true);
     }
@@ -2935,8 +2935,8 @@ GalaxyHunterOneEditor::GalaxyHunterOneEditor(GalaxyHunterOneProcessor& p)
 setResizable(true, true);
     setResizeLimits(760, 334, 10000, 4400);
 
-    // Open at twice the previous standard size; all controls use the same proportional layout scale.
-    setSize(1920, 832);
+    // Open at 70% of the previous standard size while preserving the original layout proportions.
+    setSize(1344, 582);
     setWantsKeyboardFocus(true);
     addKeyListener(this);
     addMouseListener(this, true);
