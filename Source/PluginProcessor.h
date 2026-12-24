@@ -129,6 +129,7 @@ public:
     std::array<std::atomic<int>, 3> soloLayerLow{{ std::atomic<int>{60}, std::atomic<int>{72}, std::atomic<int>{84} }};
     std::array<std::atomic<int>, 3> soloLayerHigh{{ std::atomic<int>{71}, std::atomic<int>{83}, std::atomic<int>{108} }};
     std::array<std::atomic<int>, 3> soloZoneTrack{{ std::atomic<int>{0}, std::atomic<int>{1}, std::atomic<int>{2} }};
+    std::array<std::atomic<int>, 3> soloZoneSecondaryTrack{{ std::atomic<int>{3}, std::atomic<int>{4}, std::atomic<int>{5} }};
     std::array<std::atomic<bool>, 3> soloLayerEnabled{{ std::atomic<bool>{true}, std::atomic<bool>{true}, std::atomic<bool>{true} }};
     std::atomic<int> liveInputTrack{0};
     std::atomic<bool> autoFillIn{true};

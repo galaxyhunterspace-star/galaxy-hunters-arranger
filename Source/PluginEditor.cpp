@@ -477,8 +477,12 @@ void ZoneRoutingWindow::Content::paint(juce::Graphics& g)
                    juce::Justification::centred);
         g.setColour(juce::Colour(0xffcbd5e1));
         g.setFont(juce::Font(juce::FontOptions(juce::jlimit(10.0f, 18.0f, getHeight() * 0.15f))));
-        g.drawText("T" + juce::String(trk + 1) + "  •  " + processor.tracks[trk].hostedPluginName,
-                   bounds.toNearestInt().reduced(3, 0), juce::Justification::centred, true);
+        const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(z)].load());
+        juce::String labelText = "T" + juce::String(trk + 1) + "  •  " + processor.tracks[trk].hostedPluginName;
+        if (secTrk != trk && processor.tracks[secTrk].hostedPluginName.isNotEmpty()
+            && !processor.tracks[secTrk].hostedPluginName.equalsIgnoreCase("INT"))
+            labelText += "  +  " + processor.tracks[secTrk].hostedPluginName;
+        g.drawText(labelText, bounds.toNearestInt().reduced(3, 0), juce::Justification::centred, true);
     }
 }
 
@@ -625,13 +629,13 @@ void VstiStatusWindow::Content::paint(juce::Graphics& g) {
     g.drawText("HOSTED VSTi MEMORY STATUS", 18, 12, getWidth() - 36, 25, juce::Justification::centredLeft);
     g.setFont(juce::Font(juce::FontOptions(10.5f)));
     g.setColour(palette.secondaryText);
-    g.drawText("16 MIDI arranger tracks + 3 Live Layer zones. Loaded means the VSTi instance currently exists in memory.",
+    g.drawText("16 MIDI arranger tracks + 3 Live Layer zones (2 VSTi slots each). Loaded means the VSTi instance currently exists in memory.",
                18, 39, getWidth() - 36, 20, juce::Justification::centredLeft);
     const float margin = 18.0f, gap = 14.0f, top = 72.0f;
     const float columnWidth = (bounds.getWidth() - margin * 2.0f - gap) * 0.5f;
-    const float rowHeight = juce::jmax(27.0f, (bounds.getHeight() - top - 18.0f) / 10.0f);
-    for (int displayRow = 0; displayRow < 19; ++displayRow) {
-        const int column = displayRow / 10, row = displayRow % 10;
+    const float rowHeight = juce::jmax(25.0f, (bounds.getHeight() - top - 18.0f) / 11.0f);
+    for (int displayRow = 0; displayRow < 22; ++displayRow) {
+        const int column = displayRow / 11, row = displayRow % 11;
         const float x = margin + column * (columnWidth + gap), y = top + row * rowHeight;
         const auto rowBounds = juce::Rectangle<float>(x, y, columnWidth, rowHeight - 4.0f);
 
@@ -642,10 +646,15 @@ void VstiStatusWindow::Content::paint(juce::Graphics& g) {
             trackName = getTrackName ? getTrackName(trackIndex)
                                      : juce::String("MIDI CH ") + juce::String(displayRow + 1);
         } else {
-            const int zone = displayRow - 16;
-            trackIndex = juce::jlimit(0, 7, processor.soloZoneTrack[static_cast<size_t>(zone)].load());
+            const int soloRow = displayRow - 16;
+            const int zone = soloRow / 2;
+            const bool isSecondary = (soloRow % 2) == 1;
+            trackIndex = juce::jlimit(0, 7, isSecondary
+                ? processor.soloZoneSecondaryTrack[static_cast<size_t>(zone)].load()
+                : processor.soloZoneTrack[static_cast<size_t>(zone)].load());
             const bool zoneEnabled = processor.soloLayerEnabled[static_cast<size_t>(zone)].load();
             trackName = "LIVE LAYER " + juce::String(zone + 1)
+                      + (isSecondary ? " (VSTi 2)" : " (VSTi 1)")
                       + "  -  SLOT " + juce::String(trackIndex + 1)
                       + (zoneEnabled ? "  -  ACTIVE" : "  -  DISABLED");
         }
@@ -2730,6 +2739,11 @@ GalaxyHunterOneEditor::GalaxyHunterOneEditor(GalaxyHunterOneProcessor& p)
           juce::DrawableButton{"open21", juce::DrawableButton::ImageFitted},
           juce::DrawableButton{"open22", juce::DrawableButton::ImageFitted},
           juce::DrawableButton{"open23", juce::DrawableButton::ImageFitted}
+      },
+      soloSecondaryOpenButtons{
+          juce::DrawableButton{"soloSecOpen0", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"soloSecOpen1", juce::DrawableButton::ImageFitted},
+          juce::DrawableButton{"soloSecOpen2", juce::DrawableButton::ImageFitted}
       }
 {
 setResizable(true, true);
@@ -3137,7 +3151,7 @@ setResizable(true, true);
         addAndMakeVisible(octaveDownButtons[i]);addAndMakeVisible(octaveUpButtons[i]);
 
         pluginSelectButtons[i].setButtonText(processor.tracks[i].hostedPluginName);
-        pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i)); };
+        pluginSelectButtons[i].onClick = [this, i]() { openPluginMenuForTrack(getBoundTrackForSlot(i), &pluginSelectButtons[i]); };
         addAndMakeVisible(pluginSelectButtons[i]);
 
         styleEditButtons[i].setButtonText("");
@@ -3157,6 +3171,29 @@ setResizable(true, true);
         pluginOpenButtons[i].setTooltip("Open VST plugin window on this track");
         pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
         addAndMakeVisible(pluginOpenButtons[i]);
+    }
+
+    for (int layer = 0; layer < 3; ++layer) {
+        const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+        soloSecondarySelectButtons[layer].setButtonText(processor.tracks[secTrk].hostedPluginName);
+        soloSecondarySelectButtons[layer].onClick = [this, layer]() {
+            const int trackIdx = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            openPluginMenuForTrack(trackIdx, &soloSecondarySelectButtons[layer]);
+        };
+        soloSecondarySelectButtons[layer].setVisible(false);
+        addAndMakeVisible(soloSecondarySelectButtons[layer]);
+
+        auto normalImg = createSynthIconDrawable(juce::Colour(0xff9fb0c3));
+        auto overImg   = createSynthIconDrawable(skinAccent());
+        auto downImg   = createSynthIconDrawable(juce::Colour(0xff34d399));
+        soloSecondaryOpenButtons[layer].setImages(normalImg.get(), overImg.get(), downImg.get());
+        soloSecondaryOpenButtons[layer].setTooltip("Open second VSTi plugin window on L" + juce::String(layer + 1));
+        soloSecondaryOpenButtons[layer].onClick = [this, layer]() {
+            const int trackIdx = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            openPluginEditorForTrack(trackIdx);
+        };
+        soloSecondaryOpenButtons[layer].setVisible(false);
+        addAndMakeVisible(soloSecondaryOpenButtons[layer]);
     }
 
     registerShortcutButton(startStopBtn, "transport.startStop", "START / STOP", juce::KeyPress::spaceKey);
@@ -3195,6 +3232,12 @@ setResizable(true, true);
             "track.octaveDown." + juce::String(i), "TRACK " + juce::String(i + 1) + " OCTAVE DOWN");
         registerShortcutButton(octaveUpButtons[static_cast<size_t>(i)],
             "track.octaveUp." + juce::String(i), "TRACK " + juce::String(i + 1) + " OCTAVE UP");
+    }
+    for (int layer = 0; layer < 3; ++layer) {
+        registerShortcutButton(soloSecondarySelectButtons[static_cast<size_t>(layer)],
+            "solo.secondaryPluginSelect." + juce::String(layer), "L" + juce::String(layer + 1) + " VSTi 2 PLUGIN");
+        registerShortcutButton(soloSecondaryOpenButtons[static_cast<size_t>(layer)],
+            "solo.secondaryPluginOpen." + juce::String(layer), "L" + juce::String(layer + 1) + " VSTi 2 OPEN PLUGIN");
     }
     loadShortcutBindings();
     refreshStyleTrackLabels();
@@ -3290,6 +3333,12 @@ void GalaxyHunterOneEditor::applyTheme() {
         auto overImage = createSynthIconDrawable(palette.accent);
         auto downImage = createSynthIconDrawable(juce::Colour(0xff34d399));
         pluginOpenButtons[i].setImages(normalImage.get(), overImage.get(), downImage.get());
+    }
+    for (int layer = 0; layer < 3; ++layer) {
+        auto normalImage = createSynthIconDrawable(palette.mutedText);
+        auto overImage = createSynthIconDrawable(palette.accent);
+        auto downImage = createSynthIconDrawable(juce::Colour(0xff34d399));
+        soloSecondaryOpenButtons[layer].setImages(normalImage.get(), overImage.get(), downImage.get());
     }
 
     for (int i = 0; i < getNumChildComponents(); ++i)
@@ -3460,8 +3509,9 @@ void GalaxyHunterOneEditor::applyPluginToInstrumentTracks(const juce::PluginDesc
     }
 }
 
-void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
+void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex, juce::Button* targetButton) {
     if (trackIndex < 0 || trackIndex >= 24) return;
+    juce::Component::SafePointer<juce::Button> safeButton(targetButton != nullptr ? targetButton : &pluginSelectButtons[trackIndex]);
     juce::PopupMenu menu;
     const bool hasPlugin = processor.isPluginLoadedForTrack(trackIndex);
     const auto assignedName = processor.tracks[trackIndex].hostedPluginName;
@@ -3486,18 +3536,24 @@ void GalaxyHunterOneEditor::openPluginMenuForTrack(int trackIndex) {
             ? assignedIdentifier == desc.createIdentifierString() : assignedName == desc.name;
         menu.addItem(id, desc.name + " [" + desc.pluginFormatName + "]", true, selectedAssignment);
     }
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&pluginSelectButtons[trackIndex]),
-        [this, trackIndex, descs = std::move(descs)](int result) {
-            if (result == 1) { pluginEditorWindows[trackIndex].reset(); processor.clearPluginForTrack(trackIndex); pluginSelectButtons[trackIndex].setButtonText({}); return; }
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(safeButton.getComponent()),
+        [this, trackIndex, safeButton, descs = std::move(descs)](int result) {
+            if (result == 1) {
+                pluginEditorWindows[trackIndex].reset();
+                processor.clearPluginForTrack(trackIndex);
+                if (safeButton != nullptr) safeButton->setButtonText({});
+                return;
+            }
             if (result == 3) { openPluginEditorForTrack(trackIndex); return; }
             if (result >= 100 && result - 100 < static_cast<int>(descs.size())) {
                 const auto desc = descs[static_cast<size_t>(result - 100)];
                 pluginEditorWindows[trackIndex].reset();
-                pluginSelectButtons[trackIndex].setButtonText("...");
+                if (safeButton != nullptr) safeButton->setButtonText("...");
                 juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
-                processor.loadPluginForTrack(trackIndex, desc, [safeThis, trackIndex, desc](bool ok, juce::String) {
+                processor.loadPluginForTrack(trackIndex, desc, [safeThis, trackIndex, safeButton, desc](bool ok, juce::String) {
                     if (safeThis != nullptr) {
-                        safeThis->pluginSelectButtons[trackIndex].setButtonText(ok ? desc.name : juce::String{});
+                        if (safeButton != nullptr)
+                            safeButton->setButtonText(ok ? desc.name : juce::String{});
                         if (ok)
                             safeThis->openPluginEditorForTrack(trackIndex);
                     }
@@ -3798,13 +3854,16 @@ void GalaxyHunterOneEditor::updateHostedPluginResidency() {
         }
     }
 
-    // Enabled Solo Sounds layers retain their configured instrument slots.
+    // Enabled Solo Sounds layers retain both configured instrument slots.
     for (int layer = 0; layer < 3; ++layer) {
         if (!processor.soloLayerEnabled[static_cast<size_t>(layer)].load())
             continue;
-        const int trackIndex = juce::jlimit(
+        const int primaryTrack = juce::jlimit(
             0, 7, processor.soloZoneTrack[static_cast<size_t>(layer)].load());
-        requiredTracks[static_cast<size_t>(trackIndex)] = true;
+        const int secondaryTrack = juce::jlimit(
+            0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+        requiredTracks[static_cast<size_t>(primaryTrack)] = true;
+        requiredTracks[static_cast<size_t>(secondaryTrack)] = true;
     }
 
     // Protect live/recorded routes and tracks explicitly soloed in the mixer.
@@ -3998,10 +4057,32 @@ void GalaxyHunterOneEditor::timerCallback() {
         const juce::String trackTitle = isArranger
             ? styleTrackLabels[static_cast<size_t>(i)].upToFirstOccurrenceOf("\n", false, false)
             : juce::String("L") + juce::String(i - arrangerCount + 1);
-        const juce::String toneTitle = isArranger
-            ? styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false)
-            : ((processor.tracks[trk].hostedPluginName != "INT")
-                ? processor.tracks[trk].hostedPluginName : juce::String("EMPTY"));
+        juce::String toneTitle;
+        if (isArranger) {
+            toneTitle = styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false);
+        } else {
+            const int layer = juce::jlimit(0, 2, i - arrangerCount);
+            const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            const bool hasPrim = assignedName.isNotEmpty() && !assignedName.equalsIgnoreCase("INT");
+            const auto secName = processor.tracks[secTrk].hostedPluginName;
+            const bool hasSec = (secTrk != trk) && secName.isNotEmpty() && !secName.equalsIgnoreCase("INT");
+            if (hasPrim && hasSec) toneTitle = assignedName + " + " + secName;
+            else if (hasPrim) toneTitle = assignedName;
+            else if (hasSec) toneTitle = secName;
+            else toneTitle = "EMPTY";
+
+            const bool secHasPlugin = processor.isPluginLoadedForTrack(secTrk);
+            const bool secLoading = processor.isPluginLoadingForTrack(secTrk);
+            soloSecondarySelectButtons[layer].setTooltip(secLoading
+                ? ("L" + juce::String(layer + 1) + " VSTi 2 LOADING: " + secName)
+                : (secHasPlugin ? ("L" + juce::String(layer + 1) + " VSTi 2 ACTIVE: " + secName)
+                                : (hasSec ? ("L" + juce::String(layer + 1) + " VSTi 2 STORED / UNLOADED: " + secName)
+                                          : ("L" + juce::String(layer + 1) + " VSTi 2: EMPTY SLOT"))));
+            soloSecondaryOpenButtons[layer].setEnabled(secHasPlugin);
+            soloSecondaryOpenButtons[layer].setAlpha(secHasPlugin ? 1.0f : 0.35f);
+            if (soloSecondarySelectButtons[layer].getButtonText() != secName)
+                soloSecondarySelectButtons[layer].setButtonText(secName);
+        }
         if (trackNameLabels[i].getText() != trackTitle)
             trackNameLabels[i].setText(trackTitle, juce::dontSendNotification);
         if (trackToneLabels[i].getText() != toneTitle)
@@ -4035,7 +4116,15 @@ void GalaxyHunterOneEditor::timerCallback() {
         octaveUpButtons[i].setEnabled(!percussion);
         if (percussion) processor.tracks[trk].octaveTranspose.store(0);
 
-        const float rms = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
+        float rms = juce::jmax(0.0f, processor.tracks[trk].outputLevel.load());
+        if (!isArranger) {
+            const int layer = juce::jlimit(0, 2, i - arrangerCount);
+            const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            if (secTrk != trk) {
+                const float secRms = juce::jmax(0.0f, processor.tracks[secTrk].outputLevel.load());
+                rms = std::sqrt(rms * rms + secRms * secRms);
+            }
+        }
         // Wider range plus RMS measurement keeps hot bass patches from
         // crowding the top LEDs at the first fader increment.
         const float db = rms > 0.000001f ? 20.0f * std::log10(rms) : -90.0f;
@@ -4545,6 +4634,10 @@ void GalaxyHunterOneEditor::resized() {
         pluginSelectButtons[i].setVisible(false);
         pluginOpenButtons[i].setVisible(false);
     }
+    for (int layer = 0; layer < 3; ++layer) {
+        soloSecondarySelectButtons[layer].setVisible(false);
+        soloSecondaryOpenButtons[layer].setVisible(false);
+    }
 
     // Screen 1 section tiles are rebuilt from the currently loaded style.
     rebuildVisibleSectionTiles();
@@ -4607,10 +4700,21 @@ void GalaxyHunterOneEditor::resized() {
         const juce::String lbl = isArranger
             ? styleTrackLabels[static_cast<size_t>(i)].upToFirstOccurrenceOf("\n", false, false)
             : juce::String("L") + juce::String(i - arrangerCount + 1);
-        const juce::String toneName = isArranger
-            ? styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false)
-            : ((processor.tracks[trk].hostedPluginName != "INT")
-                ? processor.tracks[trk].hostedPluginName : juce::String("EMPTY"));
+        juce::String toneName;
+        if (isArranger) {
+            toneName = styleTrackLabels[static_cast<size_t>(i)].fromFirstOccurrenceOf("\n", false, false);
+        } else {
+            const int layer = juce::jlimit(0, 2, i - arrangerCount);
+            const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            const auto primName = processor.tracks[trk].hostedPluginName;
+            const auto secName = processor.tracks[secTrk].hostedPluginName;
+            const bool hasPrim = primName.isNotEmpty() && !primName.equalsIgnoreCase("INT");
+            const bool hasSec = (secTrk != trk) && secName.isNotEmpty() && !secName.equalsIgnoreCase("INT");
+            if (hasPrim && hasSec) toneName = primName + " + " + secName;
+            else if (hasPrim) toneName = primName;
+            else if (hasSec) toneName = secName;
+            else toneName = "EMPTY";
+        }
         trackNameLabels[i].setText(lbl, juce::dontSendNotification);
         trackToneLabels[i].setText(toneName, juce::dontSendNotification);
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
@@ -4674,6 +4778,14 @@ void GalaxyHunterOneEditor::resized() {
         } else {
             styleEditButtons[i].setEnabled(false);
             styleEditButtons[i].setBounds(0, 0, 0, 0);
+            const int layer = juce::jlimit(0, 2, i - arrangerCount);
+            const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            soloSecondaryOpenButtons[layer].setVisible(true);
+            soloSecondaryOpenButtons[layer].setBounds(toScreen(tx + 3.0f, mixY + 298.0f, 20.0f, 18.0f));
+            soloSecondarySelectButtons[layer].setVisible(true);
+            soloSecondarySelectButtons[layer].setButtonText(processor.tracks[secTrk].hostedPluginName);
+            soloSecondarySelectButtons[layer].setBounds(toScreen(tx + 25.0f, mixY + 298.0f,
+                                                                 juce::jmax(1.0f, colW - 28.0f), 18.0f));
         }
     }
 

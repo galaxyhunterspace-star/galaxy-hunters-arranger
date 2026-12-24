@@ -1556,9 +1556,14 @@ void GalaxyHunterOneProcessor::timerCallback() {
     for (int layer = 0; layer < 3; ++layer) {
         if (!soloLayerEnabled[static_cast<size_t>(layer)].load())
             continue;
-        const int trackIndex = juce::jlimit(0, 7, soloZoneTrack[static_cast<size_t>(layer)].load());
-        if (!requiredTracks[static_cast<size_t>(trackIndex)]) {
-            requiredTracks[static_cast<size_t>(trackIndex)] = true;
+        const int primaryTrack = juce::jlimit(0, 7, soloZoneTrack[static_cast<size_t>(layer)].load());
+        if (!requiredTracks[static_cast<size_t>(primaryTrack)]) {
+            requiredTracks[static_cast<size_t>(primaryTrack)] = true;
+            ++soloTrackCount;
+        }
+        const int secondaryTrack = juce::jlimit(0, 7, soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+        if (!requiredTracks[static_cast<size_t>(secondaryTrack)]) {
+            requiredTracks[static_cast<size_t>(secondaryTrack)] = true;
             ++soloTrackCount;
         }
     }
@@ -2230,7 +2235,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         stylePlaybackBeat = nextBeat;
     }
 
-    // Three independently overlapping Solo Sounds ranges fan out to their assigned slots.
+    // Three independently overlapping Solo Sounds ranges fan out to up to two VSTi slots each.
     const int layerChordSplit = splitPoint.load();
     juce::MidiBuffer soloMidiByTrack[8];
     const int zoneTrack[3] = {
@@ -2238,6 +2243,18 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         juce::jlimit(0, 7, soloZoneTrack[1].load()),
         juce::jlimit(0, 7, soloZoneTrack[2].load())
     };
+    const int zoneSecondaryTrack[3] = {
+        juce::jlimit(0, 7, soloZoneSecondaryTrack[0].load()),
+        juce::jlimit(0, 7, soloZoneSecondaryTrack[1].load()),
+        juce::jlimit(0, 7, soloZoneSecondaryTrack[2].load())
+    };
+    std::array<int, 8> soloGroupMasterTrack{{ -1, -1, -1, -1, -1, -1, -1, -1 }};
+    for (int layer = 0; layer < 3; ++layer) {
+        const int primary = zoneTrack[layer];
+        const int secondary = zoneSecondaryTrack[layer];
+        if (secondary != primary)
+            soloGroupMasterTrack[static_cast<size_t>(secondary)] = primary;
+    }
     for (const auto metadata : midiMessages) {
         auto msg = metadata.getMessage();
         const int pos = metadata.samplePosition;
@@ -2260,15 +2277,21 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
                     const int low = juce::jlimit(layerChordSplit, 108, soloLayerLow[static_cast<size_t>(layer)].load());
                     const int high = juce::jlimit(low, 108, soloLayerHigh[static_cast<size_t>(layer)].load());
                     if (n < low || n > high) continue;
-                    const int targetTrack = zoneTrack[layer];
-                    if (route.outputNoteByTrack[static_cast<size_t>(targetTrack)] >= 0) continue;
-                    const int transpose = masterTranspose.load() + tracks[static_cast<size_t>(targetTrack)].octaveTranspose.load() * 12;
+                    const int primaryTrack = zoneTrack[layer];
+                    const int secondaryTrack = zoneSecondaryTrack[layer];
+                    const int transpose = masterTranspose.load() + tracks[static_cast<size_t>(primaryTrack)].octaveTranspose.load() * 12;
                     const int outputNote = juce::jlimit(0, 127, n + transpose);
-                    route.outputNoteByTrack[static_cast<size_t>(targetTrack)] = outputNote;
-                    auto forwarded = msg;
-                    forwarded.setNoteNumber(outputNote);
-                    forwarded.setChannel(targetTrack + 1);
-                    soloMidiByTrack[targetTrack].addEvent(forwarded, pos);
+                    const int targets[2] = { primaryTrack, secondaryTrack };
+                    for (int s = 0; s < 2; ++s) {
+                        const int targetTrack = targets[s];
+                        if (s == 1 && targetTrack == primaryTrack) continue;
+                        if (route.outputNoteByTrack[static_cast<size_t>(targetTrack)] >= 0) continue;
+                        route.outputNoteByTrack[static_cast<size_t>(targetTrack)] = outputNote;
+                        auto forwarded = msg;
+                        forwarded.setNoteNumber(outputNote);
+                        forwarded.setChannel(targetTrack + 1);
+                        soloMidiByTrack[targetTrack].addEvent(forwarded, pos);
+                    }
                 }
             } else {
                 // NoteOff follows the stored NoteOn destinations even after ranges/slots move.
@@ -2289,12 +2312,14 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             bool forwardedTracks[8]{};
             for (int layer = 0; layer < 3; ++layer) {
                 if (!soloLayerEnabled[static_cast<size_t>(layer)].load()) continue;
-                const int targetTrack = zoneTrack[layer];
-                if (forwardedTracks[targetTrack]) continue;
-                forwardedTracks[targetTrack] = true;
-                auto forwarded = msg;
-                if (forwarded.isPitchWheel()) forwarded.setChannel(targetTrack + 1);
-                soloMidiByTrack[targetTrack].addEvent(forwarded, pos);
+                const int targets[2] = { zoneTrack[layer], zoneSecondaryTrack[layer] };
+                for (int targetTrack : targets) {
+                    if (forwardedTracks[targetTrack]) continue;
+                    forwardedTracks[targetTrack] = true;
+                    auto forwarded = msg;
+                    if (forwarded.isPitchWheel()) forwarded.setChannel(targetTrack + 1);
+                    soloMidiByTrack[targetTrack].addEvent(forwarded, pos);
+                }
             }
         }
     }
@@ -2304,14 +2329,16 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         bool sentTracks[8]{};
         for (int layer = 0; layer < 3; ++layer) {
             if (!soloLayerEnabled[static_cast<size_t>(layer)].load()) continue;
-            const int targetTrack = zoneTrack[layer];
-            if (sentTracks[targetTrack]) continue;
-            sentTracks[targetTrack] = true;
-            const int channel = targetTrack + 1;
-            if (currentPitchBend != lastSentPitchBend)
-                soloMidiByTrack[targetTrack].addEvent(juce::MidiMessage::pitchWheel(channel, currentPitchBend), 0);
-            if (currentModulation != lastSentModulation)
-                soloMidiByTrack[targetTrack].addEvent(juce::MidiMessage::controllerEvent(channel, 1, currentModulation), 0);
+            const int targets[2] = { zoneTrack[layer], zoneSecondaryTrack[layer] };
+            for (int targetTrack : targets) {
+                if (sentTracks[targetTrack]) continue;
+                sentTracks[targetTrack] = true;
+                const int channel = targetTrack + 1;
+                if (currentPitchBend != lastSentPitchBend)
+                    soloMidiByTrack[targetTrack].addEvent(juce::MidiMessage::pitchWheel(channel, currentPitchBend), 0);
+                if (currentModulation != lastSentModulation)
+                    soloMidiByTrack[targetTrack].addEvent(juce::MidiMessage::controllerEvent(channel, 1, currentModulation), 0);
+            }
         }
         lastSentPitchBend = currentPitchBend;
         lastSentModulation = currentModulation;
@@ -2352,10 +2379,12 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         }
         const int auditionTrack = 8 + juce::jlimit(1, 16, stylePlaybackChannel.load()) - 1;
         const bool auditioning = stylePlaybackActive.load();
+        const int controlTrack = (i < 8 && soloGroupMasterTrack[static_cast<size_t>(i)] >= 0)
+            ? soloGroupMasterTrack[static_cast<size_t>(i)] : i;
         const bool audible = auditioning ? (i == auditionTrack)
-            : ((!tracks[i].muted.load()) && (!anySolo || tracks[i].solo.load()));
-        const float vol = tracks[i].volume.load() * masterVolume.load();
-        const float pan = juce::jlimit(-1.0f, 1.0f, tracks[i].pan.load());
+            : ((!tracks[controlTrack].muted.load()) && (!anySolo || tracks[controlTrack].solo.load()));
+        const float vol = tracks[controlTrack].volume.load() * masterVolume.load();
+        const float pan = juce::jlimit(-1.0f, 1.0f, tracks[controlTrack].pan.load());
         const float leftPanGain = pan > 0.0f ? (1.0f - pan) : 1.0f;
         const float rightPanGain = pan < 0.0f ? (1.0f + pan) : 1.0f;
 
@@ -2529,6 +2558,9 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
     state.setAttribute("soloZoneTrack0", soloZoneTrack[0].load());
     state.setAttribute("soloZoneTrack1", soloZoneTrack[1].load());
     state.setAttribute("soloZoneTrack2", soloZoneTrack[2].load());
+    state.setAttribute("soloZoneSecondaryTrack0", soloZoneSecondaryTrack[0].load());
+    state.setAttribute("soloZoneSecondaryTrack1", soloZoneSecondaryTrack[1].load());
+    state.setAttribute("soloZoneSecondaryTrack2", soloZoneSecondaryTrack[2].load());
     state.setAttribute("soloLayerEnabled0", soloLayerEnabled[0].load() ? 1 : 0);
     state.setAttribute("soloLayerEnabled1", soloLayerEnabled[1].load() ? 1 : 0);
     state.setAttribute("soloLayerEnabled2", soloLayerEnabled[2].load() ? 1 : 0);
@@ -2642,6 +2674,9 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     soloZoneTrack[0].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack0", 0)));
     soloZoneTrack[1].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack1", 1)));
     soloZoneTrack[2].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneTrack2", 2)));
+    soloZoneSecondaryTrack[0].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneSecondaryTrack0", 3)));
+    soloZoneSecondaryTrack[1].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneSecondaryTrack1", 4)));
+    soloZoneSecondaryTrack[2].store(juce::jlimit(0, 7, state->getIntAttribute("soloZoneSecondaryTrack2", 5)));
     soloLayerEnabled[0].store(state->getIntAttribute("soloLayerEnabled0", 1) != 0);
     soloLayerEnabled[1].store(state->getIntAttribute("soloLayerEnabled1", 1) != 0);
     soloLayerEnabled[2].store(state->getIntAttribute("soloLayerEnabled2", 1) != 0);

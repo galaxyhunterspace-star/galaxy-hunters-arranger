@@ -275,7 +275,7 @@ private:
     void triggerAsyncScan(bool onlyNew = false);
     void openVstOptionsDialog();
     void openStyleEditorWindow(int midiChannel = 0);
-    void openPluginMenuForTrack(int trackIndex);
+    void openPluginMenuForTrack(int trackIndex, juce::Button* targetButton = nullptr);
     void openPluginBatchSelectionMenu(bool drums = false);
     void applyPluginToInstrumentTracks(const juce::PluginDescription& selectedDescription, bool drums);
     void openPluginEditorForTrack(int trackIndex);
@@ -355,6 +355,8 @@ private:
     std::array<juce::TextButton,24> octaveUpButtons;
     std::array<juce::TextButton, 24> pluginSelectButtons;
     std::array<juce::DrawableButton, 24> pluginOpenButtons;
+    std::array<juce::TextButton, 3> soloSecondarySelectButtons;
+    std::array<juce::DrawableButton, 3> soloSecondaryOpenButtons;
 
 
     int selectedPartSlot = 0;
