@@ -857,36 +857,44 @@ void SplitPointMarker::paint(juce::Graphics& g) {
     const float splitX = xForNote(chordSplitNote);
     g.setColour(skinAccent()); g.fillRoundedRectangle(splitX - 3.0f, 0.0f, 6.0f, 6.0f, 2.0f);
     g.setColour(skinAccent().withAlpha(0.85f)); g.drawLine(splitX, 5.0f, splitX, static_cast<float>(getHeight()), 1.4f);
-    g.setColour(themePalette().secondaryText); g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-    g.drawText("CHORD SPLIT " + noteName(chordSplitNote), 2, 0, 112, 10, juce::Justification::centredLeft);
+    const float hTotal = static_cast<float>(getHeight());
+    const float labelH = juce::jmax(6.0f, hTotal * 0.22f);
+    const float rowStep = (hTotal - labelH) / 3.0f;
+    const float barH = juce::jmax(3.0f, rowStep - 2.0f);
+    const float textSize = juce::jlimit(5.5f, 8.5f, barH * 0.80f);
+    g.setColour(themePalette().secondaryText); g.setFont(juce::Font(juce::FontOptions(juce::jlimit(5.5f, 8.0f, labelH * 0.82f)).withStyle("Bold")));
+    g.drawText("CHORD SPLIT " + noteName(chordSplitNote), 2, 0, 128, juce::roundToInt(labelH), juce::Justification::centredLeft);
     for (int layer = 0; layer < 3; ++layer) {
-        const float y = 12.0f + layer * 12.0f, h = 10.0f;
+        const float y = labelH + layer * rowStep, h = barH;
         const float xLow = xForNote(layerLow[static_cast<size_t>(layer)]);
         const float xHigh = xForNote(layerHigh[static_cast<size_t>(layer)] + 1);
         juce::Rectangle<float> range(xLow, y, juce::jmax(3.0f, xHigh - xLow), h);
-        g.setColour(colours[layer].withAlpha(0.23f)); g.fillRoundedRectangle(range, 3.0f);
-        g.setColour(colours[layer]); g.drawRoundedRectangle(range, 3.0f, 1.0f);
+        g.setColour(colours[layer].withAlpha(0.23f)); g.fillRoundedRectangle(range, 2.5f);
+        g.setColour(colours[layer]); g.drawRoundedRectangle(range, 2.5f, 1.0f);
         for (int edge = 0; edge < 2; ++edge) {
             const float x = edge == 0 ? xLow : xHigh;
-            juce::Rectangle<float> grip(x - 4.0f, y - 1.0f, 8.0f, h + 2.0f);
+            juce::Rectangle<float> grip(x - 3.5f, y - 0.5f, 7.0f, h + 1.0f);
             g.setColour(colours[layer].brighter(0.15f)); g.fillRoundedRectangle(grip, 2.0f);
             g.setColour(juce::Colour(0xff101820));
-            g.drawLine(x - 1.0f, y + 2.0f, x - 1.0f, y + h - 2.0f, 1.0f);
-            g.drawLine(x + 1.0f, y + 2.0f, x + 1.0f, y + h - 2.0f, 1.0f);
+            g.drawLine(x - 1.0f, y + 1.5f, x - 1.0f, y + h - 1.5f, 1.0f);
+            g.drawLine(x + 1.0f, y + 1.5f, x + 1.0f, y + h - 1.5f, 1.0f);
         }
-        if (range.getWidth() > 46.0f) {
-            g.setColour(juce::Colour(0xff101820)); g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        if (range.getWidth() > 40.0f) {
+            g.setColour(juce::Colour(0xff101820)); g.setFont(juce::Font(juce::FontOptions(textSize).withStyle("Bold")));
             g.drawText("L" + juce::String(layer + 1) + " " + noteName(layerLow[static_cast<size_t>(layer)])
                 + "-" + noteName(layerHigh[static_cast<size_t>(layer)]),
-                range.reduced(5.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
+                range.reduced(4.0f, 0.0f).toNearestInt(), juce::Justification::centred, true);
         }
     }
 }
 void SplitPointMarker::mouseDown(const juce::MouseEvent& e) {
+    const float hTotal = static_cast<float>(getHeight());
+    const float labelH = juce::jmax(6.0f, hTotal * 0.22f);
+    const float rowStep = juce::jmax(1.0f, (hTotal - labelH) / 3.0f);
     const float splitX = xForNote(chordSplitNote);
-    if (e.position.y < 8.0f && std::abs(e.position.x - splitX) < 14.0f) activeHandle = 0;
+    if (e.position.y < labelH && std::abs(e.position.x - splitX) < 14.0f) activeHandle = 0;
     else {
-        const int layer = juce::jlimit(0, 2, static_cast<int>((e.position.y - 12.0f) / 12.0f));
+        const int layer = juce::jlimit(0, 2, static_cast<int>((e.position.y - labelH) / rowStep));
         const float x = e.position.x;
         const float dl = std::abs(x - xForNote(layerLow[static_cast<size_t>(layer)]));
         const float dh = std::abs(x - xForNote(layerHigh[static_cast<size_t>(layer)] + 1));
@@ -3015,10 +3023,10 @@ setResizable(true, true);
     loadSelectedVstiBtn.setTooltip("Choose one scanned VST instrument and load it on every non-percussion style track");
     addAndMakeVisible(loadSelectedVstiBtn);
 
-    globalTransposeLabel.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    globalTransposeLabel.setColour(juce::Label::textColourId, juce::Colour(0xffdce8f5));
-    globalTransposeLabel.setColour(juce::Label::backgroundColourId, juce::Colour(0xff18232e));
-    globalTransposeLabel.setColour(juce::Label::outlineColourId, juce::Colour(0xff65798a));
+    globalTransposeLabel.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+    globalTransposeLabel.setColour(juce::Label::textColourId, juce::Colours::white);
+    globalTransposeLabel.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    globalTransposeLabel.setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
     globalTransposeLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(globalTransposeLabel);
     globalTransposeUpButton.getProperties().set("buttonSize", "small");
@@ -3343,7 +3351,9 @@ void GalaxyHunterOneEditor::applyTheme() {
     modulationWheelSlider.setColour(juce::Slider::thumbColourId, palette.controlEdge);
 
     scanStatusLabel.setColour(juce::Label::textColourId, palette.accent);
-    globalTransposeLabel.setColour(juce::Label::textColourId, palette.accent);
+    globalTransposeLabel.setColour(juce::Label::textColourId, juce::Colours::white);
+    globalTransposeLabel.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+    globalTransposeLabel.setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
     for (int i = 0; i < 24; ++i) {
         trackNameLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
         trackToneLabels[i].setColour(juce::Label::textColourId, palette.accent.brighter(0.2f));
@@ -4018,7 +4028,7 @@ void GalaxyHunterOneEditor::timerCallback() {
     arrangerDisplayBeat.store(beatCount);
     arrangerDisplayBar.store(barCount);
     bool anyMelodyLoaded = false;
-    bool drumsReady = processor.loadedStylePath.isNotEmpty();
+    bool anyDrumLoaded = false;
     const int guidedCount = getActiveStyleTrackCount();
     bool hasDrumTracks = false;
     for (int slot = 0; slot < guidedCount; ++slot) {
@@ -4028,12 +4038,11 @@ void GalaxyHunterOneEditor::timerCallback() {
         const int track = getBoundTrackForSlot(slot);
         if (percussion) {
             hasDrumTracks = true;
-            if (!processor.isPluginLoadedForTrack(track)) drumsReady = false;
+            if (processor.isPluginLoadedForTrack(track)) anyDrumLoaded = true;
         } else if (processor.isPluginLoadedForTrack(track)) {
             anyMelodyLoaded = true;
         }
     }
-    drumsReady = drumsReady && hasDrumTracks;
     const bool styleReady = processor.loadedStylePath.isNotEmpty();
     // Keep opacity steady; the red border alone indicates the next required setup action.
     loadStyBtn.setAlpha(1.0f);
@@ -4053,7 +4062,8 @@ void GalaxyHunterOneEditor::timerCallback() {
     loadStyBtn.getProperties().set("redPulse", !styleReadyNow && blinkPhase);
     loadSelectedVstiBtn.getProperties().set("redPulse", styleReadyNow && !anyMelodyLoaded && blinkPhase);
     loadSelectedVstiBtn.getProperties().set("greenOutline", anyMelodyLoaded);
-    loadDrumsVstiBtn.getProperties().set("redPulse", styleReadyNow && anyMelodyLoaded && hasDrumTracks && !drumsReady && blinkPhase);
+    loadDrumsVstiBtn.getProperties().set("redPulse", styleReadyNow && anyMelodyLoaded && hasDrumTracks && !anyDrumLoaded && blinkPhase);
+    loadDrumsVstiBtn.getProperties().set("greenOutline", anyDrumLoaded);
     // Child components need their own repaint after changing pulse properties.
     loadStyBtn.repaint();
     loadSelectedVstiBtn.repaint();
@@ -4317,8 +4327,11 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(palette.secondaryText);
     g.setFont(juce::Font(juce::FontOptions(9.0f)));
     g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  —",
-               heroCard.getX() + 160.0f, heroCard.getY() + 30.0f, 130.0f, 16.0f,
-               juce::Justification::right, true);
+               heroCard.getX() + 92.0f, heroCard.getY() + 30.0f, 92.0f, 16.0f,
+               juce::Justification::centred, true);
+    g.setColour(juce::Colours::white.withAlpha(0.95f));
+    g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+    g.drawText("SELECT STYLE", 268, 130, 80, 24, juce::Justification::centredRight);
 
     const char* groupNames[5] = {"INTRO", "MAIN", "FILL", "BREAK", "ENDING"};
     const float groupGap = 4.0f;
@@ -4696,8 +4709,9 @@ void GalaxyHunterOneEditor::resized() {
     pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
     modulationWheelSlider.setBounds(toScreen(77.0f, 534.0f, 30.0f, 154.0f));
 
-    // SELECT STYLE belongs inside the ARRANGER ENGINE card.
-    loadStyBtn.setBounds(toScreen(290.0f, 102.0f, 90.0f, 32.0f));
+    // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
+    loadStyBtn.setButtonText("");
+    loadStyBtn.setBounds(toScreen(352.0f, 130.0f, 86.0f, 24.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 18.0f, topH = 32.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
@@ -4705,10 +4719,11 @@ void GalaxyHunterOneEditor::resized() {
     loadSelectedVstiBtn.setBounds(toScreen(1190.0f, topY, 90.0f, topH));
     loadDrumsVstiBtn.setBounds(toScreen(1288.0f, topY, 90.0f, topH));
     vstOptionsBtn.setBounds(toScreen(1386.0f, topY, 90.0f, topH));
-    // Keep the complete Global Transpose control group in one row, immediately left of LOAD VST INSTRUMENTS.
-    globalTransposeLabel.setBounds(toScreen(970.0f, topY + 1.0f, 112.0f, 30.0f));
-    globalTransposeUpButton.setBounds(toScreen(1086.0f, topY + 2.0f, 34.0f, 28.0f));
-    globalTransposeDownButton.setBounds(toScreen(1124.0f, topY + 2.0f, 34.0f, 28.0f));
+    // Global Transpose buttons with plain white label underneath, followed by SHOW VSTi STATUS before LOAD VST INSTRUMENTS.
+    globalTransposeUpButton.setBounds(toScreen(930.0f, topY, 32.0f, 24.0f));
+    globalTransposeDownButton.setBounds(toScreen(966.0f, topY, 32.0f, 24.0f));
+    globalTransposeLabel.setBounds(toScreen(896.0f, topY + 25.0f, 136.0f, 14.0f));
+    showVstiStatusBtn.setBounds(toScreen(1038.0f, topY, 140.0f, topH));
     skinButton.setBounds(toScreen(1500.0f, topY, 88.0f, 18.0f));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
@@ -4822,7 +4837,6 @@ void GalaxyHunterOneEditor::resized() {
         }
     }
 
-    showVstiStatusBtn.setBounds(toScreen(1350.0f, 444.0f, 176.0f, 23.0f));
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
     styleEditorLabel.setBounds(toScreen(478.0f, 417.0f, 82.0f, 18.0f));
@@ -4843,8 +4857,9 @@ void GalaxyHunterOneEditor::resized() {
     pianoKeyboard.setVisible(true);
     splitPointMarker.setVisible(true);
     pianoKeyboard.setBounds(kbRect);
-    splitPointMarker.setBounds(kbRect.getX(), kbRect.getY() - juce::roundToInt(50.0f * scaleY),
-                                kbRect.getWidth(), juce::roundToInt(48.0f * scaleY));
+    const auto markerRect = toScreen(148.0f, 456.0f, 1404.0f, 54.0f);
+    splitPointMarker.setBounds(markerRect.getX(), markerRect.getY(),
+                                markerRect.getWidth(), juce::jmax(18, kbRect.getY() - markerRect.getY() - juce::roundToInt(6.0f * scaleY)));
     {
         std::array<int, 3> lows{}, highs{};
         for (int i = 0; i < 3; ++i) {
