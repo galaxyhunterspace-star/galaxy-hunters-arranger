@@ -116,6 +116,9 @@ public:
     void clearAllHostedPlugins();
     bool exportRecordedMidi(int trackIndex, const juce::File& destination);
     void clearRecordedMidi(int trackIndex);
+    bool isLicenseValid() const noexcept { return licenseValid.load(); }
+    bool activateLicense(const juce::String& enteredCode);
+    juce::String getLicenseStatus() const;
 
     std::array<HostedTrackSlot, 24> tracks;
     std::atomic<bool> isPlaying{false};
@@ -199,6 +202,12 @@ public:
     juce::String loadedStylePath;
 
 private:
+    std::atomic<bool> licenseValid{false};
+    juce::String activeLicenseCode;
+    juce::StringArray consumedLicenseCodes;
+    static juce::File getLicenseStateFile();
+    void loadLicenseState();
+    void saveLicenseState() const;
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
     double currentBeat = 0.0;
