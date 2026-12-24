@@ -117,10 +117,13 @@ juce::Rectangle<float> fitImageToBounds(const juce::Image& image, juce::Rectangl
 }
 
 float getButtonCaptionBandHeight(const juce::TextButton& button) {
-    if (button.getButtonText().isEmpty())
+    const auto text = button.getButtonText();
+    if (text.isEmpty()
+        || text == juce::String::charToString(0x25B2)
+        || text == juce::String::charToString(0x25BC))
         return 0.0f;
     const float height = static_cast<float>(button.getHeight());
-    return juce::jmin(12.0f, height * 0.4f, juce::jmax(0.0f, height - 6.0f));
+    return juce::jmin(10.0f, height * 0.34f, juce::jmax(0.0f, height - 8.0f));
 }
 
 juce::Image decodeEmbeddedPng(const void* data, int dataSize) {
@@ -134,7 +137,9 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
     : panelTextureDark(decodeEmbeddedPng(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)),
       panelTextureLight(decodeEmbeddedPng(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize)),
       hardwareButtonImage(decodeEmbeddedPng(BinaryData::hardware_button_user_png, BinaryData::hardware_button_user_pngSize)),
+      hardwareButtonOffImage(decodeEmbeddedPng(BinaryData::hardware_button_user_off_png, BinaryData::hardware_button_user_off_pngSize)),
       hardwareButtonSmallImage(decodeEmbeddedPng(BinaryData::hardware_button_small_png, BinaryData::hardware_button_small_pngSize)),
+      hardwareButtonSmallOffImage(decodeEmbeddedPng(BinaryData::hardware_button_small_off_png, BinaryData::hardware_button_small_off_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {}
@@ -143,7 +148,9 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     panelTextureDark = {};
     panelTextureLight = {};
     hardwareButtonImage = {};
+    hardwareButtonOffImage = {};
     hardwareButtonSmallImage = {};
+    hardwareButtonSmallOffImage = {};
     rotaryKnobImage = {};
     verticalFaderCapImage = {};
     horizontalFaderCapImage = {};
@@ -153,7 +160,9 @@ const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
     return gArrangerSkin == 0 ? panelTextureDark : panelTextureLight;
 }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept { return hardwareButtonImage; }
+const juce::Image& Pa1000LookAndFeel::getHardwareButtonOffImage() const noexcept { return hardwareButtonOffImage; }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept { return hardwareButtonSmallImage; }
+const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallOffImage() const noexcept { return hardwareButtonSmallOffImage; }
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept { return rotaryKnobImage; }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept { return verticalFaderCapImage; }
 const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept { return horizontalFaderCapImage; }
@@ -354,8 +363,15 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const auto r = bounds;
     // Keep text labels clean directly above the hardware button without brown background bands.
 
+    const bool isActive = button.getToggleState()
+                       || static_cast<bool>(button.getProperties()["greenPulse"])
+                       || static_cast<bool>(button.getProperties()["greenOutline"])
+                       || static_cast<bool>(button.getProperties()["activeSection"])
+                       || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
     const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
-    const auto& buttonImage = useSmallButton ? getHardwareButtonSmallImage() : getHardwareButtonImage();
+    const auto& buttonImage = useSmallButton
+        ? (isActive ? getHardwareButtonSmallImage() : getHardwareButtonSmallOffImage())
+        : (isActive ? getHardwareButtonImage() : getHardwareButtonOffImage());
     const auto imageBounds = fitImageToBounds(buttonImage, r);
     const auto faceBounds = imageBounds.isEmpty() ? r : imageBounds;
     const float cornerRadius = faceBounds.getHeight() * 0.16f;
@@ -380,17 +396,9 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
 
     const bool red = static_cast<bool>(button.getProperties()["redPulse"])
                   || static_cast<bool>(button.getProperties()["redOutline"]);
-    const bool green = static_cast<bool>(button.getProperties()["greenPulse"])
-                    || static_cast<bool>(button.getProperties()["greenOutline"])
-                    || static_cast<bool>(button.getProperties()["activeSection"])
-                    || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
     if (red) {
         g.setColour(juce::Colour(0xffff3030).withAlpha(
             static_cast<bool>(button.getProperties()["redPulse"]) ? 0.9f : 0.75f));
-        g.drawRoundedRectangle(faceBounds.expanded(1.0f), cornerRadius, 2.5f);
-    }
-    if (green) {
-        g.setColour(juce::Colour(0xff32e58b).withAlpha(0.9f));
         g.drawRoundedRectangle(faceBounds.expanded(1.0f), cornerRadius, 2.5f);
     }
     if (highlighted) {
@@ -402,18 +410,31 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
 
 void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
                                        bool highlighted, bool down) {
+    const auto text = button.getButtonText();
+    const bool isArrow = (text == juce::String::charToString(0x25B2)
+                       || text == juce::String::charToString(0x25BC));
     const float captionHeight = getButtonCaptionBandHeight(button);
-    if (captionHeight <= 0.0f)
+    if (!isArrow && captionHeight <= 0.0f)
         return;
 
+    if (isArrow) {
+        auto glyphColour = juce::Colour(0xff0b1220).withAlpha(button.isEnabled() ? 0.92f : 0.4f);
+        if (highlighted) glyphColour = glyphColour.brighter(0.25f);
+        g.setColour(glyphColour);
+        g.setFont(juce::Font(juce::FontOptions(juce::jlimit(7.0f, 10.5f, button.getHeight() * 0.44f)).withStyle("Bold")));
+        g.drawText(text, button.getLocalBounds(), juce::Justification::centred, false);
+        return;
+    }
+
     const auto bounds = juce::Rectangle<int>(
-        1, 1, juce::jmax(0, button.getWidth() - 2),
-        juce::roundToInt(captionHeight)).reduced(2, 0);
+        1, 0, juce::jmax(0, button.getWidth() - 2),
+        juce::roundToInt(captionHeight)).reduced(1, 0);
     const int textColourId = button.getToggleState()
         ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
     auto textColour = (button.getToggleState()
-        || static_cast<bool>(button.getProperties()["activeSection"]))
-        ? juce::Colour(0xff32e58b) : button.findColour(textColourId);
+        || static_cast<bool>(button.getProperties()["activeSection"])
+        || static_cast<bool>(button.getProperties()["greenOutline"]))
+        ? juce::Colour(0xff67e8f9) : button.findColour(textColourId);
     if (highlighted)
         textColour = textColour.brighter(0.12f);
     if (down)
@@ -422,29 +443,27 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         textColour = textColour.withMultipliedAlpha(0.5f);
     g.setColour(textColour);
     g.setFont(juce::Font(juce::FontOptions(
-        juce::jlimit(6.0f, 9.0f, captionHeight * 0.95f)).withStyle("Bold")));
-    g.drawFittedText(button.getButtonText(), bounds, juce::Justification::centred, 1);
+        juce::jlimit(6.0f, 8.2f, captionHeight * 0.85f)).withStyle("Bold")));
+    g.drawFittedText(text, bounds, juce::Justification::centred, 1);
 }
 
 void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button,
                                            bool shouldDrawButtonAsHighlighted,
                                            bool shouldDrawButtonAsDown) {
-    const auto image = getHardwareButtonImage();
+    const bool isOn = button.getToggleState();
+    const auto& image = isOn ? getHardwareButtonImage() : getHardwareButtonOffImage();
     const auto imageBounds = fitImageToBounds(image, button.getLocalBounds().toFloat().reduced(1.0f));
     if (!image.isValid() || imageBounds.isEmpty())
         return;
 
     const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
-    const auto activeColour = isMute ? juce::Colour(0xffff4545) : juce::Colour(0xff32d583);
     g.drawImage(image, imageBounds, juce::RectanglePlacement::centred);
-    if (button.getToggleState()) {
-        g.setColour(activeColour.withAlpha(0.18f));
+    if (isOn && isMute) {
+        g.setColour(juce::Colour(0xffff4545).withAlpha(0.28f));
         g.fillRoundedRectangle(imageBounds, imageBounds.getHeight() * 0.12f);
-        g.setColour(activeColour.withAlpha(0.9f));
-        g.drawRoundedRectangle(imageBounds.expanded(1.0f), imageBounds.getHeight() * 0.12f, 1.0f);
-    } else if (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown) {
-        g.setColour(activeColour.withAlpha(shouldDrawButtonAsDown ? 0.9f : 0.55f));
-        g.drawRoundedRectangle(imageBounds.expanded(1.0f), imageBounds.getHeight() * 0.12f, 1.0f);
+    } else if (!isOn && (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown)) {
+        g.setColour(juce::Colours::white.withAlpha(shouldDrawButtonAsDown ? 0.25f : 0.12f));
+        g.fillRoundedRectangle(imageBounds, imageBounds.getHeight() * 0.12f);
     }
 }
 
@@ -4048,12 +4067,15 @@ void GalaxyHunterOneEditor::timerCallback() {
     globalTransposeUpButton.setEnabled(globalTranspose < 12);
     globalTransposeDownButton.setEnabled(globalTranspose > -12);
     const bool styleReadyNow = processor.loadedStylePath.isNotEmpty();
+    startStopBtn.getProperties().set("activeSection", processor.isPlaying.load());
     loadStyBtn.getProperties().set("redPulse", !styleReadyNow && blinkPhase);
+    loadStyBtn.getProperties().set("activeSection", styleReadyNow);
     loadSelectedVstiBtn.getProperties().set("redPulse", styleReadyNow && !anyMelodyLoaded && blinkPhase);
     loadSelectedVstiBtn.getProperties().set("greenOutline", anyMelodyLoaded);
     loadDrumsVstiBtn.getProperties().set("redPulse", styleReadyNow && anyMelodyLoaded && hasDrumTracks && !anyDrumLoaded && blinkPhase);
     loadDrumsVstiBtn.getProperties().set("greenOutline", anyDrumLoaded);
     // Child components need their own repaint after changing pulse properties.
+    startStopBtn.repaint();
     loadStyBtn.repaint();
     loadSelectedVstiBtn.repaint();
     loadDrumsVstiBtn.repaint();
@@ -4502,7 +4524,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 294, 414, 76, 12, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 304, 412, 76, 12, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
@@ -4613,11 +4635,11 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     }
 
     constexpr float x = 78.0f;
-    constexpr float y = 218.0f;
+    constexpr float y = 226.0f;
     constexpr float tileWidth = 88.0f;
     constexpr float gapX = 4.0f;
-    constexpr float gapY = 3.0f;
-    constexpr float tileHeight = 25.0f;
+    constexpr float gapY = 2.5f;
+    constexpr float tileHeight = 24.0f;
     const float virtualHeight = 704.0f;
     const float scaleX = getWidth() / 1600.0f;
     const float scaleY = getHeight() / virtualHeight;
@@ -4682,14 +4704,14 @@ void GalaxyHunterOneEditor::resized() {
     // Dynamic section buttons are positioned and shown by rebuildVisibleSectionTiles().
 
     breakBtnRect = {};
-    startStopBtn.setBounds(toScreen(78.0f, 338.0f, 84.0f, 29.0f));
-    panicBtn.setBounds(toScreen(166.0f, 338.0f, 70.0f, 29.0f));
-    chordModeButton.setBounds(toScreen(240.0f, 338.0f, 88.0f, 29.0f));
-    startModeButton.setBounds(toScreen(332.0f, 338.0f, 112.0f, 29.0f));
+    startStopBtn.setBounds(toScreen(78.0f, 338.0f, 88.0f, 28.0f));
+    panicBtn.setBounds(toScreen(171.0f, 338.0f, 66.0f, 28.0f));
+    chordModeButton.setBounds(toScreen(242.0f, 338.0f, 92.0f, 28.0f));
+    startModeButton.setBounds(toScreen(339.0f, 338.0f, 105.0f, 28.0f));
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(304.0f, 391.0f, 56.0f, 20.0f));
+    dawSyncButton.setBounds(toScreen(326.0f, 395.0f, 32.0f, 14.0f));
     tempoSlider.setBounds(toScreen(382.0f, 389.0f, 40.0f, 24.0f));
     tempoUpButton.setBounds(toScreen(424.0f, 389.0f, 20.0f, 13.0f));
     tempoDownButton.setBounds(toScreen(424.0f, 404.0f, 20.0f, 13.0f));
@@ -4704,18 +4726,17 @@ void GalaxyHunterOneEditor::resized() {
     loadStyBtn.setButtonText("");
     loadStyBtn.setBounds(toScreen(392.0f, 132.0f, 44.0f, 18.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
-    const float topY = 18.0f, topH = 32.0f;
+    const float topY = 18.0f, topH = 30.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    loadSelectedVstiBtn.setBounds(toScreen(1190.0f, topY, 90.0f, topH));
-    loadDrumsVstiBtn.setBounds(toScreen(1288.0f, topY, 90.0f, topH));
-    vstOptionsBtn.setBounds(toScreen(1386.0f, topY, 90.0f, topH));
-    // Global Transpose buttons with plain white label underneath, followed by SHOW VSTi STATUS before LOAD VST INSTRUMENTS.
-    globalTransposeUpButton.setBounds(toScreen(930.0f, topY, 32.0f, 24.0f));
-    globalTransposeDownButton.setBounds(toScreen(966.0f, topY, 32.0f, 24.0f));
-    globalTransposeLabel.setBounds(toScreen(896.0f, topY + 25.0f, 136.0f, 14.0f));
-    showVstiStatusBtn.setBounds(toScreen(1038.0f, topY, 140.0f, topH));
-    skinButton.setBounds(toScreen(1500.0f, topY, 88.0f, 18.0f));
+    globalTransposeUpButton.setBounds(toScreen(906.0f, topY, 28.0f, 22.0f));
+    globalTransposeDownButton.setBounds(toScreen(938.0f, topY, 28.0f, 22.0f));
+    globalTransposeLabel.setBounds(toScreen(870.0f, topY + 24.0f, 132.0f, 13.0f));
+    showVstiStatusBtn.setBounds(toScreen(1012.0f, topY, 108.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(1130.0f, topY, 136.0f, topH));
+    loadDrumsVstiBtn.setBounds(toScreen(1276.0f, topY, 110.0f, topH));
+    vstOptionsBtn.setBounds(toScreen(1396.0f, topY, 86.0f, topH));
+    skinButton.setBounds(toScreen(1498.0f, topY + 6.0f, 90.0f, 18.0f));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
 
@@ -4759,19 +4780,20 @@ void GalaxyHunterOneEditor::resized() {
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
         trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
         const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
-        const float toggleSize = 12.0f;
-        const float soloX = tx + 4.0f + (buttonHalfWidth - toggleSize) * 0.5f;
-        const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleSize) * 0.5f;
+        const float toggleW = 20.0f;
+        const float toggleH = 12.0f;
+        const float soloX = tx + 4.0f + (buttonHalfWidth - toggleW) * 0.5f;
+        const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleW) * 0.5f;
         soloButtons[i].setVisible(true);
         soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
-        soloButtons[i].setBounds(toScreen(soloX, mixY + 38.0f, toggleSize, toggleSize));
+        soloButtons[i].setBounds(toScreen(soloX, mixY + 38.0f, toggleW, toggleH));
         soloButtonLabels[i].setVisible(true);
-        soloButtonLabels[i].setBounds(toScreen(soloX - 1.0f, mixY + 52.0f, toggleSize + 2.0f, 11.0f));
+        soloButtonLabels[i].setBounds(toScreen(soloX, mixY + 52.0f, toggleW, 11.0f));
         muteButtons[i].setVisible(true);
         muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
-        muteButtons[i].setBounds(toScreen(muteX, mixY + 38.0f, toggleSize, toggleSize));
+        muteButtons[i].setBounds(toScreen(muteX, mixY + 38.0f, toggleW, toggleH));
         muteButtonLabels[i].setVisible(true);
-        muteButtonLabels[i].setBounds(toScreen(muteX - 1.0f, mixY + 52.0f, toggleSize + 2.0f, 11.0f));
+        muteButtonLabels[i].setBounds(toScreen(muteX, mixY + 52.0f, toggleW, 11.0f));
         volSliders[i].setVisible(true);
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
         volumeValueLabels[i].setVisible(true);
@@ -4812,8 +4834,9 @@ void GalaxyHunterOneEditor::resized() {
             const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)];
             const bool hasChannel = sourceIndex >= 8 && sourceIndex <= 23;
             styleEditButtons[i].setEnabled(hasChannel);
-            styleEditButtons[i].setBounds(toScreen(tx + 3.0f, mixY + 296.0f,
-                                                    juce::jmax(1.0f, colW - 6.0f), 36.0f));
+            const float editW = juce::jmax(18.0f, (colW - 6.0f) * 0.5f);
+            const float editX = tx + (colW - editW) * 0.5f;
+            styleEditButtons[i].setBounds(toScreen(editX, mixY + 306.0f, editW, 18.0f));
         } else {
             styleEditButtons[i].setEnabled(false);
             styleEditButtons[i].setBounds(0, 0, 0, 0);
