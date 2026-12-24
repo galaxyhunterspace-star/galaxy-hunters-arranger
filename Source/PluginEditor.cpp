@@ -2022,9 +2022,14 @@ private:
                 grabKeyboardFocus();
             };
             addAndMakeVisible(copySectionLabel);
-            copySectionLabel.setText("COPY COMPLETE SECTION", juce::dontSendNotification);
+            copySectionLabel.setText("COPY SECTION", juce::dontSendNotification);
             copySectionLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd5e5f4));
             copySectionLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            addAndMakeVisible(copyScopeBox);
+            copyScopeBox.addItem("SELECT ALL TO COPY", 1);
+            copyScopeBox.addItem("SELECT CURRENT TO COPY", 2);
+            copyScopeBox.setSelectedId(1, juce::dontSendNotification);
+            copyScopeBox.setTooltip("Choose whether copying transfers every MIDI track or only the currently edited track");
             addAndMakeVisible(copySourceBox);
             static const char* copySectionNames[kStyleSectionCount] = {
                 "INTRO A","INTRO B","INTRO C","MAIN A","MAIN B","MAIN C","MAIN D",
@@ -2042,21 +2047,42 @@ private:
             copyDestinationButtons[4].setToggleState(true, juce::dontSendNotification);
             addButton(copySectionButton, "COPY SECTION");
             addAndMakeVisible(copySectionButton);
-            copySectionButton.setTooltip("Copy every MIDI event and the section length to all checked destinations");
+            copySectionButton.setTooltip("Copy all tracks or only the currently edited MIDI track to the checked destination sections");
             copySectionButton.onClick = [this]() {
                 const int sourceIndex = juce::jlimit(0, kStyleSectionCount - 1, copySourceBox.getSelectedId() - 1);
                 const auto source = proc.styleParser.sections[static_cast<size_t>(sourceIndex)];
+                const bool copyAllTracks = copyScopeBox.getSelectedId() == 1;
+                const int currentChannel = juce::jlimit(1, 16, trackBox.getSelectedId());
                 bool copied = false;
                 for (int i = 0; i < kStyleSectionCount; ++i) {
                     if (i == sourceIndex || !copyDestinationButtons[static_cast<size_t>(i)].getToggleState())
                         continue;
-                    proc.styleParser.sections[static_cast<size_t>(i)] = source;
+
+                    auto& destination = proc.styleParser.sections[static_cast<size_t>(i)];
+                    if (copyAllTracks) {
+                        // Full mode intentionally replaces the complete destination section.
+                        destination = source;
+                    } else {
+                        // Track-only mode replaces just the channel being edited and leaves
+                        // every other destination track and the destination section length intact.
+                        destination.events.erase(
+                            std::remove_if(destination.events.begin(), destination.events.end(),
+                                [currentChannel](const StyleEvent& event) {
+                                    return event.midiChannel == currentChannel;
+                                }),
+                            destination.events.end());
+                        for (const auto& event : source.events)
+                            if (event.midiChannel == currentChannel)
+                                destination.events.push_back(event);
+                        destination.present = destination.present || source.present;
+                    }
                     copied = true;
                 }
                 if (copied) {
                     selectedEventIndex = -1;
                     refreshList(true);
-                    refreshSectionLength();
+                    if (copyAllTracks)
+                        refreshSectionLength();
                     markChanged();
                 }
                 grabKeyboardFocus();
@@ -2313,7 +2339,8 @@ private:
             place(durationLabel, durationEditor); place(noteLabel, noteEditor);
             place(velocityLabel, velocityEditor);
             eventInfo.setBounds(rightX, y + 2, fieldW, 42);
-            copySectionLabel.setBounds(rightX, y + 48, fieldW, 18);
+            copySectionLabel.setBounds(rightX, y + 48, 142, 18);
+            copyScopeBox.setBounds(rightX + 146, y + 46, fieldW - 146, 24);
             copySourceBox.setBounds(rightX, y + 68, fieldW, 24);
             for (int i = 0; i < kStyleSectionCount; ++i) {
                 const int col = i % 4;
@@ -2726,7 +2753,7 @@ private:
             addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
             undoButton, redoButton, recordButton, stopRecordButton, recordModeButton,
             metronomeButton, clearTrackNotesButton;
-        juce::ComboBox quantizeBox, countInBox, recordStartBox, copySourceBox, timeSignatureBox, gridQuantizeBox;
+        juce::ComboBox quantizeBox, countInBox, recordStartBox, copySourceBox, copyScopeBox, timeSignatureBox, gridQuantizeBox;
         juce::TextButton quantizeSelectedButton, quantizeLengthButton, deleteDoublesButton;
         juce::Label timeSignatureLabel, gridQuantizeLabel, copySectionLabel;
         std::array<juce::ToggleButton, kStyleSectionCount> copyDestinationButtons;
