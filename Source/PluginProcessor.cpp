@@ -1484,10 +1484,18 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
     int64_t chordTransposedNote = static_cast<int64_t>(note) + chordShift + qualityShift;
 
     if (isBassPart) {
-        // Keep the bass in the octave authored in the style. Chord recognition
-        // may transpose by semitones, but section changes and voice-leading
-        // must never wrap the note by +/-12 semitones.
-        chordTransposedNote = juce::jlimit<int64_t>(0, 127, chordTransposedNote);
+        // Transpose the bass pitch class with the detected chord, but preserve
+        // the MIDI octave authored in the style. A change such as C -> F or
+        // C -> Am must not cross an octave boundary just because the semitone
+        // shift crosses C. Explicit global/per-track octave controls are
+        // applied separately below and remain effective.
+        const int sourceOctave = juce::jlimit(0, 10, note / 12);
+        const int targetPitchClass = static_cast<int>(
+            (chordTransposedNote % 12 + 12) % 12);
+        const int octaveStart = sourceOctave * 12;
+        chordTransposedNote = juce::jlimit<int64_t>(
+            octaveStart, juce::jmin(127, octaveStart + 11),
+            octaveStart + targetPitchClass);
     }
 
     // Global and explicitly selected per-track octave shifts remain effective.
