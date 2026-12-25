@@ -22,10 +22,6 @@ juce_add_binary_data(ArrangerSkinAssets
         Resources/Skin/metal_knob.jpg
         Resources/Skin/metal_fader.jpg
         Resources/Skin/metal_fader_cap.png
-        Resources/Skin/hardware_button_user.png
-        Resources/Skin/hardware_button_user_off.png
-        Resources/Skin/hardware_button_small.png
-        Resources/Skin/hardware_button_small_off.png
         Resources/Skin/neon_button_wide.png
         Resources/Skin/neon_button_narrow.png
         Resources/Skin/hardware_knob_user.png

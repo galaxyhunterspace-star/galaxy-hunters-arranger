@@ -2850,7 +2850,6 @@ private:
                         // Calculate the source style's baseline register once on load.
                         // Subsequent piano-roll edits must not silently cancel pitch changes.
                         proc.recalculateAutomaticOctaveTransposition();
-                        proc.resetBassTransposeTracking();
                         proc.loadedStyleName = file.getFileName();
                         proc.loadedStylePath = file.getFullPathName();
                         int firstAvailable = static_cast<int>(SectionType::MainA);
@@ -3133,7 +3132,6 @@ setResizable(true, true);
                     if (processor.styParser.loadFromFile(file)) {
                         // Establish the automatic octave baseline from the imported source style.
                         processor.recalculateAutomaticOctaveTransposition();
-                        processor.resetBassTransposeTracking();
                         processor.loadedStyleName = file.getFileName();
                         processor.loadedStylePath = file.getFullPathName();
                         // Initialize each arranger channel from the style's MIDI CC7 value.
