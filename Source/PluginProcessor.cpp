@@ -1471,6 +1471,7 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
         : automaticOctaveTranspose[static_cast<size_t>(channelIndex)].load();
 
     int chordShift = 0;
+    int chordRootMidi = -1;
     ChordQuality chordQuality = ChordQuality::Major;
     {
         const juce::ScopedLock lock(stateLock);
@@ -1478,24 +1479,58 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
             chordShift = currentChord.root;
             chordQuality = currentChord.quality;
             if (chordShift > 6) chordShift -= 12;
+
+            if (isBassPart && !lastConfirmedLeftHandChordNotes.empty()) {
+                // Anchor the bass register to the actual root note in the
+                // confirmed left-hand voicing, not to the octave stored in
+                // the style file. This makes inversions and octave changes
+                // in the played chord determine the bass register naturally.
+                std::vector<int> voicing(lastConfirmedLeftHandChordNotes.begin(),
+                                         lastConfirmedLeftHandChordNotes.end());
+                auto middle = voicing.begin()
+                    + static_cast<std::ptrdiff_t>(voicing.size() / 2);
+                std::nth_element(voicing.begin(), middle, voicing.end());
+                const int voicingMiddle = *middle;
+
+                int bestDistance = 128;
+                for (const int heldNote : lastConfirmedLeftHandChordNotes) {
+                    if (((heldNote % 12) + 12) % 12 != currentChord.root)
+                        continue;
+                    const int distance = std::abs(heldNote - voicingMiddle);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        chordRootMidi = heldNote;
+                    }
+                }
+
+                // If the detected root is not physically present in the
+                // voicing, infer its octave from the centre of that voicing.
+                if (chordRootMidi < 0) {
+                    const int octaveBase = (voicingMiddle / 12) * 12;
+                    int bestRootDistance = 128;
+                    for (int octaveOffset = -12; octaveOffset <= 12; octaveOffset += 12) {
+                        const int candidate = octaveBase + chordShift + octaveOffset;
+                        if (candidate < 0 || candidate > 127)
+                            continue;
+                        const int distance = std::abs(candidate - voicingMiddle);
+                        if (distance < bestRootDistance) {
+                            bestRootDistance = distance;
+                            chordRootMidi = candidate;
+                        }
+                    }
+                }
+            }
         }
     }
     const int qualityShift = ChordDetector::qualityAdjustmentForNote(note, chordQuality);
     int64_t chordTransposedNote = static_cast<int64_t>(note) + chordShift + qualityShift;
 
-    if (isBassPart) {
-        // Transpose the bass pitch class with the detected chord, but preserve
-        // the MIDI octave authored in the style. A change such as C -> F or
-        // C -> Am must not cross an octave boundary just because the semitone
-        // shift crosses C. Explicit global/per-track octave controls are
-        // applied separately below and remain effective.
-        const int sourceOctave = juce::jlimit(0, 10, note / 12);
-        const int targetPitchClass = static_cast<int>(
-            (chordTransposedNote % 12 + 12) % 12);
-        const int octaveStart = sourceOctave * 12;
-        chordTransposedNote = juce::jlimit<int64_t>(
-            octaveStart, juce::jmin(127, octaveStart + 11),
-            octaveStart + targetPitchClass);
+    if (isBassPart && chordRootMidi >= 0) {
+        // Keep each bass-pattern note's chord-relative pitch class, but take
+        // its octave from the root's actual position in the played voicing.
+        // Explicit global/per-track octave controls are still applied below.
+        const int sourceInterval = ((note % 12) + 12) % 12 + qualityShift;
+        chordTransposedNote = static_cast<int64_t>(chordRootMidi) + sourceInterval;
     }
 
     // Global and explicitly selected per-track octave shifts remain effective.
