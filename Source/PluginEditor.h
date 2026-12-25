@@ -349,8 +349,6 @@ private:
     std::array<juce::ToggleButton, 24> soloButtons;
     std::array<float, 24> meterPeakHold{};
     std::array<juce::ToggleButton, 24> muteButtons;
-    std::array<juce::Label, 24> soloButtonLabels;
-    std::array<juce::Label, 24> muteButtonLabels;
     std::array<juce::Slider, 24> volSliders;
     std::array<juce::Label, 24> volumeValueLabels;
     std::array<juce::Slider, 24> panSliders;

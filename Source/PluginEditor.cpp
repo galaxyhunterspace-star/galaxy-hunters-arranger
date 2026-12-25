@@ -371,21 +371,26 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const bool styleEditorControl = static_cast<bool>(button.getProperties()["styleEditorControl"]);
     if (styleEditorControl) {
         const auto face = r.reduced(2.0f);
-        const auto base = button.findColour(button.getToggleState()
-            ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
-        g.setColour(juce::Colours::black.withAlpha(0.82f));
+        const bool illuminated = button.getToggleState() || down;
+        g.setColour(juce::Colours::black.withAlpha(0.84f));
         g.fillRoundedRectangle(face.translated(0.0f, down ? 1.0f : 2.0f), 4.0f);
-        juce::ColourGradient blue(base.brighter(highlighted ? 0.38f : 0.22f),
-            face.getX(), face.getY(), base.darker(0.42f), face.getX(), face.getBottom(), false);
-        g.setGradientFill(blue);
+        juce::ColourGradient metal(juce::Colour(0xff35414d), face.getX(), face.getY(),
+                                   juce::Colour(0xff111923), face.getX(), face.getBottom(), false);
+        g.setGradientFill(metal);
         g.fillRoundedRectangle(face, 4.0f);
-        g.setColour(base.brighter(isActive ? 0.9f : 0.48f).withAlpha(isActive ? 0.98f : 0.78f));
-        g.drawRoundedRectangle(face, 4.0f, isActive ? 2.0f : 1.1f);
-        g.setColour(juce::Colour(0xff75caff).withAlpha(isActive ? 0.34f : 0.14f));
-        g.drawRoundedRectangle(face.reduced(2.0f), 3.0f, 0.8f);
-        if (down) {
-            g.setColour(juce::Colours::black.withAlpha(0.18f));
-            g.fillRoundedRectangle(face, 4.0f);
+        g.setColour(juce::Colour(0xff718096).withAlpha(0.78f));
+        g.drawRoundedRectangle(face, 4.0f, 1.0f);
+        if (illuminated) {
+            const auto led = juce::Colour(0xff43c8ff);
+            g.setColour(led.withAlpha(0.20f));
+            g.drawRoundedRectangle(face.expanded(2.5f), 5.5f, 4.0f);
+            g.setColour(led.withAlpha(0.88f));
+            g.drawRoundedRectangle(face.expanded(1.0f), 5.0f, 2.0f);
+            g.setColour(juce::Colour(0xffa6eaff));
+            g.drawRoundedRectangle(face, 4.0f, 1.2f);
+        } else if (highlighted) {
+            g.setColour(juce::Colours::white.withAlpha(0.08f));
+            g.fillRoundedRectangle(face.reduced(2.0f), 3.0f);
         }
         return;
     }
@@ -487,14 +492,26 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
         return;
 
     const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
-    g.drawImage(image, imageBounds, juce::RectanglePlacement::centred);
-    if (isOn && isMute) {
-        g.setColour(juce::Colour(0xffff4545).withAlpha(0.28f));
-        g.fillRoundedRectangle(imageBounds, imageBounds.getHeight() * 0.12f);
-    } else if (!isOn && (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown)) {
-        g.setColour(juce::Colours::white.withAlpha(shouldDrawButtonAsDown ? 0.25f : 0.12f));
-        g.fillRoundedRectangle(imageBounds, imageBounds.getHeight() * 0.12f);
-    }
+    const auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
+    const auto face = bounds.reduced(1.0f);
+    const auto activeColour = isMute ? juce::Colour(0xffff9f1c) : juce::Colour(0xff32d583);
+    const bool illuminated = isOn || shouldDrawButtonAsDown;
+    g.setColour(juce::Colours::black.withAlpha(0.86f));
+    g.fillRoundedRectangle(face.translated(0.0f, shouldDrawButtonAsDown ? 1.0f : 1.8f), 3.0f);
+    juce::ColourGradient metal(juce::Colour(0xff35414d), face.getX(), face.getY(),
+                               juce::Colour(0xff111923), face.getX(), face.getBottom(), false);
+    g.setGradientFill(metal);
+    g.fillRoundedRectangle(face, 3.0f);
+    g.setColour(illuminated ? activeColour.withAlpha(0.22f) : juce::Colour(0xff657384).withAlpha(0.10f));
+    if (illuminated)
+        g.fillRoundedRectangle(face.reduced(1.5f), 2.0f);
+    g.setColour(illuminated ? activeColour : juce::Colour(0xff718096));
+    g.drawRoundedRectangle(face, 3.0f, illuminated ? 1.8f : 0.9f);
+    const auto text = button.getButtonText();
+    g.setColour(illuminated ? activeColour.brighter(0.28f) : juce::Colour(0xffd2dbe5));
+    g.setFont(juce::Font(juce::FontOptions(juce::jlimit(8.0f, 11.0f,
+        static_cast<float>(button.getHeight()) * 0.58f)).withStyle("Bold")));
+    g.drawFittedText(text, button.getLocalBounds(), juce::Justification::centred, 1);
 }
 
 void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
@@ -3284,7 +3301,7 @@ setResizable(true, true);
         trackToneLabels[i].setColour(juce::Label::textColourId, skinAccent().brighter(0.35f));
         addAndMakeVisible(trackToneLabels[i]);
 
-        soloButtons[i].setButtonText("");
+        soloButtons[i].setButtonText("S");
         soloButtons[i].setTooltip("Solo this track (S)");
         soloButtons[i].setToggleState(processor.tracks[i].solo.load(), juce::dontSendNotification);
         soloButtons[i].onClick = [this, i]() {
@@ -3293,7 +3310,7 @@ setResizable(true, true);
         };
         addAndMakeVisible(soloButtons[i]);
 
-        muteButtons[i].setButtonText("");
+        muteButtons[i].setButtonText("M");
         muteButtons[i].setTooltip("Mute this track (M)");
         muteButtons[i].setToggleState(processor.tracks[i].muted.load(), juce::dontSendNotification);
         muteButtons[i].onClick = [this, i]() {
@@ -3302,17 +3319,7 @@ setResizable(true, true);
         };
         addAndMakeVisible(muteButtons[i]);
 
-        soloButtonLabels[i].setText("S", juce::dontSendNotification);
-        soloButtonLabels[i].setJustificationType(juce::Justification::centred);
-        soloButtonLabels[i].setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-        soloButtonLabels[i].setColour(juce::Label::textColourId, skinAccent().brighter(0.25f));
-        addAndMakeVisible(soloButtonLabels[i]);
 
-        muteButtonLabels[i].setText("M", juce::dontSendNotification);
-        muteButtonLabels[i].setJustificationType(juce::Justification::centred);
-        muteButtonLabels[i].setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-        muteButtonLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffef4545));
-        addAndMakeVisible(muteButtonLabels[i]);
 
         volSliders[i].setSliderStyle(juce::Slider::LinearVertical);
         volSliders[i].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
@@ -3548,8 +3555,6 @@ void GalaxyHunterOneEditor::applyTheme() {
     for (int i = 0; i < 24; ++i) {
         trackNameLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
         trackToneLabels[i].setColour(juce::Label::textColourId, palette.accent.brighter(0.2f));
-        soloButtonLabels[i].setColour(juce::Label::textColourId, palette.accent);
-        muteButtonLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffef4545));
         volumeValueLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
         panValueLabels[i].setColour(juce::Label::textColourId, palette.parameterAccent);
 
@@ -4908,8 +4913,6 @@ void GalaxyHunterOneEditor::resized() {
         trackToneLabels[i].setVisible(false);
         soloButtons[i].setVisible(false);
         muteButtons[i].setVisible(false);
-        soloButtonLabels[i].setVisible(false);
-        muteButtonLabels[i].setVisible(false);
         volSliders[i].setVisible(false);
         volumeValueLabels[i].setVisible(false);
         panSliders[i].setVisible(false);
@@ -5004,20 +5007,16 @@ void GalaxyHunterOneEditor::resized() {
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
         trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
         const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
-        const float toggleW = 20.0f;
-        const float toggleH = 12.0f;
+        const float toggleW = 18.0f;
+        const float toggleH = 18.0f;
         const float soloX = tx + 4.0f + (buttonHalfWidth - toggleW) * 0.5f;
         const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleW) * 0.5f;
         soloButtons[i].setVisible(true);
         soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
-        soloButtons[i].setBounds(toScreen(soloX, mixY + 38.0f, toggleW, toggleH));
-        soloButtonLabels[i].setVisible(true);
-        soloButtonLabels[i].setBounds(toScreen(soloX, mixY + 52.0f, toggleW, 11.0f));
+        soloButtons[i].setBounds(toScreen(soloX, mixY + 39.0f, toggleW, toggleH));
         muteButtons[i].setVisible(true);
         muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
-        muteButtons[i].setBounds(toScreen(muteX, mixY + 38.0f, toggleW, toggleH));
-        muteButtonLabels[i].setVisible(true);
-        muteButtonLabels[i].setBounds(toScreen(muteX, mixY + 52.0f, toggleW, 11.0f));
+        muteButtons[i].setBounds(toScreen(muteX, mixY + 39.0f, toggleW, toggleH));
         volSliders[i].setVisible(true);
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
         volumeValueLabels[i].setVisible(true);
