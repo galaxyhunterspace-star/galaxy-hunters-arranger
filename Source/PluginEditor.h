@@ -17,7 +17,7 @@ public:
     const juce::Image& getRotaryKnobImage() const noexcept;
     const juce::Image& getVerticalFaderCapImage() const noexcept;
     const juce::Image& getHorizontalFaderCapImage() const noexcept;
-    void setSkin(int newSkin) { skinIndex = juce::jlimit(0, 1, newSkin); }
+    void setSkin(int newSkin) { skinIndex = juce::jlimit(0, 4, newSkin); }
     int getSkin() const { return skinIndex; }
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                           float sliderPosProportional, float rotaryStartAngle,
@@ -46,13 +46,25 @@ private:
     int skinIndex = 0;
     juce::Image panelTextureDark;
     juce::Image panelTextureLight;
+    juce::Image panelTextureObsidian;
+    juce::Image panelTextureWalnut;
+    juce::Image panelTextureNordic;
     juce::Image hardwareButtonImage;
     juce::Image hardwareButtonOffImage;
     juce::Image hardwareButtonSmallImage;
     juce::Image hardwareButtonSmallOffImage;
+    juce::Image button3dObsidian;
+    juce::Image button3dWalnut;
+    juce::Image button3dNordic;
     juce::Image rotaryKnobImage;
+    juce::Image rotaryKnobObsidian;
+    juce::Image rotaryKnobWalnut;
+    juce::Image rotaryKnobNordic;
     juce::Image verticalFaderCapImage;
     juce::Image horizontalFaderCapImage;
+    juce::Image faderCapObsidian;
+    juce::Image faderCapWalnut;
+    juce::Image faderCapNordic;
 };
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {
@@ -324,7 +336,7 @@ private:
     juce::TextButton loadStyBtn{"SELECT STYLE"};
     juce::TextButton scanPluginsBtn{"SCAN VSTi"};
     juce::TextButton vstOptionsBtn{"OPTIONS"};
-    juce::TextButton skinButton{"SKIN: BLUE"};
+    juce::TextButton skinButton{"SKINS"};
     int currentSkin = 0;
     juce::TextButton loadSelectedVstiBtn{"LOAD VSTi INSTRUMENTS"};
     juce::TextButton globalTransposeUpButton{"▲"};

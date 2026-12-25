@@ -31,6 +31,18 @@ juce_add_binary_data(ArrangerSkinAssets
         Resources/Skin/hardware_fader_user_horizontal.png
         Resources/Skin/brushed_panel_dark.png
         Resources/Skin/brushed_panel_light.png
+        Resources/Skin/panel_obsidian_glass.jpg
+        Resources/Skin/panel_walnut_studio.jpg
+        Resources/Skin/panel_nordic_broadcast.jpg
+        Resources/Skin/knob_3d_titanium.png
+        Resources/Skin/knob_3d_walnut.png
+        Resources/Skin/knob_3d_nordic.png
+        Resources/Skin/fader_3d_titanium.png
+        Resources/Skin/fader_3d_walnut.png
+        Resources/Skin/fader_3d_nordic.png
+        Resources/Skin/button_3d_bevel.png
+        Resources/Skin/button_3d_walnut.png
+        Resources/Skin/button_3d_nordic.png
 )
 
 set(VST2_SDK_CANDIDATE "${CMAKE_CURRENT_SOURCE_DIR}/SDKs/VST2_SDK")
