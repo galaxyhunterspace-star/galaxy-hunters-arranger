@@ -1189,7 +1189,6 @@ void GalaxyHunterOneProcessor::requestSection(SectionType next) {
 void GalaxyHunterOneProcessor::setPlaying(bool play) {
     const bool wasPlaying = isPlaying.exchange(play);
     if (play && !wasPlaying) {
-        resetBassTransposeTracking();
         currentBeat = 0.0;
         currentSectionStartBeat = 0.0;
         clockTickCounter = 0;
@@ -1451,11 +1450,6 @@ void GalaxyHunterOneProcessor::recalculateAutomaticOctaveTransposition() {
     }
 }
 
-void GalaxyHunterOneProcessor::resetBassTransposeTracking() {
-    for (auto& lastNote : lastTransposedBassNote)
-        lastNote.store(-1);
-}
-
 int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackIndex) {
     if (styleParser.isPercussionChannel(channel)) return note;
     const int idx = juce::jlimit(0, 23, trackIndex);
@@ -1490,19 +1484,10 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
     int64_t chordTransposedNote = static_cast<int64_t>(note) + chordShift + qualityShift;
 
     if (isBassPart) {
-        auto& lastNote = lastTransposedBassNote[static_cast<size_t>(channelIndex)];
-        const int previousBassNote = lastNote.load();
-        // Keep voice-leading state per MIDI channel, so Intro/Ending and
-        // Main/Fill bass parts cannot pull one another into another octave.
-        if (previousBassNote < 0) {
-            while (chordTransposedNote - note > 6) chordTransposedNote -= 12;
-            while (chordTransposedNote - note < -6) chordTransposedNote += 12;
-        } else {
-            while (chordTransposedNote - previousBassNote > 6) chordTransposedNote -= 12;
-            while (chordTransposedNote - previousBassNote < -6) chordTransposedNote += 12;
-        }
+        // Keep the bass in the octave authored in the style. Chord recognition
+        // may transpose by semitones, but section changes and voice-leading
+        // must never wrap the note by +/-12 semitones.
         chordTransposedNote = juce::jlimit<int64_t>(0, 127, chordTransposedNote);
-        lastNote.store(static_cast<int>(chordTransposedNote));
     }
 
     // Global and explicitly selected per-track octave shifts remain effective.
@@ -1513,7 +1498,6 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
 
 void GalaxyHunterOneProcessor::advanceSectionAtBarBoundary() {
     if (!sectionChangePending) return;
-    resetBassTransposeTracking();
     if (playingFillBeforeNext) {
         currentSection = pendingSection;
         pendingSection = postFillSection;
@@ -1991,7 +1975,6 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         leftHandStartRequest.store(false);
         lastPressedMidiNote.store(-1);
         for (auto& note : livePressedNotes) note.store(false);
-        resetBassTransposeTracking();
         for (auto& channelRoutes : soloHeldNoteRoutes)
             for (auto& noteRoute : channelRoutes)
                 noteRoute.outputNoteByTrack.fill(-1);
@@ -2961,7 +2944,6 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         }
     }
     recalculateAutomaticOctaveTransposition();
-    resetBassTransposeTracking();
     for (auto* t : state->getChildIterator()) {
         if (!t->hasTagName("Track")) continue;
         const int idx = t->getIntAttribute("index", -1);

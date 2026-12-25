@@ -175,7 +175,6 @@ public:
     // Chord channels 12-14 are aligned dynamically against the source voicing at each hit.
     std::array<std::atomic<int>, 16> automaticOctaveTranspose{};
     void recalculateAutomaticOctaveTransposition();
-    void resetBassTransposeTracking();
 
     void requestSection(SectionType next);
     void resetSectionSelectionToFirstAvailable();
@@ -284,8 +283,6 @@ private:
     static juce::String getGalaxyTrackLabel(int trackIndex);
     void triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn);
     int transposeNoteSTT(int note, int channel, int trackIndex);
-    // Audio-thread state used to keep successive bass notes in the nearest octave.
-    std::array<std::atomic<int>, 16> lastTransposedBassNote{};
     void advanceSectionAtBarBoundary();
     void timerCallback() override;
 };
