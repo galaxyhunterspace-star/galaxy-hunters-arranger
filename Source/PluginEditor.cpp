@@ -204,6 +204,9 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
       modulationWithShadowImage(decodeEmbeddedPng(BinaryData::modulation_with_shadow_png, BinaryData::modulation_with_shadow_pngSize)),
+      pitchKnobDownImage(decodeEmbeddedPng(BinaryData::knob_down_png, BinaryData::knob_down_pngSize)),
+      pitchKnobMiddleImage(decodeEmbeddedPng(BinaryData::knob_middle_png, BinaryData::knob_middle_pngSize)),
+      pitchKnobUpImage(decodeEmbeddedPng(BinaryData::knob_up_png, BinaryData::knob_up_pngSize)),
       startWithShadowImage(decodeEmbeddedPng(BinaryData::start_with_shadow_png, BinaryData::start_with_shadow_pngSize)),
       stopWithShadowImage(decodeEmbeddedPng(BinaryData::stop_with_shadow_png, BinaryData::stop_with_shadow_pngSize)) {
     rotaryKnobImageNeon = recolourWarmHardwareAccents(rotaryKnobImage);
@@ -231,6 +234,9 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     faderWithShadowImage = {};
     pitchBenderWithShadowImage = {};
     modulationWithShadowImage = {};
+    pitchKnobDownImage = {};
+    pitchKnobMiddleImage = {};
+    pitchKnobUpImage = {};
     startWithShadowImage = {};
     stopWithShadowImage = {};
 }
@@ -265,58 +271,56 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const auto tip = slider.getTooltip();
     const bool pitch = tip.startsWithIgnoreCase("PITCH BEND");
     const bool modulation = tip.startsWithIgnoreCase("MODULATION");
-    const juce::Image& wheel = pitch ? pitchBenderWithShadowImage : modulationWithShadowImage;
-    const juce::Image& knob = knobNoShadowImage;
-    if (pitch || modulation) {
-        if (!wheel.isValid()) return;
-    } else if (!knob.isValid() || !knobShadowImage.isValid()) return;
+    const bool panorama = tip.startsWithIgnoreCase("Pan:");
 
-    const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
     if (pitch || modulation) {
-        // Tilt the wheel face around a horizontal axle (top edge toward/away from user).
-        // Preserve the supplied PNG's native aspect ratio; do not rotate it like a clock hand.
-        const float travel = juce::jlimit(-1.0f, 1.0f,
-            static_cast<float>(sliderPosProportional) * 2.0f - 1.0f);
-        // Keep the wheel housing fixed; move its central face vertically to simulate
-        // the physical forward/back travel of a keyboard pitch/modulation wheel.
-        const float drawW = static_cast<float>(width) * 0.98f;
-        const float nativeAspect = static_cast<float>(wheel.getHeight()) / static_cast<float>(wheel.getWidth());
-        const float drawH = juce::jmin(drawW * nativeAspect, static_cast<float>(height) * 0.98f);
-        const int dx = juce::roundToInt(centre.x - drawW * 0.5f);
-        const int dy = juce::roundToInt(centre.y - drawH * 0.5f);
-        g.drawImageWithin(wheel, dx, dy, juce::roundToInt(drawW), juce::roundToInt(drawH),
-                          juce::RectanglePlacement::centred);
-        const auto face = juce::Rectangle<int>(
-            juce::roundToInt(wheel.getWidth() * 0.16f),
-            juce::roundToInt(wheel.getHeight() * 0.24f),
-            juce::roundToInt(wheel.getWidth() * 0.68f),
-            juce::roundToInt(wheel.getHeight() * 0.52f));
-        auto movingFace = wheel.getClippedImage(face);
-        const int shiftY = juce::roundToInt(travel * drawH * 0.16f);
-        g.saveState();
-        g.reduceClipRegion(x, y, width, height);
-        g.drawImageWithin(movingFace, dx + juce::roundToInt(drawW * 0.16f),
-            dy + juce::roundToInt(drawH * 0.24f) + shiftY,
-            juce::roundToInt(drawW * 0.68f), juce::roundToInt(drawH * 0.52f),
-            juce::RectanglePlacement::centred);
-        g.restoreState();
+        const juce::Image* artwork = nullptr;
+        if (pitch) {
+            // Pitch bend is spring-centred: low, neutral and high positions use
+            // the three supplied wheel-face images respectively.
+            if (sliderPosProportional < 0.3333f)
+                artwork = &pitchKnobDownImage;
+            else if (sliderPosProportional < 0.6667f)
+                artwork = &pitchKnobMiddleImage;
+            else
+                artwork = &pitchKnobUpImage;
+        } else {
+            // Modulation is unipolar: down at MIDI CC1 = 0, up above zero.
+            artwork = sliderPosProportional <= 0.0001f
+                ? &pitchKnobDownImage : &pitchKnobUpImage;
+        }
+        if (artwork == nullptr || !artwork->isValid())
+            return;
+        const auto bounds = juce::Rectangle<float>(
+            static_cast<float>(x), static_cast<float>(y),
+            static_cast<float>(width), static_cast<float>(height));
+        const auto imageBounds = fitImageToBounds(*artwork, bounds);
+        g.drawImage(*artwork, imageBounds, juce::RectanglePlacement::centred);
         return;
     }
 
+    if (!knobNoShadowImage.isValid() || !knobShadowImage.isValid())
+        return;
+
+    const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
     const auto shadowBounds = fitImageToBounds(knobShadowImage, bounds);
     const auto faceBounds = fitImageToBounds(knobNoShadowImage, bounds);
     g.drawImage(knobShadowImage, shadowBounds, juce::RectanglePlacement::centred);
 
-    // Keep the drop shadow stationary and rotate the knob face with the actual
-    // slider value. The pointer printed into the supplied face PNG now follows
-    // the complete rotary travel, including the Panorama control.
     const float rotaryAngle = rotaryStartAngle
         + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
     g.saveState();
     g.addTransform(juce::AffineTransform::rotation(rotaryAngle, centre.x, centre.y));
     g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
+    if (panorama) {
+        // The red, continuous pan indicator follows the live pan value.
+        // The midpoint of the -64..+64 range is exactly 12 o'clock.
+        g.setColour(juce::Colour(0xffe53935));
+        g.drawLine(centre.x + side * 0.31f, centre.y,
+                   centre.x + side * 0.10f, centre.y, 2.6f);
+    }
     g.restoreState();
 }
 
@@ -4918,10 +4922,10 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
 
     const float columnX = 80.0f;
     const float columnWidth = 112.0f; // Wider section controls fit in the left control bay.
-    const float columnGap = 4.0f;
+    const float columnGap = 1.0f;
     const float firstY = 185.0f;
     const float tileHeight = 62.0f;
-    const float rowGap = 3.0f;
+    const float rowGap = 1.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -5106,9 +5110,9 @@ void GalaxyHunterOneEditor::resized() {
         const int panAmount = juce::roundToInt(std::abs(pan) * 64.0f);
         panValueLabels[i].setText(panAmount == 0 ? "0" : (pan < 0.0f ? "-" : "+") + juce::String(panAmount),
                                   juce::dontSendNotification);
-        panValueLabels[i].setVisible(true);
+        panValueLabels[i].setVisible(false);
         panSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 218.0f, colW - 4.0f, 30.0f));
-        panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 243.0f, colW - 6.0f, 12.0f));
+        panValueLabels[i].setBounds(0, 0, 0, 0);
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
         const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
         octaveDownButtons[i].setBounds(toScreen(tx+3.0f,mixY+255.0f,tw,18.0f));
