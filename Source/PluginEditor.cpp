@@ -136,9 +136,9 @@ juce::Image decodeEmbeddedPng(const void* data, int dataSize) {
 Pa1000LookAndFeel::Pa1000LookAndFeel()
     : panelTextureDark(decodeEmbeddedPng(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)),
       panelTextureLight(decodeEmbeddedPng(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize)),
-      hardwareButtonImage(decodeEmbeddedPng(BinaryData::hardware_button_user_png, BinaryData::hardware_button_user_pngSize)),
+      hardwareButtonImage(decodeEmbeddedPng(BinaryData::neon_button_wide_png, BinaryData::neon_button_wide_pngSize)),
       hardwareButtonOffImage(decodeEmbeddedPng(BinaryData::hardware_button_user_off_png, BinaryData::hardware_button_user_off_pngSize)),
-      hardwareButtonSmallImage(decodeEmbeddedPng(BinaryData::hardware_button_small_png, BinaryData::hardware_button_small_pngSize)),
+      hardwareButtonSmallImage(decodeEmbeddedPng(BinaryData::neon_button_narrow_png, BinaryData::neon_button_narrow_pngSize)),
       hardwareButtonSmallOffImage(decodeEmbeddedPng(BinaryData::hardware_button_small_off_png, BinaryData::hardware_button_small_off_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
@@ -370,27 +370,24 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
                        || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
     const bool styleEditorControl = static_cast<bool>(button.getProperties()["styleEditorControl"]);
     if (styleEditorControl) {
-        const auto face = r.reduced(2.0f);
+        const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
         const bool illuminated = button.getToggleState() || down;
-        g.setColour(juce::Colours::black.withAlpha(0.84f));
-        g.fillRoundedRectangle(face.translated(0.0f, down ? 1.0f : 2.0f), 4.0f);
-        juce::ColourGradient metal(juce::Colour(0xff35414d), face.getX(), face.getY(),
-                                   juce::Colour(0xff111923), face.getX(), face.getBottom(), false);
-        g.setGradientFill(metal);
-        g.fillRoundedRectangle(face, 4.0f);
-        g.setColour(juce::Colour(0xff718096).withAlpha(0.78f));
-        g.drawRoundedRectangle(face, 4.0f, 1.0f);
-        if (illuminated) {
-            const auto led = juce::Colour(0xff43c8ff);
-            g.setColour(led.withAlpha(0.20f));
-            g.drawRoundedRectangle(face.expanded(2.5f), 5.5f, 4.0f);
-            g.setColour(led.withAlpha(0.88f));
-            g.drawRoundedRectangle(face.expanded(1.0f), 5.0f, 2.0f);
-            g.setColour(juce::Colour(0xffa6eaff));
-            g.drawRoundedRectangle(face, 4.0f, 1.2f);
-        } else if (highlighted) {
+        const auto& styleButtonImage = useSmallButton
+            ? (illuminated ? getHardwareButtonSmallImage() : getHardwareButtonSmallOffImage())
+            : (illuminated ? getHardwareButtonImage() : getHardwareButtonOffImage());
+        const auto imageBounds = fitImageToBounds(styleButtonImage, r);
+        if (styleButtonImage.isValid())
+            g.drawImage(styleButtonImage, imageBounds, juce::RectanglePlacement::centred);
+        else {
+            const auto face = r.reduced(2.0f);
+            g.setColour(juce::Colour(0xff202a35));
+            g.fillRoundedRectangle(face, 4.0f);
+            g.setColour(juce::Colour(0xff718096));
+            g.drawRoundedRectangle(face, 4.0f, 1.0f);
+        }
+        if (highlighted && !illuminated) {
             g.setColour(juce::Colours::white.withAlpha(0.08f));
-            g.fillRoundedRectangle(face.reduced(2.0f), 3.0f);
+            g.fillRoundedRectangle(imageBounds.reduced(2.0f), 3.0f);
         }
         return;
     }
