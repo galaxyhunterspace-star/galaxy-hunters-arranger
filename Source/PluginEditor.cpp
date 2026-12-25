@@ -353,22 +353,14 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 }
 
 void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
-                                           const juce::Colour&, bool highlighted, bool down) {
+                                           const juce::Colour&, bool highlighted, bool) {
     auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
 
     const auto& palette = themePalette();
     const auto* textButton = dynamic_cast<const juce::TextButton*>(&button);
     const float captionHeight = textButton != nullptr ? getButtonCaptionBandHeight(*textButton) : 0.0f;
-    const auto captionBounds = bounds.removeFromTop(captionHeight);
+    bounds.removeFromTop(captionHeight);
     const auto r = bounds;
-    // Keep text labels clean directly above the hardware button without brown background bands.
-
-    const bool isActive = button.getToggleState()
-                       || static_cast<bool>(button.getProperties()["greenPulse"])
-                       || static_cast<bool>(button.getProperties()["greenOutline"])
-                       || static_cast<bool>(button.getProperties()["activeSection"])
-                       || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
-    const bool styleEditorControl = static_cast<bool>(button.getProperties()["styleEditorControl"]);
     if (styleEditorControl) {
         const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
         const bool illuminated = button.getToggleState() || down;
