@@ -292,7 +292,6 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             juce::roundToInt(wheel.getWidth() * 0.68f),
             juce::roundToInt(wheel.getHeight() * 0.52f));
         auto movingFace = wheel.getClippedImage(face);
-        const float travel = juce::jlimit(-1.0f, 1.0f, static_cast<float>(sliderPosProportional) * 2.0f - 1.0f);
         const int shiftY = juce::roundToInt(travel * drawH * 0.16f);
         g.saveState();
         g.reduceClipRegion(x, y, width, height);
