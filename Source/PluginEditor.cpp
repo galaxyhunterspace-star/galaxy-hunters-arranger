@@ -23,26 +23,56 @@ const EditorPalette& themePalette() {
     // Skin 0: brushed-silver hardware, dark control wells and blue illumination.
     static const EditorPalette silver{
         juce::Colour(0xff16a8ff),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff172431), juce::Colour(0xff24394b), juce::Colour(0xff536879),
-        juce::Colour(0xff0c1723), juce::Colour(0xff132130),
-        juce::Colour(0xff172532), juce::Colour(0xff138bd5),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3)
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff303438),
+        juce::Colour(0xff303438),
+        juce::Colour(0xff303438),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3)
     };
     // Skin 1: graphite-black chassis, glass panels and intense cyan/blue neon.
     static const EditorPalette neon{
         juce::Colour(0xff00bfff),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff172431), juce::Colour(0xff24394b), juce::Colour(0xff536879),
-        juce::Colour(0xff0c1723), juce::Colour(0xff132130),
-        juce::Colour(0xff172532), juce::Colour(0xff00c8ff),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
-        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3)
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff303438),
+        juce::Colour(0xff303438),
+        juce::Colour(0xff303438),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3)
     };
     return gArrangerSkin == 0 ? silver : neon;
 }
@@ -229,15 +259,32 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                                        float sliderPosProportional, float, float,
                                        juce::Slider& slider) {
     const auto tip = slider.getTooltip();
-    const juce::Image& knob = tip.startsWithIgnoreCase("PITCH BEND")
-        ? pitchBenderWithShadowImage
-        : tip.startsWithIgnoreCase("MODULATION")
-            ? modulationWithShadowImage : getRotaryKnobImage();
-    if (!knob.isValid())
-        return;
+    const bool pitch = tip.startsWithIgnoreCase("PITCH BEND");
+    const bool modulation = tip.startsWithIgnoreCase("MODULATION");
+    const juce::Image& knob = pitch ? pitchBenderWithShadowImage
+        : modulation ? modulationWithShadowImage : getRotaryKnobImage();
+    if (!knob.isValid()) return;
 
-    const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
     const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
+    if (pitch || modulation) {
+        // Tilt the wheel face around a horizontal axle (top edge toward/away from user).
+        // Preserve the supplied PNG's native aspect ratio; do not rotate it like a clock hand.
+        const float travel = juce::jlimit(-1.0f, 1.0f,
+            static_cast<float>(sliderPosProportional) * 2.0f - 1.0f);
+        const float tilt = travel * juce::MathConstants<float>::pi * 0.34f;
+        const float yScale = juce::jmax(0.34f, std::cos(tilt));
+        const float drawW = static_cast<float>(width) * 0.98f;
+        const float nativeAspect = static_cast<float>(knob.getHeight())
+            / static_cast<float>(knob.getWidth());
+        const float drawH = juce::jmin(drawW * nativeAspect * yScale,
+                                       static_cast<float>(height) * 0.98f);
+        g.drawImageWithin(knob, juce::roundToInt(centre.x - drawW * 0.5f),
+            juce::roundToInt(centre.y - drawH * 0.5f), juce::roundToInt(drawW),
+            juce::roundToInt(drawH), juce::RectanglePlacement::centred);
+        return;
+    }
+
+    const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.45f;
     const float start = juce::MathConstants<float>::pi * 1.25f;
     const float end = juce::MathConstants<float>::pi * 2.75f;
     const float angle = start + juce::jlimit(0.0f, 1.0f, sliderPosProportional) * (end - start);
@@ -246,8 +293,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         -static_cast<float>(knob.getHeight()) * 0.5f)
         .scaled(side / static_cast<float>(knob.getWidth()),
                 side / static_cast<float>(knob.getHeight()))
-        .rotated(angle)
-        .translated(centre.x, centre.y);
+        .rotated(angle).translated(centre.x, centre.y);
     g.drawImageTransformed(knob, transform, false);
 }
 
@@ -288,7 +334,7 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     const float top = volumeFader ? static_cast<float>(y + 1) : static_cast<float>(y + 4);
     const float bottom = volumeFader ? static_cast<float>(y + height - 1)
                                      : static_cast<float>(y + height - 4);
-    const float trackW = volumeFader ? 4.0f : 5.0f;
+    const float trackW = volumeFader ? 8.0f : 7.0f;
     g.setColour(juce::Colour(0xff9da0a3));
     g.fillRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
     g.setColour(juce::Colour(0xffe6e8e9));
@@ -296,11 +342,11 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
     const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
     const float thumbY = bottom - proportion * (bottom - top);
-    const float capW = juce::jmin(static_cast<float>(width) * 0.72f, 38.0f);
+    const float capW = juce::jmin(static_cast<float>(width) * 0.82f, 76.0f);
     const float aspect = capImage.isValid()
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
         : 0.55f;
-    const float capH = juce::jmin(static_cast<float>(height) * 0.20f, capW * aspect);
+    const float capH = juce::jmin(static_cast<float>(height) * 0.40f, capW * aspect);
     const juce::Rectangle<float> cap(cx - capW * 0.5f, thumbY - capH * 0.5f, capW, capH);
     if (capImage.isValid())
         g.drawImageWithin(capImage, juce::roundToInt(cap.getX()), juce::roundToInt(cap.getY()),
@@ -4484,11 +4530,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
     // ARRANGER STATUS: current style section, rhythmic pulse and upcoming transition.
     const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 36.0f, scr1.getWidth() - 20.0f, 104.0f);
-    juce::ColourGradient heroGrad(palette.cardTop, heroCard.getX(), heroCard.getY(),
-                                  palette.cardBottom, heroCard.getRight(), heroCard.getBottom(), false);
-    g.setGradientFill(heroGrad);
+    g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(heroCard, 6.0f);
-    g.setColour(palette.cardEdge);
+    g.fillRoundedRectangle(heroCard, 6.0f);
+    g.setColour(juce::Colour(0xff55595d));
     g.drawRoundedRectangle(heroCard, 6.0f, 1.0f);
 
     const int sectionIndex = static_cast<int>(processor.currentSection);
@@ -4496,7 +4541,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         : sectionIndex <= 10 ? 2 : sectionIndex == 15 ? 3 : 4;
     const juce::String sectionName = getSectionName(processor.currentSection).toUpperCase();
     const bool playing = processor.isPlaying.load();
-    g.setColour(palette.secondaryText);
+    g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
     g.drawText("ARRANGER STATUS", heroCard.getX() + 12.0f, heroCard.getY() + 7.0f, 130.0f, 13.0f,
                juce::Justification::left);
@@ -4507,11 +4552,11 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.drawText(playing ? "PLAYING" : "STOPPED", heroCard.getRight() - 62.0f, heroCard.getY() + 7.0f, 49.0f, 14.0f,
                juce::Justification::centred);
 
-    g.setColour(skinAccent().brighter(0.35f));
+    g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(21.0f).withStyle("Bold")));
     g.drawText(sectionName, heroCard.getX() + 12.0f, heroCard.getY() + 23.0f, 145.0f, 27.0f,
                juce::Justification::left, true);
-    g.setColour(palette.secondaryText);
+    g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(9.0f)));
     g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  —",
                heroCard.getX() + 92.0f, heroCard.getY() + 30.0f, 92.0f, 16.0f,
@@ -4527,9 +4572,9 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     for (int i = 0; i < 5; ++i) {
         const float gx = heroCard.getX() + 12.0f + i * (groupW + groupGap);
         const bool active = i == sectionGroup;
-        g.setColour(active ? palette.accent.darker(0.55f) : palette.panelTop);
+        g.setColour(active ? juce::Colour(0xff34383c) : juce::Colour(0xff202326));
         g.fillRoundedRectangle(gx, groupY, groupW, 16.0f, 3.0f);
-        g.setColour(active ? palette.accent.brighter(0.35f) : palette.mutedText);
+        g.setColour(juce::Colours::white);
         g.drawRoundedRectangle(gx, groupY, groupW, 16.0f, 3.0f, active ? 1.2f : 0.6f);
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
         g.drawText(groupNames[i], static_cast<int>(gx), static_cast<int>(groupY), static_cast<int>(groupW), 16,
@@ -4570,7 +4615,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const auto nextSection = processor.sectionChangePending ? processor.pendingSection : processor.postFillSection;
         nextText = "NEXT  " + getSectionName(nextSection).toUpperCase();
     }
-    g.setColour(skinAccent().brighter(0.35f));
+    g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
     g.drawText(nextText, static_cast<int>(heroCard.getX() + 145.0f), static_cast<int>(heroCard.getY() + 82.0f),
                static_cast<int>(heroCard.getWidth() - 157.0f), 13, juce::Justification::right, true);
@@ -4643,8 +4688,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             // 16-segment audio level meter: driven by smoothed post-fader block RMS.
             const float ledX = slot.getRight() - 9.0f;
             // Match the LED ladder's vertical travel to the adjacent Volume fader.
-            const float ledTop = slot.getY() + 77.0f;
-            const float ledHeight = 133.0f;
+            const float ledTop = slot.getY() + 52.0f;
+            const float ledHeight = 266.0f;
             constexpr int ledCount = 16;
             constexpr float ledGap = 1.5f;
             const float ledSegmentHeight = (ledHeight - ledGap * (ledCount - 1)) / ledCount;
@@ -4654,8 +4699,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 : 0;
             for (int led = 0; led < ledCount; ++led) {
                 const float y = ledTop + ledHeight - (led + 1) * (ledSegmentHeight + ledGap) + ledGap;
-                const juce::Colour ledColour = led >= 14 ? juce::Colour(0xffef4444)
-                    : (led >= 8 ? juce::Colour(0xffeab308) : juce::Colour(0xff22c55e));
+                const juce::Colour ledColour(0xff9b59d0);
                 g.setColour(led < litSegments ? ledColour : ledColour.withAlpha(0.16f));
                 g.fillRoundedRectangle(ledX, y, 4.5f, ledSegmentHeight, 1.0f);
             }
@@ -4932,24 +4976,24 @@ void GalaxyHunterOneEditor::resized() {
     tempoDownButton.setAlpha(0.0f);
 
     // Keep the interactive controls aligned with the two painted wheel wells.
-    pitchWheelSlider.setBounds(toScreen(13.0f, 558.0f, 54.0f, 54.0f));
-    modulationWheelSlider.setBounds(toScreen(79.0f, 558.0f, 54.0f, 54.0f));
+    pitchWheelSlider.setBounds(toScreen(8.0f, 552.0f, 64.0f, 64.0f));
+    modulationWheelSlider.setBounds(toScreen(76.0f, 552.0f, 64.0f, 64.0f));
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
     loadStyBtn.setBounds(toScreen(392.0f, 132.0f, 44.0f, 18.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
-    const float topY = 18.0f, topH = 30.0f;
+    const float topY = 6.0f, topH = 60.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeUpButton.setBounds(toScreen(906.0f, topY, 28.0f, 22.0f));
-    globalTransposeDownButton.setBounds(toScreen(938.0f, topY, 28.0f, 22.0f));
-    globalTransposeLabel.setBounds(toScreen(870.0f, topY + 24.0f, 132.0f, 13.0f));
-    showVstiStatusBtn.setBounds(toScreen(1012.0f, topY, 108.0f, topH));
-    loadSelectedVstiBtn.setBounds(toScreen(1130.0f, topY, 136.0f, topH));
-    loadDrumsVstiBtn.setBounds(toScreen(1276.0f, topY, 110.0f, topH));
-    vstOptionsBtn.setBounds(toScreen(1396.0f, topY, 86.0f, topH));
-    skinButton.setBounds(toScreen(1498.0f, topY + 6.0f, 90.0f, 18.0f));
+    globalTransposeUpButton.setBounds(toScreen(350.0f, topY, 56.0f, topH));
+    globalTransposeDownButton.setBounds(toScreen(410.0f, topY, 56.0f, topH));
+    globalTransposeLabel.setBounds(toScreen(350.0f, 51.0f, 116.0f, 13.0f));
+    loadDrumsVstiBtn.setBounds(toScreen(480.0f, topY, 220.0f, topH));
+    vstOptionsBtn.setBounds(toScreen(712.0f, topY, 172.0f, topH));
+    skinButton.setBounds(toScreen(896.0f, topY, 180.0f, topH));
+    showVstiStatusBtn.setBounds(toScreen(1088.0f, topY, 216.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(1316.0f, topY, 272.0f, topH));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
 
@@ -5018,8 +5062,8 @@ void GalaxyHunterOneEditor::resized() {
         } else {
             volSliders[i].setTooltip("Solo layer volume");
         }
-        // Match the Volume fader's top edge and 133 px height to its LED ladder.
-        volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 133.0f));
+        // Double-height fader, aligned to the enlarged 16-segment meter.
+        volSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 50.0f, colW - 13.0f, 266.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         const float pan = static_cast<float>(panSliders[i].getValue());
@@ -5027,7 +5071,7 @@ void GalaxyHunterOneEditor::resized() {
         panValueLabels[i].setText(panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount),
                                   juce::dontSendNotification);
         panValueLabels[i].setVisible(true);
-        panSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 223.0f, colW - 10.0f, 20.0f));
+        panSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 218.0f, colW - 4.0f, 30.0f));
         panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 243.0f, colW - 6.0f, 12.0f));
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
         const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
@@ -5043,9 +5087,9 @@ void GalaxyHunterOneEditor::resized() {
             const int sourceIndex = styleTrackIndices[static_cast<size_t>(i)];
             const bool hasChannel = sourceIndex >= 8 && sourceIndex <= 23;
             styleEditButtons[i].setEnabled(hasChannel);
-            const float editW = juce::jmax(18.0f, (colW - 6.0f) * 0.5f);
+            const float editW = juce::jmax(36.0f, colW - 6.0f);
             const float editX = tx + (colW - editW) * 0.5f;
-            styleEditButtons[i].setBounds(toScreen(editX, mixY + 306.0f, editW, 18.0f));
+            styleEditButtons[i].setBounds(toScreen(editX, mixY + 294.0f, editW, 36.0f));
         } else {
             styleEditButtons[i].setEnabled(false);
             styleEditButtons[i].setBounds(0, 0, 0, 0);
