@@ -137,9 +137,7 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
     : panelTextureDark(decodeEmbeddedPng(BinaryData::brushed_panel_dark_png, BinaryData::brushed_panel_dark_pngSize)),
       panelTextureLight(decodeEmbeddedPng(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize)),
       hardwareButtonImage(decodeEmbeddedPng(BinaryData::neon_button_wide_png, BinaryData::neon_button_wide_pngSize)),
-      hardwareButtonOffImage(decodeEmbeddedPng(BinaryData::hardware_button_user_off_png, BinaryData::hardware_button_user_off_pngSize)),
       hardwareButtonSmallImage(decodeEmbeddedPng(BinaryData::neon_button_narrow_png, BinaryData::neon_button_narrow_pngSize)),
-      hardwareButtonSmallOffImage(decodeEmbeddedPng(BinaryData::hardware_button_small_off_png, BinaryData::hardware_button_small_off_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {}
@@ -148,9 +146,7 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     panelTextureDark = {};
     panelTextureLight = {};
     hardwareButtonImage = {};
-    hardwareButtonOffImage = {};
     hardwareButtonSmallImage = {};
-    hardwareButtonSmallOffImage = {};
     rotaryKnobImage = {};
     verticalFaderCapImage = {};
     horizontalFaderCapImage = {};
@@ -160,9 +156,7 @@ const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
     return gArrangerSkin == 0 ? panelTextureDark : panelTextureLight;
 }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept { return hardwareButtonImage; }
-const juce::Image& Pa1000LookAndFeel::getHardwareButtonOffImage() const noexcept { return hardwareButtonOffImage; }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept { return hardwareButtonSmallImage; }
-const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallOffImage() const noexcept { return hardwareButtonSmallOffImage; }
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept { return rotaryKnobImage; }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept { return verticalFaderCapImage; }
 const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept { return horizontalFaderCapImage; }
@@ -355,50 +349,26 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
                                            const juce::Colour&, bool highlighted, bool) {
     auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
-
-    const auto& palette = themePalette();
     const auto* textButton = dynamic_cast<const juce::TextButton*>(&button);
     const float captionHeight = textButton != nullptr ? getButtonCaptionBandHeight(*textButton) : 0.0f;
     bounds.removeFromTop(captionHeight);
     const auto r = bounds;
-    if (styleEditorControl) {
-        const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
-        const bool illuminated = button.getToggleState() || down;
-        const auto& styleButtonImage = useSmallButton
-            ? (illuminated ? getHardwareButtonSmallImage() : getHardwareButtonSmallOffImage())
-            : (illuminated ? getHardwareButtonImage() : getHardwareButtonOffImage());
-        const auto imageBounds = fitImageToBounds(styleButtonImage, r);
-        if (styleButtonImage.isValid())
-            g.drawImage(styleButtonImage, imageBounds, juce::RectanglePlacement::centred);
-        else {
-            const auto face = r.reduced(2.0f);
-            g.setColour(juce::Colour(0xff202a35));
-            g.fillRoundedRectangle(face, 4.0f);
-            g.setColour(juce::Colour(0xff718096));
-            g.drawRoundedRectangle(face, 4.0f, 1.0f);
-        }
-        if (highlighted && !illuminated) {
-            g.setColour(juce::Colours::white.withAlpha(0.08f));
-            g.fillRoundedRectangle(imageBounds.reduced(2.0f), 3.0f);
-        }
-        return;
-    }
-    const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
+
+    // Use the two supplied PNGs as-is. Small controls get the narrow PNG;
+    // all larger controls get the wide PNG. No legacy "off" artwork is mixed in.
+    const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small"
+        || button.getWidth() < 54;
     const auto& buttonImage = useSmallButton
-        ? (isActive ? getHardwareButtonSmallImage() : getHardwareButtonSmallOffImage())
-        : (isActive ? getHardwareButtonImage() : getHardwareButtonOffImage());
+        ? getHardwareButtonSmallImage()
+        : getHardwareButtonImage();
     const auto imageBounds = fitImageToBounds(buttonImage, r);
     const auto faceBounds = imageBounds.isEmpty() ? r : imageBounds;
     const float cornerRadius = faceBounds.getHeight() * 0.16f;
-    g.setColour(juce::Colours::black.withAlpha(0.82f));
-    g.fillRoundedRectangle(faceBounds.translated(0.0f, down ? 1.0f : 2.5f), cornerRadius);
-    if (buttonImage.isValid()) {
+
+    if (buttonImage.isValid())
         g.drawImage(buttonImage, imageBounds, juce::RectanglePlacement::centred);
-        if (down) {
-            g.setColour(juce::Colours::black.withAlpha(0.16f));
-            g.fillRoundedRectangle(imageBounds, cornerRadius);
-        }
-    } else {
+    else {
+        const auto& palette = themePalette();
         const auto face = r.reduced(2.0f);
         g.setColour(palette.controlEdge.withAlpha(0.92f));
         g.fillRoundedRectangle(face, juce::jmin(4.5f, face.getHeight() * 0.25f));
@@ -475,7 +445,6 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
                                            bool shouldDrawButtonAsHighlighted,
                                            bool shouldDrawButtonAsDown) {
     const bool isOn = button.getToggleState();
-    const auto& image = isOn ? getHardwareButtonImage() : getHardwareButtonOffImage();
     const auto imageBounds = fitImageToBounds(image, button.getLocalBounds().toFloat().reduced(1.0f));
     if (!image.isValid() || imageBounds.isEmpty())
         return;
