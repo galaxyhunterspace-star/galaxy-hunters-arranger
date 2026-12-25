@@ -49,8 +49,11 @@ private:
     juce::Image hardwareButtonImageSilver;
     juce::Image hardwareButtonSmallImageSilver;
     juce::Image rotaryKnobImage;
+    juce::Image rotaryKnobImageNeon;
     juce::Image verticalFaderCapImage;
+    juce::Image verticalFaderCapImageNeon;
     juce::Image horizontalFaderCapImage;
+    juce::Image horizontalFaderCapImageNeon;
 };
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {

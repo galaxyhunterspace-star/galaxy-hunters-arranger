@@ -132,6 +132,29 @@ juce::Image decodeEmbeddedPng(const void* data, int dataSize) {
     juce::PNGImageFormat png;
     return png.decodeImage(stream);
 }
+
+// Generate the neon hardware variant from the same detailed source artwork.
+// Warm, saturated indicator pixels are shifted to cyan; neutral metal,
+// antialiasing, alpha edges and the original cast shadows are preserved.
+juce::Image recolourWarmHardwareAccents(const juce::Image& source) {
+    if (!source.isValid())
+        return {};
+    auto result = source.createCopy();
+    for (int y = 0; y < result.getHeight(); ++y) {
+        for (int x = 0; x < result.getWidth(); ++x) {
+            const auto pixel = result.getPixelAt(x, y);
+            if (pixel.getAlpha() < 0.02f || pixel.getSaturation() < 0.38f)
+                continue;
+            const float hue = pixel.getHue();
+            if (hue >= 0.045f && hue <= 0.19f) {
+                result.setPixelAt(x, y, juce::Colour::fromHSV(
+                    0.535f, juce::jlimit(0.0f, 1.0f, pixel.getSaturation() * 1.08f),
+                    pixel.getBrightness(), pixel.getAlpha()));
+            }
+        }
+    }
+    return result;
+}
 }
 
 Pa1000LookAndFeel::Pa1000LookAndFeel()
@@ -143,7 +166,11 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       hardwareButtonSmallImageSilver(decodeEmbeddedPng(BinaryData::hardware_button_small_png, BinaryData::hardware_button_small_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
-      horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {}
+      horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {
+    rotaryKnobImageNeon = recolourWarmHardwareAccents(rotaryKnobImage);
+    verticalFaderCapImageNeon = recolourWarmHardwareAccents(verticalFaderCapImage);
+    horizontalFaderCapImageNeon = recolourWarmHardwareAccents(horizontalFaderCapImage);
+}
 
 void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     panelTextureDark = {};
@@ -153,8 +180,11 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     hardwareButtonImageSilver = {};
     hardwareButtonSmallImageSilver = {};
     rotaryKnobImage = {};
+    rotaryKnobImageNeon = {};
     verticalFaderCapImage = {};
+    verticalFaderCapImageNeon = {};
     horizontalFaderCapImage = {};
+    horizontalFaderCapImageNeon = {};
 }
 
 const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
@@ -166,9 +196,15 @@ const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept {
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept {
     return skinIndex == 0 ? hardwareButtonSmallImageSilver : hardwareButtonSmallImage;
 }
-const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept { return rotaryKnobImage; }
-const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept { return verticalFaderCapImage; }
-const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept { return horizontalFaderCapImage; }
+const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept {
+    return skinIndex == 0 ? rotaryKnobImage : rotaryKnobImageNeon;
+}
+const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept {
+    return skinIndex == 0 ? verticalFaderCapImage : verticalFaderCapImageNeon;
+}
+const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept {
+    return skinIndex == 0 ? horizontalFaderCapImage : horizontalFaderCapImageNeon;
+}
 
 juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
     const float fontHeight = juce::jlimit(7.0f, 10.5f, static_cast<float>(buttonHeight) * 0.36f);
@@ -185,6 +221,13 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
     const auto bounds = juce::Rectangle<float>(x + (width - side) * 0.5f,
                                                 y + (height - side) * 0.5f, side, side);
+    // Soft contact shadow seats the machined dial in its recessed well.
+    g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.30f : 0.62f));
+    g.fillEllipse(bounds.translated(0.0f, side * 0.035f).expanded(side * 0.012f));
+    if (skinIndex == 1) {
+        g.setColour(juce::Colour(0xff00c8ff).withAlpha(0.10f));
+        g.drawEllipse(bounds.expanded(side * 0.018f), juce::jmax(1.0f, side * 0.025f));
+    }
     g.drawImageWithin(knob, juce::roundToInt(bounds.getX()), juce::roundToInt(bounds.getY()),
                       juce::roundToInt(side), juce::roundToInt(side),
                       juce::RectanglePlacement::centred);
@@ -295,6 +338,13 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
         const float capWidth = capHeight * capAspect;
         const juce::Rectangle<float> cap(px - capWidth * 0.5f, cy - capHeight * 0.5f,
                                          capWidth, capHeight);
+        g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.34f : 0.68f));
+        g.fillRoundedRectangle(cap.translated(0.0f, cap.getHeight() * 0.10f).expanded(1.0f),
+                               cap.getHeight() * 0.20f);
+        if (skinIndex == 1) {
+            g.setColour(palette.accent.withAlpha(0.10f));
+            g.drawRoundedRectangle(cap.expanded(1.5f), cap.getHeight() * 0.20f, 1.4f);
+        }
         g.setOpacity(1.0f);
         if (capImage.isValid())
             g.drawImageWithin(capImage, cap.getX(), cap.getY(), cap.getWidth(), cap.getHeight(),
@@ -348,6 +398,13 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
         : sliderPos;
     const float capPosition = juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, mappedSliderPos);
     const juce::Rectangle<float> cap(cx - capW * 0.5f, capPosition - capH * 0.5f, capW, capH);
+    g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.36f : 0.70f));
+    g.fillRoundedRectangle(cap.translated(0.0f, cap.getHeight() * 0.10f).expanded(1.0f),
+                           cap.getHeight() * 0.20f);
+    if (skinIndex == 1) {
+        g.setColour(palette.accent.withAlpha(0.12f));
+        g.drawRoundedRectangle(cap.expanded(1.5f), cap.getHeight() * 0.20f, 1.4f);
+    }
     g.setOpacity(1.0f);
     if (capImage.isValid())
         g.drawImageWithin(capImage, cap.getX(), cap.getY(), cap.getWidth(), cap.getHeight(),
@@ -375,9 +432,22 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const auto faceBounds = imageBounds.isEmpty() ? r : imageBounds;
     const float cornerRadius = faceBounds.getHeight() * 0.16f;
 
-    if (buttonImage.isValid())
+    if (buttonImage.isValid()) {
+        // Preserve the artwork's own alpha shadow and reinforce it with a
+        // soft contact shadow and a narrow specular lip.
+        g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.30f : 0.72f));
+        g.fillRoundedRectangle(imageBounds.translated(0.0f, juce::jmax(1.5f, imageBounds.getHeight() * 0.075f))
+                               .expanded(imageBounds.getHeight() * 0.018f),
+                               juce::jmax(3.0f, imageBounds.getHeight() * 0.15f));
+        if (skinIndex == 1) {
+            g.setColour(juce::Colour(0xff00bfff).withAlpha(0.12f));
+            g.drawRoundedRectangle(imageBounds.expanded(1.5f), cornerRadius + 1.0f, 2.0f);
+        }
         g.drawImage(buttonImage, imageBounds, juce::RectanglePlacement::centred);
-    else {
+        g.setColour(juce::Colours::white.withAlpha(skinIndex == 0 ? 0.12f : 0.055f));
+        g.drawLine(imageBounds.getX() + cornerRadius, imageBounds.getY() + 1.0f,
+                   imageBounds.getRight() - cornerRadius, imageBounds.getY() + 1.0f, 0.8f);
+    } else {
         const auto& palette = themePalette();
         const auto face = r.reduced(2.0f);
         g.setColour(palette.controlEdge.withAlpha(0.92f));
@@ -463,21 +533,25 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
         return;
 
     const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
-    const auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
-    const auto face = bounds.reduced(1.0f);
-    const auto activeColour = isMute ? juce::Colour(0xffff9f1c) : juce::Colour(0xff32d583);
+    const auto face = imageBounds;
+    const auto activeColour = isMute ? juce::Colour(0xffffa52e) : skinAccent();
     const bool illuminated = isOn || shouldDrawButtonAsDown;
-    g.setColour(juce::Colours::black.withAlpha(0.86f));
-    g.fillRoundedRectangle(face.translated(0.0f, shouldDrawButtonAsDown ? 1.0f : 1.8f), 3.0f);
-    juce::ColourGradient metal(juce::Colour(0xff35414d), face.getX(), face.getY(),
-                               juce::Colour(0xff111923), face.getX(), face.getBottom(), false);
-    g.setGradientFill(metal);
-    g.fillRoundedRectangle(face, 3.0f);
-    g.setColour(illuminated ? activeColour.withAlpha(0.22f) : juce::Colour(0xff657384).withAlpha(0.10f));
-    if (illuminated)
-        g.fillRoundedRectangle(face.reduced(1.5f), 2.0f);
-    g.setColour(illuminated ? activeColour : juce::Colour(0xff718096));
-    g.drawRoundedRectangle(face, 3.0f, illuminated ? 1.8f : 0.9f);
+    g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.38f : 0.78f));
+    g.fillRoundedRectangle(face.translated(0.0f, 2.0f).expanded(1.0f), 3.0f);
+    if (skinIndex == 1 && illuminated) {
+        g.setColour(activeColour.withAlpha(0.18f));
+        g.drawRoundedRectangle(face.expanded(2.0f), 4.0f, 2.0f);
+    }
+    g.drawImage(image, imageBounds, juce::RectanglePlacement::centred);
+    if (illuminated) {
+        g.setColour(activeColour.withAlpha(0.18f));
+        g.fillRoundedRectangle(face.reduced(3.0f), 2.0f);
+    }
+    const auto ledCentre = juce::Point<float>(face.getRight() - 5.0f, face.getY() + 5.0f);
+    g.setColour(activeColour.withAlpha(illuminated ? 0.30f : 0.08f));
+    g.fillEllipse(ledCentre.x - 3.8f, ledCentre.y - 3.8f, 7.6f, 7.6f);
+    g.setColour(illuminated ? activeColour.brighter(0.35f) : juce::Colour(0xff687786));
+    g.fillEllipse(ledCentre.x - 1.7f, ledCentre.y - 1.7f, 3.4f, 3.4f);
     const auto text = button.getButtonText();
     g.setColour(illuminated ? activeColour.brighter(0.28f) : juce::Colour(0xffd2dbe5));
     g.setFont(juce::Font(juce::FontOptions(juce::jlimit(8.0f, 11.0f,
@@ -1052,13 +1126,31 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         const int note = juce::jlimit(21, 108, firstNote + (i / 7) * 12 + whiteSemitones[i % 7]);
         juce::Rectangle<float> key(i * whiteWidth, 0.0f, whiteWidth, area.getHeight());
         const bool pressed = livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, note))] || note == heldNote;
-        g.setColour(pressed ? skinAccent().brighter(0.18f) : juce::Colour(0xfff0f0eb));
-        g.fillRect(key.reduced(0.5f, 0.0f));
+        // Raised key body: contact shadow, ceramic gradient, polished top lip
+        // and a darker lower bevel. Note hit-testing and note callbacks are unchanged.
+        g.setColour(juce::Colours::black.withAlpha(0.34f));
+        g.fillRoundedRectangle(key.translated(0.7f, 2.0f).reduced(0.8f, 0.0f), 1.8f);
+        const auto keyFace = key.reduced(0.55f, 0.0f);
+        juce::ColourGradient whiteMetal(
+            pressed ? skinAccent().brighter(0.26f) : juce::Colour(0xffffffff),
+            keyFace.getX(), keyFace.getY(),
+            pressed ? skinAccent().darker(0.18f) : juce::Colour(0xffcbd3da),
+            keyFace.getX(), keyFace.getBottom(), false);
+        g.setGradientFill(whiteMetal);
+        g.fillRoundedRectangle(keyFace, 1.2f);
         if (!pressed) {
-            g.setColour(juce::Colour(0xffaab4bf).withAlpha(0.65f));
-            g.drawRect(key.reduced(1.0f, 0.5f), 1.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.82f));
+            g.drawLine(keyFace.getX() + 1.0f, keyFace.getY() + 1.0f,
+                       keyFace.getRight() - 1.0f, keyFace.getY() + 1.0f, 0.8f);
+            g.setColour(juce::Colour(0xff788694).withAlpha(0.72f));
+            g.drawLine(keyFace.getX() + 1.0f, keyFace.getBottom() - 1.0f,
+                       keyFace.getRight() - 1.0f, keyFace.getBottom() - 1.0f, 1.0f);
+        } else {
+            g.setColour(skinAccent().withAlpha(0.38f));
+            g.drawRoundedRectangle(keyFace.expanded(1.0f), 1.8f, 1.4f);
         }
-        g.setColour(juce::Colour(0xff55585d)); g.drawRect(key, 0.7f);
+        g.setColour(juce::Colour(0xff4b5966).withAlpha(0.72f));
+        g.drawRoundedRectangle(keyFace, 1.2f, 0.65f);
         if (i % 7 == 0) {
             g.setColour(juce::Colour(0xff64748b));
             g.setFont(juce::Font(juce::FontOptions(9.0f)));
@@ -1072,12 +1164,20 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         const float x = (i + 1.0f) * whiteWidth - blackWidth * 0.5f;
         juce::Rectangle<float> key(x, 0.0f, blackWidth, blackHeight);
         const bool pressed = livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, note))] || note == heldNote;
-        g.setColour(pressed ? skinAccent() : juce::Colour(0xff17191d));
+        g.setColour(juce::Colours::black.withAlpha(0.72f));
+        g.fillRoundedRectangle(key.translated(1.0f, 2.6f).expanded(0.5f), 2.4f);
+        juce::ColourGradient blackMetal(
+            pressed ? skinAccent().brighter(0.34f) : juce::Colour(0xff46515d),
+            key.getX(), key.getY(),
+            pressed ? skinAccent().darker(0.26f) : juce::Colour(0xff070b10),
+            key.getX(), key.getBottom(), false);
+        g.setGradientFill(blackMetal);
         g.fillRoundedRectangle(key, 2.0f);
-        if (!pressed) {
-            g.setColour(juce::Colour(0xff56616d));
-            g.drawRoundedRectangle(key, 1.8f, 1.0f);
-        }
+        g.setColour(pressed ? skinAccent().brighter(0.65f) : juce::Colour(0xffaeb9c4).withAlpha(0.58f));
+        g.drawLine(key.getX() + 2.0f, key.getY() + 1.0f,
+                   key.getRight() - 2.0f, key.getY() + 1.0f, 0.8f);
+        g.setColour(juce::Colour(0xff03060a).withAlpha(0.9f));
+        g.drawRoundedRectangle(key, 2.0f, 0.8f);
     }
 }
 void FiveOctaveKeyboard::mouseDown(const juce::MouseEvent& e) { updateHeldNote(getNoteAt(e.position)); }
@@ -4483,8 +4583,13 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         g.setTiledImageFill(texture, 0, 0, 0.92f);
         g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);
     }
-    g.setColour(palette.chassisEdge.withAlpha(0.72f));
-    g.drawRoundedRectangle(3.5f, 3.5f, 1593.0f, 697.0f, 13.0f, 1.2f);
+    // Layered chassis bevel: cast shadow, machined perimeter and polished lip.
+    g.setColour(juce::Colours::black.withAlpha(0.46f));
+    g.drawRoundedRectangle(5.0f, 6.0f, 1590.0f, 694.0f, 13.0f, 3.0f);
+    g.setColour(palette.chassisEdge.withAlpha(0.88f));
+    g.drawRoundedRectangle(3.5f, 3.5f, 1593.0f, 697.0f, 13.0f, 1.6f);
+    g.setColour(juce::Colours::white.withAlpha(gArrangerSkin == 0 ? 0.34f : 0.12f));
+    g.drawLine(18.0f, 5.0f, 1582.0f, 5.0f, 1.0f);
     g.setColour(juce::Colours::black.withAlpha(0.72f));
     g.drawRoundedRectangle(8.0f, 8.0f, 1584.0f, 688.0f, 10.0f, 2.0f);
     for (int y = 14; y < 704; y += 6) {
@@ -4510,7 +4615,13 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         g.setTiledImageFill(texture, 0, 0, 0.88f);
         g.fillRoundedRectangle(scr1, 7.0f);
     }
-    g.setColour(palette.panelEdge.withAlpha(0.65f));
+    // Recessed display surround with lower-right cast shadow and polished lip.
+    g.setColour(juce::Colours::black.withAlpha(gArrangerSkin == 0 ? 0.34f : 0.70f));
+    g.drawRoundedRectangle(scr1.translated(1.5f, 2.5f).expanded(1.0f), 8.0f, 3.0f);
+    g.setColour(juce::Colours::white.withAlpha(gArrangerSkin == 0 ? 0.30f : 0.10f));
+    g.drawLine(scr1.getX() + 9.0f, scr1.getY() + 1.5f,
+               scr1.getRight() - 9.0f, scr1.getY() + 1.5f, 1.0f);
+    g.setColour(palette.panelEdge.withAlpha(0.80f));
     g.drawRoundedRectangle(scr1.reduced(2.0f), 6.0f, 1.0f);
     g.setColour(skinAccent().withAlpha(0.72f));
     g.drawRoundedRectangle(scr1, 7.0f, 1.0f);
@@ -4773,10 +4884,19 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         };
         const float dx = 386.0f, dy = 403.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
-        g.setColour(juce::Colour(0xff08090a));
+        g.setColour(juce::Colours::black.withAlpha(0.62f));
+        g.fillRoundedRectangle(display.translated(0.0f, 2.0f).expanded(1.0f), 4.5f);
+        juce::ColourGradient glass(
+            gArrangerSkin == 0 ? juce::Colour(0xff1a0809) : juce::Colour(0xff041421),
+            display.getX(), display.getY(),
+            juce::Colour(0xff020508), display.getX(), display.getBottom(), false);
+        g.setGradientFill(glass);
         g.fillRoundedRectangle(display, 4.0f);
-        g.setColour(juce::Colour(0xff4a1717));
+        g.setColour(gArrangerSkin == 0 ? juce::Colour(0xff6a2525) : juce::Colour(0xff0a6b96));
         g.drawRoundedRectangle(display, 4.0f, 1.2f);
+        g.setColour(juce::Colours::white.withAlpha(0.16f));
+        g.drawLine(display.getX() + 3.0f, display.getY() + 1.2f,
+                   display.getRight() - 3.0f, display.getY() + 1.2f, 0.7f);
         for (int d = 0; d < 3; ++d) {
             const float x = dx + d * (digitW + gap);
             const juce::Rectangle<float> segs[7] = {
