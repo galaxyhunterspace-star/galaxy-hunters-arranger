@@ -54,6 +54,13 @@ private:
     juce::Image verticalFaderCapImageNeon;
     juce::Image horizontalFaderCapImage;
     juce::Image horizontalFaderCapImageNeon;
+    juce::Image buttonWithShadowImage;
+    juce::Image knobWithShadowImage;
+    juce::Image faderWithShadowImage;
+    juce::Image pitchBenderWithShadowImage;
+    juce::Image modulationWithShadowImage;
+    juce::Image startWithShadowImage;
+    juce::Image stopWithShadowImage;
 };
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {
@@ -330,7 +337,7 @@ private:
     juce::TextButton scanPluginsBtn{"SCAN VSTi"};
     juce::TextButton vstOptionsBtn{"OPTIONS"};
     juce::TextButton skinButton{"SKIN: BLUE"};
-    int currentSkin = 0;
+    int currentSkin = 1;
     juce::TextButton loadSelectedVstiBtn{"LOAD VSTi INSTRUMENTS"};
     juce::TextButton globalTransposeUpButton{"▲"};
     juce::TextButton globalTransposeDownButton{"▼"};

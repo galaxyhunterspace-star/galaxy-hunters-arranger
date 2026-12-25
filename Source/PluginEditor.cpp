@@ -166,7 +166,14 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       hardwareButtonSmallImageSilver(decodeEmbeddedPng(BinaryData::hardware_button_small_png, BinaryData::hardware_button_small_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
-      horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {
+      horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
+      buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
+      knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
+      faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
+      pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
+      modulationWithShadowImage(decodeEmbeddedPng(BinaryData::modulation_with_shadow_png, BinaryData::modulation_with_shadow_pngSize)),
+      startWithShadowImage(decodeEmbeddedPng(BinaryData::start_with_shadow_png, BinaryData::start_with_shadow_pngSize)),
+      stopWithShadowImage(decodeEmbeddedPng(BinaryData::stop_with_shadow_png, BinaryData::stop_with_shadow_pngSize)) {
     rotaryKnobImageNeon = recolourWarmHardwareAccents(rotaryKnobImage);
     verticalFaderCapImageNeon = recolourWarmHardwareAccents(verticalFaderCapImage);
     horizontalFaderCapImageNeon = recolourWarmHardwareAccents(horizontalFaderCapImage);
@@ -185,25 +192,32 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     verticalFaderCapImageNeon = {};
     horizontalFaderCapImage = {};
     horizontalFaderCapImageNeon = {};
+    buttonWithShadowImage = {};
+    knobWithShadowImage = {};
+    faderWithShadowImage = {};
+    pitchBenderWithShadowImage = {};
+    modulationWithShadowImage = {};
+    startWithShadowImage = {};
+    stopWithShadowImage = {};
 }
 
 const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
     return gArrangerSkin == 0 ? panelTextureLight : panelTextureDark;
 }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept {
-    return skinIndex == 0 ? hardwareButtonImageSilver : hardwareButtonImage;
+    return buttonWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept {
-    return skinIndex == 0 ? hardwareButtonSmallImageSilver : hardwareButtonSmallImage;
+    return buttonWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept {
-    return skinIndex == 0 ? rotaryKnobImage : rotaryKnobImageNeon;
+    return knobWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept {
-    return skinIndex == 0 ? verticalFaderCapImage : verticalFaderCapImageNeon;
+    return faderWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept {
-    return skinIndex == 0 ? horizontalFaderCapImage : horizontalFaderCapImageNeon;
+    return faderWithShadowImage;
 }
 
 juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
@@ -219,77 +233,28 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         return;
 
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
-    const auto bounds = juce::Rectangle<float>(x + (width - side) * 0.5f,
-                                                y + (height - side) * 0.5f, side, side);
-    // Soft contact shadow seats the machined dial in its recessed well.
-    g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.30f : 0.62f));
-    g.fillEllipse(bounds.translated(0.0f, side * 0.035f).expanded(side * 0.012f));
-    if (skinIndex == 1) {
-        g.setColour(juce::Colour(0xff00c8ff).withAlpha(0.10f));
-        g.drawEllipse(bounds.expanded(side * 0.018f), juce::jmax(1.0f, side * 0.025f));
-    }
-    g.drawImageWithin(knob, juce::roundToInt(bounds.getX()), juce::roundToInt(bounds.getY()),
-                      juce::roundToInt(side), juce::roundToInt(side),
-                      juce::RectanglePlacement::centred);
-
-    // Skin-matched illuminated pan arc and rotating needle: 0 sits straight up at 12 o'clock.
-    // In JUCE Path::addCentredArc, 0 radians is 12 o'clock (+sin x, -cos y).
-    const auto centre = bounds.getCentre();
-    const float value = juce::jlimit(-1.0f, 1.0f,
-        sliderPosProportional * 2.0f - 1.0f);
-    const float maxSweep = juce::MathConstants<float>::pi * 0.75f; // +-135 deg from 12 o'clock
-    const float angle = value * maxSweep;
-
-    const auto ledColour = themePalette().accent;
-    const float arcRadius = side * 0.398f;
-    const float arcWidth = juce::jmax(1.8f, side * 0.058f);
-    if (std::abs(value) > 0.004f) {
-        juce::Path indicator;
-        indicator.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f,
-                                0.0f, angle, true);
-        g.setColour(ledColour.withAlpha(0.28f));
-        g.strokePath(indicator, juce::PathStrokeType(arcWidth * 1.9f,
-                      juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(ledColour);
-        g.strokePath(indicator, juce::PathStrokeType(arcWidth * 0.88f,
-                      juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(ledColour.brighter(0.55f).withAlpha(0.92f));
-        g.strokePath(indicator, juce::PathStrokeType(arcWidth * 0.30f,
-                      juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    // Fixed glowing 12 o'clock zero reference tick on the outer ring.
-    const float tickW = juce::jmax(1.4f, side * 0.032f);
-    const float tickH = juce::jmax(2.6f, side * 0.095f);
-    const float tickY = centre.y - arcRadius - tickH * 0.5f;
-    g.setColour(ledColour.withAlpha(0.32f));
-    g.fillRoundedRectangle(centre.x - tickW, tickY - 0.8f, tickW * 2.0f, tickH + 1.6f, tickW);
-    g.setColour(ledColour.brighter(0.45f));
-    g.fillRoundedRectangle(centre.x - tickW * 0.5f, tickY, tickW, tickH, tickW * 0.5f);
-
-    // Rotating glowing yellow needle on the brushed metallic cap (points to 12 o'clock at pan = 0).
-    const float needleInner = side * 0.095f;
-    const float needleOuter = side * 0.258f;
-    const float needleW = juce::jmax(1.5f, side * 0.044f);
-    const float sx = std::sin(angle);
-    const float cyCos = -std::cos(angle);
-    const juce::Point<float> p0(centre.x + sx * needleInner, centre.y + cyCos * needleInner);
-    const juce::Point<float> p1(centre.x + sx * needleOuter, centre.y + cyCos * needleOuter);
-    g.setColour(ledColour.withAlpha(0.34f));
-    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 2.1f);
-    g.setColour(ledColour);
-    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW);
-    g.setColour(ledColour.brighter(0.55f));
-    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 0.36f);
+    const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
+    const float value = juce::jlimit(-1.0f, 1.0f, sliderPosProportional * 2.0f - 1.0f);
+    const float angle = value * juce::MathConstants<float>::pi * 0.75f;
+    const auto transform = juce::AffineTransform::translation(
+        -static_cast<float>(knob.getWidth()) * 0.5f,
+        -static_cast<float>(knob.getHeight()) * 0.5f)
+        .scaled(side / static_cast<float>(knob.getWidth()),
+                side / static_cast<float>(knob.getHeight()))
+        .rotated(angle)
+        .translated(centre.x, centre.y);
+    g.drawImageTransformed(knob, transform, false);
 }
+
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
                                       const juce::Slider::SliderStyle style, juce::Slider& slider) {
     const bool horizontal = style == juce::Slider::LinearHorizontal;
     const auto& palette = themePalette();
-    const auto& verticalCapImage = getVerticalFaderCapImage();
-    const auto& horizontalCapImage = getHorizontalFaderCapImage();
-    const auto& capImage = horizontal ? horizontalCapImage : verticalCapImage;
+    const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
+    const bool modulation = slider.getTooltip().startsWithIgnoreCase("MODULATION");
+    const auto& capImage = pitch ? pitchBenderWithShadowImage
+        : modulation ? modulationWithShadowImage : getVerticalFaderCapImage();
 
     // Always retain a clearly visible JUCE-drawn hardware cap as a fallback.
     // This prevents a missing/undecodable embedded PNG from making the fader appear absent.
@@ -355,7 +320,6 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     }
 
     const float cx = x + width * 0.5f;
-    const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
     const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
         || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
     const float top = volumeFader ? 1.0f : static_cast<float>(y + 7);
@@ -419,66 +383,37 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const auto* textButton = dynamic_cast<const juce::TextButton*>(&button);
     const float captionHeight = textButton != nullptr ? getButtonCaptionBandHeight(*textButton) : 0.0f;
     bounds.removeFromTop(captionHeight);
-    const auto r = bounds;
 
-    // Use the two supplied PNGs as-is. Small controls get the narrow PNG;
-    // all larger controls get the wide PNG. No legacy "off" artwork is mixed in.
-    const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small"
-        || button.getWidth() < 54;
-    const auto& buttonImage = useSmallButton
-        ? getHardwareButtonSmallImage()
-        : getHardwareButtonImage();
-    const auto imageBounds = fitImageToBounds(buttonImage, r);
-    const auto faceBounds = imageBounds.isEmpty() ? r : imageBounds;
-    const float cornerRadius = faceBounds.getHeight() * 0.16f;
+    const juce::Image* image = &buttonWithShadowImage;
+    if (textButton != nullptr && textButton->getButtonText().equalsIgnoreCase("START / STOP"))
+        image = static_cast<bool>(button.getProperties()["activeSection"])
+            ? &stopWithShadowImage : &startWithShadowImage;
 
-    if (buttonImage.isValid()) {
-        // Preserve the artwork's own alpha shadow and reinforce it with a
-        // soft contact shadow and a narrow specular lip.
-        g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.30f : 0.72f));
-        g.fillRoundedRectangle(imageBounds.translated(0.0f, juce::jmax(1.5f, imageBounds.getHeight() * 0.075f))
-                               .expanded(imageBounds.getHeight() * 0.018f),
-                               juce::jmax(3.0f, imageBounds.getHeight() * 0.15f));
-        if (skinIndex == 1) {
-            g.setColour(juce::Colour(0xff00bfff).withAlpha(0.12f));
-            g.drawRoundedRectangle(imageBounds.expanded(1.5f), cornerRadius + 1.0f, 2.0f);
-        }
-        g.drawImage(buttonImage, imageBounds, juce::RectanglePlacement::centred);
-        g.setColour(juce::Colours::white.withAlpha(skinIndex == 0 ? 0.12f : 0.055f));
-        g.drawLine(imageBounds.getX() + cornerRadius, imageBounds.getY() + 1.0f,
-                   imageBounds.getRight() - cornerRadius, imageBounds.getY() + 1.0f, 0.8f);
-    } else {
-        const auto& palette = themePalette();
-        const auto face = r.reduced(2.0f);
-        g.setColour(palette.controlEdge.withAlpha(0.92f));
-        g.fillRoundedRectangle(face, juce::jmin(4.5f, face.getHeight() * 0.25f));
-        auto inset = face.reduced(2.0f);
-        juce::ColourGradient metal(palette.controlTop, inset.getX(), inset.getY(),
-                                   palette.controlBottom, inset.getX(), inset.getBottom(), false);
-        g.setGradientFill(metal);
-        g.fillRoundedRectangle(inset, juce::jmin(3.2f, inset.getHeight() * 0.25f));
-    }
+    const auto imageBounds = image->isValid() ? fitImageToBounds(*image, bounds) : bounds;
+    if (image->isValid())
+        g.drawImage(*image, imageBounds, juce::RectanglePlacement::centred);
 
+    const auto cornerRadius = imageBounds.getHeight() * 0.16f;
     const bool red = static_cast<bool>(button.getProperties()["redPulse"])
                   || static_cast<bool>(button.getProperties()["redOutline"]);
     if (red) {
         g.setColour(juce::Colour(0xffff3030).withAlpha(
             static_cast<bool>(button.getProperties()["redPulse"]) ? 0.9f : 0.75f));
-        g.drawRoundedRectangle(faceBounds.expanded(1.0f), cornerRadius, 2.5f);
+        g.drawRoundedRectangle(imageBounds.expanded(1.0f), cornerRadius, 2.5f);
     }
     if (static_cast<bool>(button.getProperties()["blueOutline"])) {
         const auto led = juce::Colour(0xff43c8ff);
         g.setColour(led.withAlpha(0.22f));
-        g.drawRoundedRectangle(faceBounds.expanded(3.0f), cornerRadius + 2.0f, 5.0f);
+        g.drawRoundedRectangle(imageBounds.expanded(3.0f), cornerRadius + 2.0f, 5.0f);
         g.setColour(led.withAlpha(0.62f));
-        g.drawRoundedRectangle(faceBounds.expanded(1.5f), cornerRadius + 1.0f, 2.8f);
+        g.drawRoundedRectangle(imageBounds.expanded(1.5f), cornerRadius + 1.0f, 2.8f);
         g.setColour(juce::Colour(0xffa6eaff));
-        g.drawRoundedRectangle(faceBounds, cornerRadius, 1.15f);
+        g.drawRoundedRectangle(imageBounds, cornerRadius, 1.15f);
     }
     if (highlighted) {
         g.setColour(juce::Colours::white.withAlpha(0.10f));
-        const float inset = faceBounds.getHeight() * 0.08f;
-        g.fillRoundedRectangle(faceBounds.reduced(inset), cornerRadius * 0.5f);
+        g.fillRoundedRectangle(imageBounds.reduced(imageBounds.getHeight() * 0.08f),
+                               cornerRadius * 0.5f);
     }
 }
 
@@ -525,33 +460,25 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
                                            bool shouldDrawButtonAsHighlighted,
                                            bool shouldDrawButtonAsDown) {
     const bool isOn = button.getToggleState();
-    const auto& image = button.getWidth() < 54
-        ? getHardwareButtonSmallImage()
-        : getHardwareButtonImage();
+    const auto& image = buttonWithShadowImage;
     const auto imageBounds = fitImageToBounds(image, button.getLocalBounds().toFloat().reduced(1.0f));
     if (!image.isValid() || imageBounds.isEmpty())
         return;
 
     const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
-    const auto face = imageBounds;
     const auto activeColour = isMute ? juce::Colour(0xffffa52e) : skinAccent();
     const bool illuminated = isOn || shouldDrawButtonAsDown;
-    g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.38f : 0.78f));
-    g.fillRoundedRectangle(face.translated(0.0f, 2.0f).expanded(1.0f), 3.0f);
-    if (skinIndex == 1 && illuminated) {
-        g.setColour(activeColour.withAlpha(0.18f));
-        g.drawRoundedRectangle(face.expanded(2.0f), 4.0f, 2.0f);
-    }
     g.drawImage(image, imageBounds, juce::RectanglePlacement::centred);
     if (illuminated) {
         g.setColour(activeColour.withAlpha(0.18f));
-        g.fillRoundedRectangle(face.reduced(3.0f), 2.0f);
+        g.fillRoundedRectangle(imageBounds.reduced(3.0f), 2.0f);
+        g.setColour(activeColour.withAlpha(0.85f));
+        g.drawRoundedRectangle(imageBounds.reduced(1.5f), 3.0f, 1.6f);
     }
-    const auto ledCentre = juce::Point<float>(face.getRight() - 5.0f, face.getY() + 5.0f);
-    g.setColour(activeColour.withAlpha(illuminated ? 0.30f : 0.08f));
-    g.fillEllipse(ledCentre.x - 3.8f, ledCentre.y - 3.8f, 7.6f, 7.6f);
-    g.setColour(illuminated ? activeColour.brighter(0.35f) : juce::Colour(0xff687786));
-    g.fillEllipse(ledCentre.x - 1.7f, ledCentre.y - 1.7f, 3.4f, 3.4f);
+    if (shouldDrawButtonAsHighlighted) {
+        g.setColour(juce::Colours::white.withAlpha(0.12f));
+        g.drawRoundedRectangle(imageBounds.reduced(1.0f), 3.0f, 1.0f);
+    }
     const auto text = button.getButtonText();
     g.setColour(illuminated ? activeColour.brighter(0.28f) : juce::Colour(0xffd2dbe5));
     g.setFont(juce::Font(juce::FontOptions(juce::jlimit(8.0f, 11.0f,
@@ -4572,30 +4499,14 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const float oy = (getHeight() - virtH * scale) * 0.5f;
     g.addTransform(juce::AffineTransform(scaleX, 0.0f, ox, 0.0f, scaleY, oy));
 
-    // Unified machined-aluminium chassis. All interactive controls are painted live by JUCE.
-    g.fillAll(palette.chassisBottom);
-    juce::ColourGradient chassis(palette.chassisTop, 0.0f, 0.0f,
-                                 palette.chassisBottom, 0.0f, 704.0f, false);
-    g.setGradientFill(chassis);
+    const auto baseBackground = juce::Colour(0xff9da0a3);
+    g.fillAll(baseBackground);
+    g.setColour(baseBackground);
     g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);
-    const auto& texture = paLookAndFeel.getPanelTexture();
-    if (texture.isValid()) {
-        g.setTiledImageFill(texture, 0, 0, 0.92f);
-        g.fillRoundedRectangle(3.0f, 3.0f, 1594.0f, 698.0f, 13.0f);
-    }
-    // Layered chassis bevel: cast shadow, machined perimeter and polished lip.
-    g.setColour(juce::Colours::black.withAlpha(0.46f));
-    g.drawRoundedRectangle(5.0f, 6.0f, 1590.0f, 694.0f, 13.0f, 3.0f);
-    g.setColour(palette.chassisEdge.withAlpha(0.88f));
-    g.drawRoundedRectangle(3.5f, 3.5f, 1593.0f, 697.0f, 13.0f, 1.6f);
-    g.setColour(juce::Colours::white.withAlpha(gArrangerSkin == 0 ? 0.34f : 0.12f));
+    g.setColour(juce::Colours::black.withAlpha(0.24f));
+    g.drawRoundedRectangle(3.5f, 3.5f, 1593.0f, 697.0f, 13.0f, 1.4f);
+    g.setColour(juce::Colours::white.withAlpha(0.20f));
     g.drawLine(18.0f, 5.0f, 1582.0f, 5.0f, 1.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.72f));
-    g.drawRoundedRectangle(8.0f, 8.0f, 1584.0f, 688.0f, 10.0f, 2.0f);
-    for (int y = 14; y < 704; y += 6) {
-        g.setColour(juce::Colours::white.withAlpha((y % 12 == 2) ? 0.012f : 0.006f));
-        g.drawHorizontalLine(y, 12.0f, 1588.0f);
-    }
 
     // Compact product wordmark.
     g.setColour(palette.primaryText);
