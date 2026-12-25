@@ -260,7 +260,7 @@ juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHei
 }
 
 void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
-                                       float sliderPosProportional, float, float,
+                                       float sliderPosProportional, float rotaryStartAngle, float rotaryEndAngle,
                                        juce::Slider& slider) {
     const auto tip = slider.getTooltip();
     const bool pitch = tip.startsWithIgnoreCase("PITCH BEND");
@@ -308,7 +308,16 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const auto shadowBounds = fitImageToBounds(knobShadowImage, bounds);
     const auto faceBounds = fitImageToBounds(knobNoShadowImage, bounds);
     g.drawImage(knobShadowImage, shadowBounds, juce::RectanglePlacement::centred);
+
+    // Keep the drop shadow stationary and rotate the knob face with the actual
+    // slider value. The pointer printed into the supplied face PNG now follows
+    // the complete rotary travel, including the Panorama control.
+    const float rotaryAngle = rotaryStartAngle
+        + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
+    g.saveState();
+    g.addTransform(juce::AffineTransform::rotation(rotaryAngle, centre.x, centre.y));
     g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
+    g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -348,11 +357,18 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     const float top = volumeFader ? static_cast<float>(y + 1) : static_cast<float>(y + 4);
     const float bottom = volumeFader ? static_cast<float>(y + height - 1)
                                      : static_cast<float>(y + height - 4);
-    const float trackW = volumeFader ? 8.0f : 7.0f;
-    g.setColour(juce::Colour(0xff9da0a3));
-    g.fillRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
-    g.setColour(juce::Colour(0xffe6e8e9));
-    g.drawRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f, 0.8f);
+    // Mixer fader guide: a single narrow black rail with fine calibration ticks.
+    g.setColour(juce::Colour(0xff17191c));
+    g.drawLine(cx, top, cx, bottom, 1.8f);
+    if (volumeFader) {
+        g.setColour(juce::Colour(0xff303438));
+        constexpr int tickCount = 25;
+        for (int tick = 0; tick <= tickCount; ++tick) {
+            const float ty = top + (bottom - top) * static_cast<float>(tick) / tickCount;
+            const float tickW = (tick % 4 == 0) ? 5.0f : 3.0f;
+            g.drawLine(cx - 8.0f - tickW, ty, cx - 8.0f, ty, 0.8f);
+        }
+    }
 
     const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
     const float thumbY = bottom - proportion * (bottom - top);
@@ -3340,13 +3356,13 @@ setResizable(true, true);
         trackNameLabels[i].setText(trackNames[i], juce::dontSendNotification);
         trackNameLabels[i].setJustificationType(juce::Justification::centred);
         trackNameLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        trackNameLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffdce8f5));
+        trackNameLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         trackNameLabels[i].setJustificationType(juce::Justification::centred);
         addAndMakeVisible(trackNameLabels[i]);
 
         trackToneLabels[i].setJustificationType(juce::Justification::centred);
         trackToneLabels[i].setFont(juce::Font(juce::FontOptions(7.5f)));
-        trackToneLabels[i].setColour(juce::Label::textColourId, skinAccent().brighter(0.35f));
+        trackToneLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xff454a4f));
         addAndMakeVisible(trackToneLabels[i]);
 
         soloButtons[i].setButtonText("S");
@@ -3375,7 +3391,7 @@ setResizable(true, true);
         volSliders[i].setValue(processor.tracks[i].volume.load());
         volumeValueLabels[i].setJustificationType(juce::Justification::centred);
         volumeValueLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        volumeValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffdce8f5));
+        volumeValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         volumeValueLabels[i].setText(juce::String(juce::roundToInt(volSliders[i].getValue() * 127.0)), juce::dontSendNotification);
         addAndMakeVisible(volumeValueLabels[i]);
         volSliders[i].onValueChange = [this, i]() {
@@ -3398,7 +3414,7 @@ setResizable(true, true);
         panSliders[i].setTooltip("Pan: L / Centre / R. Double-click to centre.");
         panValueLabels[i].setJustificationType(juce::Justification::centred);
         panValueLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        panValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xffffbd83));
+        panValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         panValueLabels[i].setInterceptsMouseClicks(false, false);
         panSliders[i].onValueChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
@@ -4670,7 +4686,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             g.fillRoundedRectangle(tag, 4.0f);
             g.setColour(palette.panelEdge);
 
-            g.setColour(palette.parameterAccent);
+            g.setColour(juce::Colour(0xff34383c));
             g.setFont(juce::Font(juce::FontOptions(caption.length()>14?6.0f:7.2f).withStyle("Bold")));
             g.drawText(caption, tag.toNearestInt().reduced(3, 0), juce::Justification::centredLeft);
         };
@@ -4681,14 +4697,20 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         drawParameterTag("TRANSPOSE BY OCTAVE", 367, 19);
         drawParameterTag("INSTRUMENT", 388, 19);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.setColour(palette.primaryText);
+        g.setColour(juce::Colour(0xff34383c));
         g.drawText("ARRANGER TRACKS", static_cast<int>(trackStartX), 74, static_cast<int>(arrangerWidth), 20, juce::Justification::left);
         g.drawText("SOLO SOUNDS", static_cast<int>(trackStartX + arrangerWidth), 74,
                    static_cast<int>(colW * 3.0f), 20, juce::Justification::centred);
-        if (arrangerCount > 0) {
-            g.setColour(skinAccent());
-            g.drawVerticalLine(static_cast<int>(trackStartX + arrangerWidth), scr2.getY() + 35.0f, scr2.getBottom() - 8.0f);
+        // Fine black separators define every mixer channel and the arranger/solo split.
+        g.setColour(juce::Colour(0xff202326).withAlpha(0.78f));
+        for (int divider = 0; divider <= slotCount; ++divider) {
+            const float dx = trackStartX + static_cast<float>(divider) * colW;
+            g.drawLine(dx, scr2.getY() + 35.0f, dx, scr2.getBottom() - 8.0f, 1.0f);
         }
+        g.drawLine(trackStartX, scr2.getY() + 35.0f,
+                   scr2.getRight() - 8.0f, scr2.getY() + 35.0f, 1.0f);
+        g.drawLine(trackStartX, scr2.getBottom() - 8.0f,
+                   scr2.getRight() - 8.0f, scr2.getBottom() - 8.0f, 1.0f);
         for (int i = 0; i < slotCount; ++i) {
             const int trk = getBoundTrackForSlot(i);
             const float cx = trackStartX + i * colW;
@@ -4697,25 +4719,18 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             g.fillRoundedRectangle(slot, 5.0f);
             g.setColour(i == arrangerCount ? skinAccent() : skinAccent().darker(0.45f));
 
-            // The segmented green/yellow/red LED ladder is the single audio meter.
-
-            // 16-segment audio level meter: driven by smoothed post-fader block RMS.
+            // Continuous post-fader level indicator, matching the reference console.
             const float ledX = slot.getRight() - 9.0f;
-            // Match the LED ladder's vertical travel to the adjacent Volume fader.
             const float ledTop = slot.getY() + 62.0f;
             const float ledHeight = 140.0f;
-            constexpr int ledCount = 16;
-            constexpr float ledGap = 1.5f;
-            const float ledSegmentHeight = (ledHeight - ledGap * (ledCount - 1)) / ledCount;
-            const float signalLevel = meterPeakHold[static_cast<size_t>(trk)];
-            const int litSegments = signalLevel > 0.0f
-                ? juce::jlimit(1, ledCount, static_cast<int>(std::ceil(signalLevel * ledCount)))
-                : 0;
-            for (int led = 0; led < ledCount; ++led) {
-                const float y = ledTop + ledHeight - (led + 1) * (ledSegmentHeight + ledGap) + ledGap;
-                const juce::Colour ledColour(0xff9b59d0);
-                g.setColour(led < litSegments ? ledColour : ledColour.withAlpha(0.16f));
-                g.fillRoundedRectangle(ledX, y, 4.5f, ledSegmentHeight, 1.0f);
+            const float signalLevel = juce::jlimit(0.0f, 1.0f,
+                meterPeakHold[static_cast<size_t>(trk)]);
+            const float ledBottom = ledTop + ledHeight;
+            g.setColour(juce::Colour(0xff101820));
+            g.drawLine(ledX, ledTop, ledX, ledBottom, 4.5f);
+            if (signalLevel > 0.001f) {
+                g.setColour(juce::Colour(0xff1844ad));
+                g.drawLine(ledX, ledBottom, ledX, ledBottom - ledHeight * signalLevel, 4.5f);
             }
         }
     }
