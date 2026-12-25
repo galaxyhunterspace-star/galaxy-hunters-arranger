@@ -1094,7 +1094,7 @@ public:
         pinButton.onClick = [this]() { setPinned(pinButton.getToggleState()); };
         addAndMakeVisible(pinButton);
         setPinned(true);
-        centreWithSize(2480, 1840);
+        centreWithSize(2480, 2760);
         setVisible(true);
         toFront(true);
     }
@@ -1906,6 +1906,22 @@ private:
             setupField(durationLabel, durationEditor, "NOTE LENGTH (BEATS)");
             setupField(noteLabel, noteEditor, "NOTE NUMBER (0-127)");
             setupField(velocityLabel, velocityEditor, "VELOCITY (1-127)");
+
+            addAndMakeVisible(transposeLabel);
+            addAndMakeVisible(transposeEditor);
+            addAndMakeVisible(transposeSelectedButton);
+            transposeLabel.setText("TRANSPOSE SELECTED NOTES (-24 TO +24)", juce::dontSendNotification);
+            transposeLabel.setColour(juce::Label::textColourId, juce::Colour(0xffd5e5f4));
+            transposeLabel.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+            transposeEditor.setInputRestrictions(3, "-0123456789");
+            transposeEditor.setText("0", juce::dontSendNotification);
+            transposeEditor.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0d141c));
+            transposeEditor.setColour(juce::TextEditor::textColourId, juce::Colours::white);
+            transposeEditor.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff344454));
+            addButton(transposeSelectedButton, "APPLY TRANSPOSE");
+            transposeSelectedButton.onClick = [this]() { transposeSelectedNotes(); };
+            transposeEditor.setTooltip("Semitones to add to the selected notes: -24 to +24");
+
             addAndMakeVisible(eventInfo);
             eventInfo.setText("Select a note to edit its timing, pitch and velocity.", juce::dontSendNotification);
             eventInfo.setColour(juce::Label::textColourId, juce::Colour(0xffa8bacb));
@@ -2440,6 +2456,10 @@ private:
             place(barsLabel, barsEditor); place(beatLabel, beatEditor);
             place(durationLabel, durationEditor); place(noteLabel, noteEditor);
             place(velocityLabel, velocityEditor);
+            transposeLabel.setBounds(rightX, y, fieldW, 18);
+            transposeEditor.setBounds(rightX, y + 19, 76, 24);
+            transposeSelectedButton.setBounds(rightX + 82, y + 19, 150, 24);
+            y += 52;
             eventInfo.setBounds(rightX, y + 2, fieldW, 42);
             copySectionLabel.setBounds(rightX, y + 48, 142, 18);
             copyScopeBox.setBounds(rightX + 146, y + 46, fieldW - 146, 24);
@@ -2810,6 +2830,43 @@ private:
             pianoRoll.setSectionBars(selectedTrackLoopBars());
             pianoRoll.refresh();markChanged();
         }
+        void transposeSelectedNotes() {
+            const int semitones = juce::jlimit(-24, 24, transposeEditor.getText().getIntValue());
+            transposeEditor.setText(juce::String(semitones), juce::dontSendNotification);
+            if (semitones == 0)
+                return;
+
+            auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+            auto selected = pianoRoll.getSelectedEvents();
+            if (selected.empty() && selectedEventIndex >= 0)
+                selected.insert(selectedEventIndex);
+
+            const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+            bool edited = false;
+            for (const int index : selected) {
+                if (index < 0 || index >= static_cast<int>(events.size()))
+                    continue;
+                auto& note = events[static_cast<size_t>(index)];
+                if (note.midiChannel != channel)
+                    continue;
+                const int transposed = juce::jlimit(0, 127, note.noteNumber + semitones);
+                edited = edited || transposed != note.noteNumber;
+                note.noteNumber = transposed;
+            }
+
+            if (edited) {
+                loadSelectedEvent();
+                pianoRoll.refresh();
+                markChanged();
+                eventInfo.setText("Selected notes transposed by " + juce::String(semitones)
+                    + " semitones.", juce::dontSendNotification);
+            } else {
+                eventInfo.setText("Select one or more notes on the current MIDI track.",
+                    juce::dontSendNotification);
+            }
+            grabKeyboardFocus();
+        }
+
         void openStyle() {
             chooser = std::make_unique<juce::FileChooser>("Open style file", juce::File{},
                 "*.sty;*.prs;*.bcs;*.sst;*.STY;*.PRS;*.BCS;*.SST");
@@ -2876,8 +2933,9 @@ private:
         VelocityRoll velocityRoll;
         juce::Viewport velocityViewport;
         int selectedEventIndex=-1;
-        juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo;
-        juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor;
+        juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo, transposeLabel;
+        juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor, transposeEditor;
+        juce::TextButton transposeSelectedButton;
         juce::TextButton openButton, newButton, addSectionButton, removeSectionButton,
             addTrackButton, removeTrackButton, addEventButton, removeEventButton, saveButton,
             undoButton, redoButton, recordButton, stopRecordButton, recordModeButton,
@@ -3341,7 +3399,7 @@ setResizable(true, true);
         addAndMakeVisible(pluginSelectButtons[i]);
 
         styleEditButtons[i].getProperties().set("buttonSize", "small");
-        styleEditButtons[i].getProperties().set("blueOutline", true);
+        styleEditButtons[i].getProperties().set("blueOutline", false);
         styleEditButtons[i].setButtonText("");
         styleEditButtons[i].setTooltip("Open the Style Editor for this arranger MIDI track");
         styleEditButtons[i].onClick = [this, i]() {
@@ -4812,10 +4870,10 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     }};
 
     const float columnX = 78.0f;
-    const float columnWidth = 84.0f;
+    const float columnWidth = 109.2f; // 30% larger section and mode buttons
     const float columnGap = 8.0f;
     const float firstY = 226.0f;
-    const float tileHeight = 24.0f;
+    const float tileHeight = 31.2f;
     const float rowGap = 4.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
