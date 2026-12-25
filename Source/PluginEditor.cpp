@@ -23,26 +23,26 @@ const EditorPalette& themePalette() {
     // Skin 0: brushed-silver hardware, dark control wells and blue illumination.
     static const EditorPalette silver{
         juce::Colour(0xff16a8ff),
-        juce::Colour(0xfff3f6f8), juce::Colour(0xff7d8994), juce::Colour(0xffdce7ef),
-        juce::Colour(0xffdbe2e8), juce::Colour(0xff8e9aa4), juce::Colour(0xff172431), juce::Colour(0xffb5c7d4),
-        juce::Colour(0xff263544), juce::Colour(0xff101923), juce::Colour(0xff718493),
-        juce::Colour(0xff101e2b), juce::Colour(0xff24394b), juce::Colour(0xff536879),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff172431), juce::Colour(0xff24394b), juce::Colour(0xff536879),
         juce::Colour(0xff0c1723), juce::Colour(0xff132130),
         juce::Colour(0xff172532), juce::Colour(0xff138bd5),
-        juce::Colour(0xffdce5eb), juce::Colour(0xff778792), juce::Colour(0xff101923),
-        juce::Colour(0xff465766), juce::Colour(0xff0d1721), juce::Colour(0xffb8c8d4)
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3)
     };
     // Skin 1: graphite-black chassis, glass panels and intense cyan/blue neon.
     static const EditorPalette neon{
         juce::Colour(0xff00bfff),
-        juce::Colour(0xff23364b), juce::Colour(0xff030914), juce::Colour(0xff178fe0),
-        juce::Colour(0xff0a1c30), juce::Colour(0xff020812), juce::Colour(0xff07182a), juce::Colour(0xff087fd0),
-        juce::Colour(0xff0b2037), juce::Colour(0xff030b18), juce::Colour(0xff0868aa),
-        juce::Colour(0xffe6f8ff), juce::Colour(0xffb9eaff), juce::Colour(0xff6e9db8),
-        juce::Colour(0xff061526), juce::Colour(0xff071a2c),
-        juce::Colour(0xff071625), juce::Colour(0xff00c8ff),
-        juce::Colour(0xff10263b), juce::Colour(0xff020812), juce::Colour(0xff01060d),
-        juce::Colour(0xff1677b4), juce::Colour(0xff06172a), juce::Colour(0xff22cfff)
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff172431), juce::Colour(0xff24394b), juce::Colour(0xff536879),
+        juce::Colour(0xff0c1723), juce::Colour(0xff132130),
+        juce::Colour(0xff172532), juce::Colour(0xff00c8ff),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3),
+        juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3), juce::Colour(0xff9da0a3)
     };
     return gArrangerSkin == 0 ? silver : neon;
 }
@@ -227,15 +227,20 @@ juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHei
 
 void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPosProportional, float, float,
-                                       juce::Slider&) {
-    const auto& knob = getRotaryKnobImage();
+                                       juce::Slider& slider) {
+    const auto tip = slider.getTooltip();
+    const juce::Image& knob = tip.startsWithIgnoreCase("PITCH BEND")
+        ? pitchBenderWithShadowImage
+        : tip.startsWithIgnoreCase("MODULATION")
+            ? modulationWithShadowImage : getRotaryKnobImage();
     if (!knob.isValid())
         return;
 
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 0.98f;
     const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
-    const float value = juce::jlimit(-1.0f, 1.0f, sliderPosProportional * 2.0f - 1.0f);
-    const float angle = value * juce::MathConstants<float>::pi * 0.75f;
+    const float start = juce::MathConstants<float>::pi * 1.25f;
+    const float end = juce::MathConstants<float>::pi * 2.75f;
+    const float angle = start + juce::jlimit(0.0f, 1.0f, sliderPosProportional) * (end - start);
     const auto transform = juce::AffineTransform::translation(
         -static_cast<float>(knob.getWidth()) * 0.5f,
         -static_cast<float>(knob.getHeight()) * 0.5f)
@@ -249,133 +254,60 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
                                       const juce::Slider::SliderStyle style, juce::Slider& slider) {
-    const bool horizontal = style == juce::Slider::LinearHorizontal;
     const auto& palette = themePalette();
-    const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
-    const bool modulation = slider.getTooltip().startsWithIgnoreCase("MODULATION");
-    const auto& capImage = pitch ? pitchBenderWithShadowImage
-        : modulation ? modulationWithShadowImage : getVerticalFaderCapImage();
-
-    // Always retain a clearly visible JUCE-drawn hardware cap as a fallback.
-    // This prevents a missing/undecodable embedded PNG from making the fader appear absent.
-    auto drawMetalCap = [&g](juce::Rectangle<float> r, bool pressed = false) {
-        r = r.reduced(0.5f);
-        g.setColour(juce::Colours::black.withAlpha(0.88f));
-        g.fillRoundedRectangle(r.translated(0.0f, pressed ? 1.0f : 2.5f), 5.0f);
-        g.setColour(juce::Colour(0xff9aa8b5));
-        g.fillRoundedRectangle(r, 5.0f);
-        auto face = r.reduced(1.5f);
-        juce::ColourGradient body(juce::Colour(0xffe1e7ec), face.getX(), face.getY(),
-                                  juce::Colour(0xff394653), face.getX(), face.getBottom(), false);
-        g.setGradientFill(body);
-        g.fillRoundedRectangle(face, 4.0f);
-        g.setColour(juce::Colour(0xfff8fbff).withAlpha(0.72f));
-        g.drawLine(face.getX() + 4.0f, face.getY() + 1.0f,
-                   face.getRight() - 4.0f, face.getY() + 1.0f, 1.0f);
-        g.setColour(juce::Colour(0xff1a2530).withAlpha(0.92f));
-        g.fillRoundedRectangle(face.reduced(face.getWidth() * 0.18f, face.getHeight() * 0.25f),
-                               2.5f);
-        g.setColour(juce::Colour(0xffdce5ec).withAlpha(0.72f));
-        g.drawLine(face.getX() + face.getWidth() * 0.25f, face.getCentreY(),
-                   face.getRight() - face.getWidth() * 0.25f, face.getCentreY(), 0.8f);
-    };
+    const bool horizontal = style == juce::Slider::LinearHorizontal;
+    const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
+        || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
+    const auto& capImage = horizontal ? getHorizontalFaderCapImage() : getVerticalFaderCapImage();
 
     if (horizontal) {
-        const float left = x + 7.0f, right = x + width - 7.0f, cy = y + height * 0.5f;
+        const float left = static_cast<float>(x + 7);
+        const float right = static_cast<float>(x + width - 7);
+        const float cy = static_cast<float>(y) + static_cast<float>(height) * 0.5f;
         const float px = juce::jlimit(left, right, sliderPos);
-        g.setColour(palette.secondaryText.withAlpha(0.82f));
-        for (int i = 0; i <= 10; ++i) {
-            const float tickX = left + (right - left) * static_cast<float>(i) / 10.0f;
-            const float tickTop = (i % 5 == 0) ? cy - 9.0f : cy - 7.0f;
-            g.drawLine(tickX, tickTop, tickX, cy - 4.5f, (i % 5 == 0) ? 1.0f : 0.7f);
-        }
-        g.setColour(palette.wheelInset);
-        g.fillRoundedRectangle(left, cy - 4.5f, right - left, 9.0f, 4.5f);
-        g.setColour(palette.controlEdge);
-        g.drawRoundedRectangle(left, cy - 4.5f, right - left, 9.0f, 4.5f, 1.0f);
-        g.setColour(palette.accent.withAlpha(0.92f));
-        g.fillRoundedRectangle(left + 2.0f, cy - 1.0f,
-                               juce::jmax(0.0f, px - left - 2.0f), 2.0f, 1.0f);
-        const float capHeight = height * 0.88f;
-        const float capAspect = capImage.isValid()
+        g.setColour(juce::Colour(0xff9da0a3));
+        g.fillRoundedRectangle(left, cy - 3.0f, right - left, 6.0f, 3.0f);
+        g.setColour(juce::Colour(0xffe6e8e9));
+        g.drawRoundedRectangle(left, cy - 3.0f, right - left, 6.0f, 3.0f, 1.0f);
+        g.setColour(palette.accent.withAlpha(0.85f));
+        g.fillRoundedRectangle(left, cy - 1.0f, juce::jmax(0.0f, px - left), 2.0f, 1.0f);
+        const float capH = static_cast<float>(height) * 0.82f;
+        const float aspect = capImage.isValid()
             ? static_cast<float>(capImage.getWidth()) / static_cast<float>(capImage.getHeight())
-            : 44.0f / 26.0f;
-        const float capWidth = capHeight * capAspect;
-        const juce::Rectangle<float> cap(px - capWidth * 0.5f, cy - capHeight * 0.5f,
-                                         capWidth, capHeight);
-        g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.34f : 0.68f));
-        g.fillRoundedRectangle(cap.translated(0.0f, cap.getHeight() * 0.10f).expanded(1.0f),
-                               cap.getHeight() * 0.20f);
-        if (skinIndex == 1) {
-            g.setColour(palette.accent.withAlpha(0.10f));
-            g.drawRoundedRectangle(cap.expanded(1.5f), cap.getHeight() * 0.20f, 1.4f);
-        }
-        g.setOpacity(1.0f);
+            : 1.7f;
+        const float capW = juce::jmin(static_cast<float>(width) * 0.42f, capH * aspect);
+        const juce::Rectangle<float> cap(px - capW * 0.5f, cy - capH * 0.5f, capW, capH);
         if (capImage.isValid())
-            g.drawImageWithin(capImage, cap.getX(), cap.getY(), cap.getWidth(), cap.getHeight(),
+            g.drawImageWithin(capImage, juce::roundToInt(cap.getX()), juce::roundToInt(cap.getY()),
+                              juce::roundToInt(cap.getWidth()), juce::roundToInt(cap.getHeight()),
                               juce::RectanglePlacement::centred);
-        else
-            drawMetalCap(cap);
         return;
     }
 
-    const float cx = x + width * 0.5f;
-    const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
-        || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
-    const float top = volumeFader ? 1.0f : static_cast<float>(y + 7);
-    const float bottom = volumeFader
-        ? static_cast<float>(juce::jmax(2, slider.getHeight() - 1))
-        : static_cast<float>(y + height - 7);
-    const float trackW = volumeFader ? 5.0f : (pitch ? 12.0f : 10.0f);
-
-    g.setColour(palette.wheelInset);
+    const float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
+    const float top = volumeFader ? static_cast<float>(y + 1) : static_cast<float>(y + 4);
+    const float bottom = volumeFader ? static_cast<float>(y + height - 1)
+                                     : static_cast<float>(y + height - 4);
+    const float trackW = volumeFader ? 4.0f : 5.0f;
+    g.setColour(juce::Colour(0xff9da0a3));
     g.fillRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f);
-    g.setColour(palette.controlEdge);
-    g.drawRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f, 1.0f);
-    if (!volumeFader) {
-        g.setColour(palette.accent.withAlpha(0.78f));
-        g.fillRoundedRectangle(cx - 1.0f, top + 3.0f, 2.0f,
-                               juce::jmax(0.0f, sliderPos - top), 1.0f);
-    }
+    g.setColour(juce::Colour(0xffe6e8e9));
+    g.drawRoundedRectangle(cx - trackW * 0.5f, top, trackW, bottom - top, trackW * 0.5f, 0.8f);
 
-    g.setColour(palette.secondaryText.withAlpha(0.78f));
-    const int ticks = pitch ? 9 : 11;
-    for (int i = 0; i <= ticks; ++i) {
-        const float ty = top + (bottom - top) * static_cast<float>(i) / static_cast<float>(ticks);
-        const float len = (i % 2 == 0) ? 5.0f : 3.0f;
-        g.drawLine(cx + trackW * 0.5f + 2.0f, ty,
-                   cx + trackW * 0.5f + 2.0f + len, ty, 0.9f);
-    }
-
-    const float baseCapW = juce::jmin(static_cast<float>(width) * 0.72f,
-                                      static_cast<float>(height) * 0.32f);
-    const float capW = baseCapW * (volumeFader ? 0.70f : 1.0f);
-    const float capAspect = capImage.isValid()
+    const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
+    const float thumbY = bottom - proportion * (bottom - top);
+    const float capW = juce::jmin(static_cast<float>(width) * 0.72f, 38.0f);
+    const float aspect = capImage.isValid()
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
-        : 224.0f / 384.0f;
-    const float capH = baseCapW * capAspect;
-    const float propPos = volumeFader
-        ? static_cast<float>(slider.valueToProportionOfLength(slider.getValue()))
-        : 0.0f;
-    const float mappedSliderPos = volumeFader
-        ? ((bottom - capH * 0.5f) - propPos * ((bottom - top) - capH))
-        : sliderPos;
-    const float capPosition = juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, mappedSliderPos);
-    const juce::Rectangle<float> cap(cx - capW * 0.5f, capPosition - capH * 0.5f, capW, capH);
-    g.setColour(juce::Colours::black.withAlpha(skinIndex == 0 ? 0.36f : 0.70f));
-    g.fillRoundedRectangle(cap.translated(0.0f, cap.getHeight() * 0.10f).expanded(1.0f),
-                           cap.getHeight() * 0.20f);
-    if (skinIndex == 1) {
-        g.setColour(palette.accent.withAlpha(0.12f));
-        g.drawRoundedRectangle(cap.expanded(1.5f), cap.getHeight() * 0.20f, 1.4f);
-    }
-    g.setOpacity(1.0f);
+        : 0.55f;
+    const float capH = juce::jmin(static_cast<float>(height) * 0.20f, capW * aspect);
+    const juce::Rectangle<float> cap(cx - capW * 0.5f, thumbY - capH * 0.5f, capW, capH);
     if (capImage.isValid())
-        g.drawImageWithin(capImage, cap.getX(), cap.getY(), cap.getWidth(), cap.getHeight(),
+        g.drawImageWithin(capImage, juce::roundToInt(cap.getX()), juce::roundToInt(cap.getY()),
+                          juce::roundToInt(cap.getWidth()), juce::roundToInt(cap.getHeight()),
                           juce::RectanglePlacement::centred);
-    else
-        drawMetalCap(cap);
 }
+
 
 void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
                                            const juce::Colour&, bool highlighted, bool) {
@@ -3065,11 +2997,12 @@ setResizable(true, true);
 
     // Functional performance wheels. Their visual wells are painted in paint(),
     // while these transparent vertical sliders provide mouse/touch interaction.
-    pitchWheelSlider.setSliderStyle(juce::Slider::LinearVertical);
+    pitchWheelSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     pitchWheelSlider.setRange(-1.0, 1.0, 0.001);
     pitchWheelSlider.setValue((processor.pitchBendValue.load() - 8192) / 8192.0, juce::dontSendNotification);
     pitchWheelSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    pitchWheelSlider.setColour(juce::Slider::trackColourId, skinAccent());
+    pitchWheelSlider.setColour(juce::Slider::rotarySliderFillColourId, skinAccent());
+    pitchWheelSlider.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff9da0a3));
     pitchWheelSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff7dd3fc));
     pitchWheelSlider.setTooltip("PITCH BEND: centre = neutral, up/down = bend");
     pitchWheelSlider.onValueChange = [this]() {
@@ -3078,11 +3011,12 @@ setResizable(true, true);
     };
     addAndMakeVisible(pitchWheelSlider);
 
-    modulationWheelSlider.setSliderStyle(juce::Slider::LinearVertical);
+    modulationWheelSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     modulationWheelSlider.setRange(0.0, 127.0, 1.0);
     modulationWheelSlider.setValue(processor.modulationValue.load(), juce::dontSendNotification);
     modulationWheelSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    modulationWheelSlider.setColour(juce::Slider::trackColourId, skinAccent());
+    modulationWheelSlider.setColour(juce::Slider::rotarySliderFillColourId, skinAccent());
+    modulationWheelSlider.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff9da0a3));
     modulationWheelSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff7dd3fc));
     modulationWheelSlider.setTooltip("MODULATION: MIDI CC1, 0-127");
     modulationWheelSlider.onValueChange = [this]() {
@@ -4736,25 +4670,16 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // The redundant Fill, arrow and bracket transport mini-buttons were removed.
     // Main START / STOP button remains the single transport control.
 
-    // Left pitch & mod wheels beside keyboard
+    // Pitch Bend and Modulation are rotary encoders; the keyboard below remains untouched.
     const juce::Rectangle<float> wheelBay(10.0f, 510.0f, 128.0f, 194.0f);
-    juce::ColourGradient wheelWell(palette.wheelTop, wheelBay.getX(), wheelBay.getY(),
-                                   palette.wheelBottom, wheelBay.getRight(), wheelBay.getBottom(), false);
-    g.setGradientFill(wheelWell);
+    g.setColour(juce::Colour(0xff9da0a3));
     g.fillRoundedRectangle(wheelBay, 8.0f);
-    g.setColour(palette.panelEdge.withAlpha(0.35f));
-    g.drawRoundedRectangle(wheelBay, 8.0f, 0.8f);
-    for (int w = 0; w < 2; ++w) {
-        const float wx = 20.0f + w * 54.0f;
-        g.setColour(palette.wheelInset);
-        g.fillRoundedRectangle(wx, 534.0f, 36.0f, 154.0f, 5.0f);
-        // The moving wheel thumb is drawn by the slider LookAndFeel above this recessed well.
-        g.setColour(juce::Colour(0xff64748b).withAlpha(0.45f));
-        g.drawLine(wx + 18.0f, 540.0f, wx + 18.0f, 682.0f, 0.7f);
-        g.setColour(palette.secondaryText);
-        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.drawText(w == 0 ? "PITCH BEND" : "MODULATION", static_cast<int>(wx - 7), 514, 50, 14, juce::Justification::centred);
-    }
+    g.setColour(juce::Colour(0xffe6e8e9));
+    g.drawRoundedRectangle(wheelBay, 8.0f, 1.0f);
+    g.setColour(palette.primaryText);
+    g.drawText("PITCH BEND", 11, 535, 58, 16, juce::Justification::centred);
+    g.drawText("MODULATION", 75, 535, 62, 16, juce::Justification::centred);
+
 
     // Live zone routing remains internal; the obsolete floating zone window is not shown.
 
@@ -5007,8 +4932,8 @@ void GalaxyHunterOneEditor::resized() {
     tempoDownButton.setAlpha(0.0f);
 
     // Keep the interactive controls aligned with the two painted wheel wells.
-    pitchWheelSlider.setBounds(toScreen(23.0f, 534.0f, 30.0f, 154.0f));
-    modulationWheelSlider.setBounds(toScreen(77.0f, 534.0f, 30.0f, 154.0f));
+    pitchWheelSlider.setBounds(toScreen(13.0f, 558.0f, 54.0f, 54.0f));
+    modulationWheelSlider.setBounds(toScreen(79.0f, 558.0f, 54.0f, 54.0f));
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
