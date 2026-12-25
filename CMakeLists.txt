@@ -34,6 +34,9 @@ juce_add_binary_data(ArrangerSkinAssets
         assets/button_with_shadow.png
         assets/knob_with_shadow.png
         assets/knob_no_shadow.png
+        assets/knob_down.png
+        assets/knob_middle.png
+        assets/knob_up.png
         assets/knob_shadow.png
         assets/fader_with_shadow.png
         assets/pitch_bender_with_shadow.png
