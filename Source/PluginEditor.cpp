@@ -199,6 +199,8 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
+      knobNoShadowImage(decodeEmbeddedPng(BinaryData::knob_no_shadow_png, BinaryData::knob_no_shadow_pngSize)),
+      knobShadowImage(decodeEmbeddedPng(BinaryData::knob_shadow_png, BinaryData::knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
       modulationWithShadowImage(decodeEmbeddedPng(BinaryData::modulation_with_shadow_png, BinaryData::modulation_with_shadow_pngSize)),
@@ -224,6 +226,8 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     horizontalFaderCapImageNeon = {};
     buttonWithShadowImage = {};
     knobWithShadowImage = {};
+    knobNoShadowImage = {};
+    knobShadowImage = {};
     faderWithShadowImage = {};
     pitchBenderWithShadowImage = {};
     modulationWithShadowImage = {};
@@ -261,9 +265,11 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const auto tip = slider.getTooltip();
     const bool pitch = tip.startsWithIgnoreCase("PITCH BEND");
     const bool modulation = tip.startsWithIgnoreCase("MODULATION");
-    const juce::Image& knob = pitch ? pitchBenderWithShadowImage
-        : modulation ? modulationWithShadowImage : getRotaryKnobImage();
-    if (!knob.isValid()) return;
+    const juce::Image& wheel = pitch ? pitchBenderWithShadowImage : modulationWithShadowImage;
+    const juce::Image& knob = knobNoShadowImage;
+    if (pitch || modulation) {
+        if (!wheel.isValid()) return;
+    } else if (!knob.isValid() || !knobShadowImage.isValid()) return;
 
     const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
     if (pitch || modulation) {
@@ -271,30 +277,39 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         // Preserve the supplied PNG's native aspect ratio; do not rotate it like a clock hand.
         const float travel = juce::jlimit(-1.0f, 1.0f,
             static_cast<float>(sliderPosProportional) * 2.0f - 1.0f);
-        const float tilt = travel * juce::MathConstants<float>::pi * 0.34f;
-        const float yScale = juce::jmax(0.34f, std::cos(tilt));
+        // Keep the wheel housing fixed; move its central face vertically to simulate
+        // the physical forward/back travel of a keyboard pitch/modulation wheel.
         const float drawW = static_cast<float>(width) * 0.98f;
-        const float nativeAspect = static_cast<float>(knob.getHeight())
-            / static_cast<float>(knob.getWidth());
-        const float drawH = juce::jmin(drawW * nativeAspect * yScale,
-                                       static_cast<float>(height) * 0.98f);
-        g.drawImageWithin(knob, juce::roundToInt(centre.x - drawW * 0.5f),
-            juce::roundToInt(centre.y - drawH * 0.5f), juce::roundToInt(drawW),
-            juce::roundToInt(drawH), juce::RectanglePlacement::centred);
+        const float nativeAspect = static_cast<float>(wheel.getHeight()) / static_cast<float>(wheel.getWidth());
+        const float drawH = juce::jmin(drawW * nativeAspect, static_cast<float>(height) * 0.98f);
+        const int dx = juce::roundToInt(centre.x - drawW * 0.5f);
+        const int dy = juce::roundToInt(centre.y - drawH * 0.5f);
+        g.drawImageWithin(wheel, dx, dy, juce::roundToInt(drawW), juce::roundToInt(drawH),
+                          juce::RectanglePlacement::centred);
+        const auto face = juce::Rectangle<int>(
+            juce::roundToInt(wheel.getWidth() * 0.16f),
+            juce::roundToInt(wheel.getHeight() * 0.24f),
+            juce::roundToInt(wheel.getWidth() * 0.68f),
+            juce::roundToInt(wheel.getHeight() * 0.52f));
+        auto movingFace = wheel.getClippedImage(face);
+        const float travel = juce::jlimit(-1.0f, 1.0f, static_cast<float>(sliderPosProportional) * 2.0f - 1.0f);
+        const int shiftY = juce::roundToInt(travel * drawH * 0.16f);
+        g.saveState();
+        g.reduceClipRegion(x, y, width, height);
+        g.drawImageWithin(movingFace, dx + juce::roundToInt(drawW * 0.16f),
+            dy + juce::roundToInt(drawH * 0.24f) + shiftY,
+            juce::roundToInt(drawW * 0.68f), juce::roundToInt(drawH * 0.52f),
+            juce::RectanglePlacement::centred);
+        g.restoreState();
         return;
     }
 
-    const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.45f;
-    const float start = juce::MathConstants<float>::pi * 1.25f;
-    const float end = juce::MathConstants<float>::pi * 2.75f;
-    const float angle = start + juce::jlimit(0.0f, 1.0f, sliderPosProportional) * (end - start);
-    const auto transform = juce::AffineTransform::translation(
-        -static_cast<float>(knob.getWidth()) * 0.5f,
-        -static_cast<float>(knob.getHeight()) * 0.5f)
-        .scaled(side / static_cast<float>(knob.getWidth()),
-                side / static_cast<float>(knob.getHeight()))
-        .rotated(angle).translated(centre.x, centre.y);
-    g.drawImageTransformed(knob, transform, false);
+    const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
+    const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
+    const auto shadowBounds = fitImageToBounds(knobShadowImage, bounds);
+    const auto faceBounds = fitImageToBounds(knobNoShadowImage, bounds);
+    g.drawImage(knobShadowImage, shadowBounds, juce::RectanglePlacement::centred);
+    g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
 }
 
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -4688,8 +4703,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             // 16-segment audio level meter: driven by smoothed post-fader block RMS.
             const float ledX = slot.getRight() - 9.0f;
             // Match the LED ladder's vertical travel to the adjacent Volume fader.
-            const float ledTop = slot.getY() + 52.0f;
-            const float ledHeight = 266.0f;
+            const float ledTop = slot.getY() + 62.0f;
+            const float ledHeight = 140.0f;
             constexpr int ledCount = 16;
             constexpr float ledGap = 1.5f;
             const float ledSegmentHeight = (ledHeight - ledGap * (ledCount - 1)) / ledCount;
@@ -4715,7 +4730,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Main START / STOP button remains the single transport control.
 
     // Pitch Bend and Modulation are rotary encoders; the keyboard below remains untouched.
-    const juce::Rectangle<float> wheelBay(10.0f, 510.0f, 128.0f, 194.0f);
+    const juce::Rectangle<float> wheelBay(6.0f, 510.0f, 264.0f, 194.0f);
     g.setColour(juce::Colour(0xff9da0a3));
     g.fillRoundedRectangle(wheelBay, 8.0f);
     g.setColour(juce::Colour(0xffe6e8e9));
@@ -4976,8 +4991,8 @@ void GalaxyHunterOneEditor::resized() {
     tempoDownButton.setAlpha(0.0f);
 
     // Keep the interactive controls aligned with the two painted wheel wells.
-    pitchWheelSlider.setBounds(toScreen(8.0f, 552.0f, 64.0f, 64.0f));
-    modulationWheelSlider.setBounds(toScreen(76.0f, 552.0f, 64.0f, 64.0f));
+    pitchWheelSlider.setBounds(toScreen(8.0f, 548.0f, 128.0f, 128.0f));
+    modulationWheelSlider.setBounds(toScreen(140.0f, 548.0f, 128.0f, 128.0f));
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
@@ -5062,8 +5077,8 @@ void GalaxyHunterOneEditor::resized() {
         } else {
             volSliders[i].setTooltip("Solo layer volume");
         }
-        // Double-height fader, aligned to the enlarged 16-segment meter.
-        volSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 50.0f, colW - 13.0f, 266.0f));
+        // Compact fader travel fits between Solo/Mute and the Pan control row.
+        volSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 60.0f, colW - 13.0f, 140.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         const float pan = static_cast<float>(panSliders[i].getValue());
@@ -5120,11 +5135,11 @@ void GalaxyHunterOneEditor::resized() {
         }
         pianoKeyboard.setSoloLayerRanges(processor.splitPoint.load(), lows, highs);
     }
-    const auto kbRect = toScreen(148.0f, 520.0f, 1404.0f, 184.0f);
+    const auto kbRect = toScreen(278.0f, 520.0f, 1274.0f, 184.0f);
     pianoKeyboard.setVisible(true);
     splitPointMarker.setVisible(true);
     pianoKeyboard.setBounds(kbRect);
-    const auto markerRect = toScreen(148.0f, 456.0f, 1404.0f, 54.0f);
+    const auto markerRect = toScreen(278.0f, 456.0f, 1274.0f, 54.0f);
     splitPointMarker.setBounds(markerRect.getX(), markerRect.getY(),
                                 markerRect.getWidth(), juce::jmax(18, kbRect.getY() - markerRect.getY() - juce::roundToInt(6.0f * scaleY)));
     {
