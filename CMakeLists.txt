@@ -43,6 +43,9 @@ juce_add_binary_data(ArrangerSkinAssets
         Resources/Skin/button_3d_bevel.png
         Resources/Skin/button_3d_walnut.png
         Resources/Skin/button_3d_nordic.png
+        assets/knob_down.png
+        assets/knob_middle.png
+        assets/knob_up.png
 )
 
 set(VST2_SDK_CANDIDATE "${CMAKE_CURRENT_SOURCE_DIR}/SDKs/VST2_SDK")

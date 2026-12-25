@@ -65,6 +65,11 @@ private:
     juce::Image faderCapObsidian;
     juce::Image faderCapWalnut;
     juce::Image faderCapNordic;
+    juce::Image pitchWheelDownImage;
+    juce::Image pitchWheelMiddleImage;
+    juce::Image pitchWheelUpImage;
+    juce::Image modulationWheelDownImage;
+    juce::Image modulationWheelUpImage;
 };
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {
