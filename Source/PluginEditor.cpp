@@ -20,31 +20,32 @@ struct EditorPalette {
 };
 
 const EditorPalette& themePalette() {
-    static const EditorPalette dark{
-        juce::Colour(0xff22b8ff),
-        juce::Colour(0xff343a43), juce::Colour(0xff11151b), juce::Colour(0xff68717d),
-        juce::Colour(0xff202832), juce::Colour(0xff090d13), juce::Colour(0xff21130f), juce::Colour(0xff758392),
-        juce::Colour(0xff25140f), juce::Colour(0xff090d12), juce::Colour(0xff593323),
-        juce::Colour(0xfff1f5f9), juce::Colour(0xffcbd5e1), juce::Colour(0xff8491a0),
-        juce::Colour(0xff0c1624), juce::Colour(0xff101c2a),
-        juce::Colour(0xff111820), juce::Colour(0xffffbd83),
-        juce::Colour(0xff242b34), juce::Colour(0xff080b10), juce::Colour(0xff070a0e),
-        juce::Colour(0xff65798a), juce::Colour(0xff101923), juce::Colour(0xff8797a6)
+    // Skin 0: brushed-silver hardware, dark control wells and blue illumination.
+    static const EditorPalette silver{
+        juce::Colour(0xff16a8ff),
+        juce::Colour(0xfff3f6f8), juce::Colour(0xff7d8994), juce::Colour(0xffdce7ef),
+        juce::Colour(0xffdbe2e8), juce::Colour(0xff8e9aa4), juce::Colour(0xff172431), juce::Colour(0xffb5c7d4),
+        juce::Colour(0xff263544), juce::Colour(0xff101923), juce::Colour(0xff718493),
+        juce::Colour(0xff101e2b), juce::Colour(0xff24394b), juce::Colour(0xff536879),
+        juce::Colour(0xff0c1723), juce::Colour(0xff132130),
+        juce::Colour(0xff172532), juce::Colour(0xff138bd5),
+        juce::Colour(0xffdce5eb), juce::Colour(0xff778792), juce::Colour(0xff101923),
+        juce::Colour(0xff465766), juce::Colour(0xff0d1721), juce::Colour(0xffb8c8d4)
     };
-    static const EditorPalette light{
-        juce::Colour(0xff126cc5),
-        juce::Colour(0xfff6f8fa), juce::Colour(0xffcbd5df), juce::Colour(0xff7c8b99),
-        juce::Colour(0xfff4f7f9), juce::Colour(0xffdfe6ec), juce::Colour(0xffd6e0e8), juce::Colour(0xff9aa9b7),
-        juce::Colour(0xffe7edf2), juce::Colour(0xffd5dee6), juce::Colour(0xff94a4b2),
-        juce::Colour(0xff172b3d), juce::Colour(0xff334a5e), juce::Colour(0xff687c8e),
-        juce::Colour(0xffe8eef3), juce::Colour(0xffdce5ec),
-        juce::Colour(0xffe5ebf0), juce::Colour(0xff245b91),
-        juce::Colour(0xffeef2f5), juce::Colour(0xffd7e0e7), juce::Colour(0xffd1dbe3),
-        juce::Colour(0xfff2f5f8), juce::Colour(0xffd8e1e8), juce::Colour(0xff8797a6)
+    // Skin 1: graphite-black chassis, glass panels and intense cyan/blue neon.
+    static const EditorPalette neon{
+        juce::Colour(0xff00bfff),
+        juce::Colour(0xff23364b), juce::Colour(0xff030914), juce::Colour(0xff178fe0),
+        juce::Colour(0xff0a1c30), juce::Colour(0xff020812), juce::Colour(0xff07182a), juce::Colour(0xff087fd0),
+        juce::Colour(0xff0b2037), juce::Colour(0xff030b18), juce::Colour(0xff0868aa),
+        juce::Colour(0xffe6f8ff), juce::Colour(0xffb9eaff), juce::Colour(0xff6e9db8),
+        juce::Colour(0xff061526), juce::Colour(0xff071a2c),
+        juce::Colour(0xff071625), juce::Colour(0xff00c8ff),
+        juce::Colour(0xff10263b), juce::Colour(0xff020812), juce::Colour(0xff01060d),
+        juce::Colour(0xff1677b4), juce::Colour(0xff06172a), juce::Colour(0xff22cfff)
     };
-    return gArrangerSkin == 0 ? dark : light;
+    return gArrangerSkin == 0 ? silver : neon;
 }
-
 juce::Colour skinAccent() {
     return themePalette().accent;
 }
@@ -138,6 +139,8 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       panelTextureLight(decodeEmbeddedPng(BinaryData::brushed_panel_light_png, BinaryData::brushed_panel_light_pngSize)),
       hardwareButtonImage(decodeEmbeddedPng(BinaryData::neon_button_wide_png, BinaryData::neon_button_wide_pngSize)),
       hardwareButtonSmallImage(decodeEmbeddedPng(BinaryData::neon_button_narrow_png, BinaryData::neon_button_narrow_pngSize)),
+      hardwareButtonImageSilver(decodeEmbeddedPng(BinaryData::hardware_button_light_png, BinaryData::hardware_button_light_pngSize)),
+      hardwareButtonSmallImageSilver(decodeEmbeddedPng(BinaryData::hardware_button_small_png, BinaryData::hardware_button_small_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
       verticalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_png, BinaryData::hardware_fader_user_pngSize)),
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)) {}
@@ -147,6 +150,8 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     panelTextureLight = {};
     hardwareButtonImage = {};
     hardwareButtonSmallImage = {};
+    hardwareButtonImageSilver = {};
+    hardwareButtonSmallImageSilver = {};
     rotaryKnobImage = {};
     verticalFaderCapImage = {};
     horizontalFaderCapImage = {};
@@ -155,8 +160,12 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
 const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
     return gArrangerSkin == 0 ? panelTextureLight : panelTextureDark;
 }
-const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept { return hardwareButtonImage; }
-const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept { return hardwareButtonSmallImage; }
+const juce::Image& Pa1000LookAndFeel::getHardwareButtonImage() const noexcept {
+    return skinIndex == 0 ? hardwareButtonImageSilver : hardwareButtonImage;
+}
+const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexcept {
+    return skinIndex == 0 ? hardwareButtonSmallImageSilver : hardwareButtonSmallImage;
+}
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept { return rotaryKnobImage; }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept { return verticalFaderCapImage; }
 const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcept { return horizontalFaderCapImage; }
@@ -180,7 +189,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                       juce::roundToInt(side), juce::roundToInt(side),
                       juce::RectanglePlacement::centred);
 
-    // Bipolar glowing yellow pan arc & rotating needle: 0 sits straight up at 12 o'clock.
+    // Skin-matched illuminated pan arc and rotating needle: 0 sits straight up at 12 o'clock.
     // In JUCE Path::addCentredArc, 0 radians is 12 o'clock (+sin x, -cos y).
     const auto centre = bounds.getCentre();
     const float value = juce::jlimit(-1.0f, 1.0f,
@@ -188,19 +197,20 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const float maxSweep = juce::MathConstants<float>::pi * 0.75f; // +-135 deg from 12 o'clock
     const float angle = value * maxSweep;
 
+    const auto ledColour = themePalette().accent;
     const float arcRadius = side * 0.398f;
     const float arcWidth = juce::jmax(1.8f, side * 0.058f);
     if (std::abs(value) > 0.004f) {
         juce::Path indicator;
         indicator.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f,
                                 0.0f, angle, true);
-        g.setColour(juce::Colour(0xffffb703).withAlpha(0.28f));
+        g.setColour(ledColour.withAlpha(0.28f));
         g.strokePath(indicator, juce::PathStrokeType(arcWidth * 1.9f,
                       juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(juce::Colour(0xffffc800));
+        g.setColour(ledColour);
         g.strokePath(indicator, juce::PathStrokeType(arcWidth * 0.88f,
                       juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(juce::Colour(0xfffff3a0).withAlpha(0.92f));
+        g.setColour(ledColour.brighter(0.55f).withAlpha(0.92f));
         g.strokePath(indicator, juce::PathStrokeType(arcWidth * 0.30f,
                       juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
@@ -209,9 +219,9 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const float tickW = juce::jmax(1.4f, side * 0.032f);
     const float tickH = juce::jmax(2.6f, side * 0.095f);
     const float tickY = centre.y - arcRadius - tickH * 0.5f;
-    g.setColour(juce::Colour(0xffffb703).withAlpha(0.32f));
+    g.setColour(ledColour.withAlpha(0.32f));
     g.fillRoundedRectangle(centre.x - tickW, tickY - 0.8f, tickW * 2.0f, tickH + 1.6f, tickW);
-    g.setColour(juce::Colour(0xffffe566));
+    g.setColour(ledColour.brighter(0.45f));
     g.fillRoundedRectangle(centre.x - tickW * 0.5f, tickY, tickW, tickH, tickW * 0.5f);
 
     // Rotating glowing yellow needle on the brushed metallic cap (points to 12 o'clock at pan = 0).
@@ -222,11 +232,11 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const float cyCos = -std::cos(angle);
     const juce::Point<float> p0(centre.x + sx * needleInner, centre.y + cyCos * needleInner);
     const juce::Point<float> p1(centre.x + sx * needleOuter, centre.y + cyCos * needleOuter);
-    g.setColour(juce::Colour(0xffffa800).withAlpha(0.34f));
+    g.setColour(ledColour.withAlpha(0.34f));
     g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 2.1f);
-    g.setColour(juce::Colour(0xffffd000));
+    g.setColour(ledColour);
     g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW);
-    g.setColour(juce::Colour(0xfffff6b8));
+    g.setColour(ledColour.brighter(0.55f));
     g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 0.36f);
 }
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -1042,7 +1052,7 @@ void FiveOctaveKeyboard::paint(juce::Graphics& g) {
         const int note = juce::jlimit(21, 108, firstNote + (i / 7) * 12 + whiteSemitones[i % 7]);
         juce::Rectangle<float> key(i * whiteWidth, 0.0f, whiteWidth, area.getHeight());
         const bool pressed = livePressedNotes[static_cast<size_t>(juce::jlimit(0, 127, note))] || note == heldNote;
-        g.setColour(pressed ? juce::Colour(0xffffb35c) : juce::Colour(0xfff0f0eb));
+        g.setColour(pressed ? skinAccent().brighter(0.18f) : juce::Colour(0xfff0f0eb));
         g.fillRect(key.reduced(0.5f, 0.0f));
         if (!pressed) {
             g.setColour(juce::Colour(0xffaab4bf).withAlpha(0.65f));
@@ -3550,9 +3560,9 @@ void GalaxyHunterOneEditor::applyTheme() {
     paLookAndFeel.setColour(juce::PopupMenu::textColourId, palette.primaryText);
     paLookAndFeel.setColour(juce::PopupMenu::backgroundColourId, palette.panelBottom);
 
-    skinButton.setButtonText(currentSkin == 0 ? "DARK THEME" : "LIGHT THEME");
-    skinButton.setTooltip(currentSkin == 0 ? "Current appearance: Dark. Click to switch to Light."
-                                           : "Current appearance: Light. Click to switch to Dark.");
+    skinButton.setButtonText(currentSkin == 0 ? "SILVER HARDWARE" : "DARK NEON");
+    skinButton.setTooltip(currentSkin == 0 ? "Current skin: Silver Hardware. Click to switch to Dark Neon."
+                                           : "Current skin: Dark Neon. Click to switch to Silver Hardware.");
     for (auto* selector : { &startModeSelector, &chordModeSelector }) {
         selector->setColour(juce::ComboBox::backgroundColourId, palette.controlBottom);
         selector->setColour(juce::ComboBox::textColourId, palette.primaryText);

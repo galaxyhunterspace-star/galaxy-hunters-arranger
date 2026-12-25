@@ -46,6 +46,8 @@ private:
     juce::Image panelTextureLight;
     juce::Image hardwareButtonImage;
     juce::Image hardwareButtonSmallImage;
+    juce::Image hardwareButtonImageSilver;
+    juce::Image hardwareButtonSmallImageSilver;
     juce::Image rotaryKnobImage;
     juce::Image verticalFaderCapImage;
     juce::Image horizontalFaderCapImage;
