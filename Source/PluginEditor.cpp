@@ -445,6 +445,9 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
                                            bool shouldDrawButtonAsHighlighted,
                                            bool shouldDrawButtonAsDown) {
     const bool isOn = button.getToggleState();
+    const auto& image = button.getWidth() < 54
+        ? getHardwareButtonSmallImage()
+        : getHardwareButtonImage();
     const auto imageBounds = fitImageToBounds(image, button.getLocalBounds().toFloat().reduced(1.0f));
     if (!image.isValid() || imageBounds.isEmpty())
         return;
