@@ -1083,8 +1083,8 @@ public:
         : juce::DocumentWindow("STYLE EDITOR / RECORDER", juce::Colour(0xff111820),
                                juce::DocumentWindow::allButtons), proc(processor) {
         setUsingNativeTitleBar(false);
-        setResizable(true, true);
-        setResizeLimits(2040, 1640, 4400, 3200);
+        setResizable(true, false);
+        setResizeLimits(1100, 582, 4400, 582);
         setContentOwned(new Content(proc, initialChannel, initialSection, std::move(onChanged)), true);
         pinButton.setClickingTogglesState(true);
         pinButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1e293b));
@@ -1094,7 +1094,7 @@ public:
         pinButton.onClick = [this]() { setPinned(pinButton.getToggleState()); };
         addAndMakeVisible(pinButton);
         setPinned(true);
-        centreWithSize(2480, 2760);
+        centreWithSize(2480, 582);
         setVisible(true);
         toFront(true);
     }
@@ -4740,14 +4740,14 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 304, 412, 76, 12, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 304, 454, 76, 12, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
-        g.fillEllipse(365.0f, 395.0f, 14.0f, 14.0f);
+        g.fillEllipse(365.0f, 437.0f, 14.0f, 14.0f);
     }
     g.setColour(syncActive ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(368.0f, 398.0f, 8.0f, 8.0f);
+    g.fillEllipse(368.0f, 440.0f, 8.0f, 8.0f);
 
     // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
@@ -4761,7 +4761,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 386.0f, dy = 393.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const float dx = 386.0f, dy = 435.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colour(0xff08090a));
         g.fillRoundedRectangle(display, 4.0f);
@@ -4786,7 +4786,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(juce::Colour(0xffff5555));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 384, 376, 34, 11, juce::Justification::centred);
+        g.drawText("BPM", 384, 418, 34, 11, juce::Justification::centred);
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -4796,11 +4796,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(juce::Colour(0xffff3030)); g.fillPath(p);
         };
-        triangle({429.0f, 393.0f, 7.0f, 4.5f}, true);
-        triangle({429.0f, 408.0f, 7.0f, 4.5f}, false);
+        triangle({429.0f, 435.0f, 7.0f, 4.5f}, true);
+        triangle({429.0f, 450.0f, 7.0f, 4.5f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(380.0f, 420.0f, 42.0f, 18.0f);
+        const auto popup = juce::Rectangle<float>(380.0f, 462.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -4819,7 +4819,7 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     if (sx <= 0.0f || sy <= 0.0f) return;
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
-    if (vx < 380.0f || vx > 422.0f || vy < 386.0f || vy > 416.0f) return;
+    if (vx < 380.0f || vx > 422.0f || vy < 428.0f || vy > 458.0f) return;
     juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
                                          juce::AlertWindow::NoIcon, this);
@@ -4955,10 +4955,10 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(326.0f, 395.0f, 32.0f, 14.0f));
-    tempoSlider.setBounds(toScreen(382.0f, 389.0f, 40.0f, 24.0f));
-    tempoUpButton.setBounds(toScreen(424.0f, 389.0f, 20.0f, 13.0f));
-    tempoDownButton.setBounds(toScreen(424.0f, 404.0f, 20.0f, 13.0f));
+    dawSyncButton.setBounds(toScreen(326.0f, 437.0f, 32.0f, 14.0f));
+    tempoSlider.setBounds(toScreen(382.0f, 431.0f, 40.0f, 24.0f));
+    tempoUpButton.setBounds(toScreen(424.0f, 431.0f, 20.0f, 13.0f));
+    tempoDownButton.setBounds(toScreen(424.0f, 446.0f, 20.0f, 13.0f));
     tempoUpButton.setAlpha(0.0f);
     tempoDownButton.setAlpha(0.0f);
 
