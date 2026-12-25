@@ -65,6 +65,9 @@ private:
     juce::Image faderCapObsidian;
     juce::Image faderCapWalnut;
     juce::Image faderCapNordic;
+    juce::Image performanceKnobDown;
+    juce::Image performanceKnobMiddle;
+    juce::Image performanceKnobUp;
 };
 
 class VstPathsOptionsWindow : public juce::DocumentWindow {
