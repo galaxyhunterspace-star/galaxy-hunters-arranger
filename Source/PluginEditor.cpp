@@ -213,7 +213,12 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
       faderCapObsidian(decodeEmbeddedPng(BinaryData::fader_3d_titanium_png, BinaryData::fader_3d_titanium_pngSize)),
       faderCapWalnut(decodeEmbeddedPng(BinaryData::fader_3d_walnut_png, BinaryData::fader_3d_walnut_pngSize)),
-      faderCapNordic(decodeEmbeddedPng(BinaryData::fader_3d_nordic_png, BinaryData::fader_3d_nordic_pngSize)) {}
+      faderCapNordic(decodeEmbeddedPng(BinaryData::fader_3d_nordic_png, BinaryData::fader_3d_nordic_pngSize)),
+      pitchWheelDownImage(decodeEmbeddedPng(BinaryData::knob_down_png, BinaryData::knob_down_pngSize)),
+      pitchWheelMiddleImage(decodeEmbeddedPng(BinaryData::knob_middle_png, BinaryData::knob_middle_pngSize)),
+      pitchWheelUpImage(decodeEmbeddedPng(BinaryData::knob_up_png, BinaryData::knob_up_pngSize)),
+      modulationWheelDownImage(decodeEmbeddedPng(BinaryData::knob_down_png, BinaryData::knob_down_pngSize)),
+      modulationWheelUpImage(decodeEmbeddedPng(BinaryData::knob_up_png, BinaryData::knob_up_pngSize)) {}
 
 void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     panelTextureDark = {};
@@ -237,6 +242,11 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     faderCapObsidian = {};
     faderCapWalnut = {};
     faderCapNordic = {};
+    pitchWheelDownImage = {};
+    pitchWheelMiddleImage = {};
+    pitchWheelUpImage = {};
+    modulationWheelDownImage = {};
+    modulationWheelUpImage = {};
 }
 
 const juce::Image& Pa1000LookAndFeel::getPanelTexture() const noexcept {
@@ -392,9 +402,13 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         }
     }
 
+    // The physical knob rotates beneath the fixed red zero reference.
+    g.saveState();
+    g.addTransform(juce::AffineTransform::rotation(angle, centre.x, centre.y));
     g.drawImageWithin(knob, juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),
                       juce::roundToInt(knobSide), juce::roundToInt(knobSide),
                       juce::RectanglePlacement::centred);
+    g.restoreState();
 
     const float arcRadius = custom3d ? side * 0.44f : side * 0.398f;
     const float arcWidth = juce::jmax(1.8f, side * 0.058f);
@@ -417,27 +431,11 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const float tickW = juce::jmax(1.2f, side * 0.032f);
     const float tickH = juce::jmax(2.4f, side * (custom3d ? 0.068f : 0.095f));
     const float tickY = centre.y - arcRadius - tickH * 0.5f;
-    g.setColour(glowHalo.withAlpha(0.36f));
+    // Fixed red zero marker at 12 o'clock; it does not follow the pan value.
+    g.setColour(juce::Colour(0xffef3038).withAlpha(0.34f));
     g.fillRoundedRectangle(centre.x - tickW, tickY - 0.8f, tickW * 2.0f, tickH + 1.6f, tickW);
-    g.setColour(custom3d ? glowCore : juce::Colour(0xffffe566));
+    g.setColour(juce::Colour(0xffff3038));
     g.fillRoundedRectangle(centre.x - tickW * 0.5f, tickY, tickW, tickH, tickW * 0.5f);
-
-    // Rotating glowing needle engraved on the 3D knob cap
-    const float needleInner = knobSide * 0.12f;
-    const float needleOuter = knobSide * (custom3d ? 0.38f : 0.258f);
-    const float needleW = juce::jmax(1.4f, knobSide * 0.055f);
-    const float sx = std::sin(angle);
-    const float cyCos = -std::cos(angle);
-    const juce::Point<float> p0(centre.x + sx * needleInner, centre.y + cyCos * needleInner);
-    const juce::Point<float> p1(centre.x + sx * needleOuter, centre.y + cyCos * needleOuter);
-    g.setColour(juce::Colours::black.withAlpha(0.55f));
-    g.drawLine(p0.x, p0.y + 0.6f, p1.x, p1.y + 0.6f, needleW * 1.45f);
-    g.setColour(glowHalo.withAlpha(0.38f));
-    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 2.0f);
-    g.setColour(glowMain);
-    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW);
-    g.setColour(glowCore);
-    g.drawLine(p0.x, p0.y, p1.x, p1.y, needleW * 0.38f);
 }
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
@@ -506,8 +504,24 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
     const float cx = x + width * 0.5f;
     const bool pitch = slider.getTooltip().startsWithIgnoreCase("PITCH BEND");
+    const bool modulation = slider.getTooltip().startsWithIgnoreCase("MODULATION");
     const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
         || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
+    if (pitch || modulation) {
+        const juce::Image* wheelImage = nullptr;
+        if (pitch) {
+            const double value = slider.getValue();
+            wheelImage = value < -0.333 ? &pitchWheelDownImage
+                : (value > 0.333 ? &pitchWheelUpImage : &pitchWheelMiddleImage);
+        } else {
+            wheelImage = slider.getValue() <= 0.0 ? &modulationWheelDownImage : &modulationWheelUpImage;
+        }
+        if (wheelImage != nullptr && wheelImage->isValid())
+            g.drawImage(*wheelImage, juce::Rectangle<float>(
+                static_cast<float>(x), static_cast<float>(y),
+                static_cast<float>(width), static_cast<float>(height)));
+        return;
+    }
     const bool custom3d = skinIndex >= 2;
     const float top = volumeFader ? 1.0f : static_cast<float>(y + 5);
     const float bottom = volumeFader
@@ -3664,8 +3678,8 @@ setResizable(true, true);
         panSliders[i].setRotaryParameters(juce::MathConstants<float>::pi * 0.75f,
                                           juce::MathConstants<float>::pi * 2.25f, true);
         panSliders[i].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-        panSliders[i].setRange(-1.0, 1.0, 0.01);
-        panSliders[i].setValue(processor.tracks[i].pan.load(), juce::dontSendNotification);
+        panSliders[i].setRange(-64.0, 64.0, 1.0);
+        panSliders[i].setValue(processor.tracks[i].pan.load() * 64.0, juce::dontSendNotification);
         panSliders[i].setDoubleClickReturnValue(true, 0.0);
         panSliders[i].setTextValueSuffix("");
         panSliders[i].setTooltip("Pan: L / Centre / R. Double-click to centre.");
@@ -3675,11 +3689,9 @@ setResizable(true, true);
         panValueLabels[i].setInterceptsMouseClicks(false, false);
         panSliders[i].onValueChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
-            const float pan = static_cast<float>(panSliders[i].getValue());
-            processor.tracks[trk].pan.store(pan); processor.notifyStateChanged();
-            const int amount = juce::roundToInt(std::abs(pan) * 100.0f);
-            const juce::String position = amount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(amount);
-            panValueLabels[i].setText(position, juce::dontSendNotification);
+            const float pan = static_cast<float>(panSliders[i].getValue() / 64.0);
+            processor.tracks[trk].pan.store(juce::jlimit(-1.0f, 1.0f, pan));
+            processor.notifyStateChanged();
             repaint();
         };
         addAndMakeVisible(panSliders[i]);
@@ -4658,13 +4670,10 @@ void GalaxyHunterOneEditor::timerCallback() {
         const int volumeValue = juce::jlimit(0, 127, juce::roundToInt(volSliders[i].getValue() * 127.0));
         if (volumeValueLabels[i].getText() != juce::String(volumeValue))
             volumeValueLabels[i].setText(juce::String(volumeValue), juce::dontSendNotification);
-        if (!panSliders[i].isMouseButtonDown() && std::abs(panSliders[i].getValue() - processor.tracks[trk].pan.load()) > 0.005)
-            panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
-        const float pan = static_cast<float>(panSliders[i].getValue());
-        const int panAmount = juce::roundToInt(std::abs(pan) * 100.0f);
-        const juce::String panText = panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount);
-        if (panValueLabels[i].getText() != panText)
-            panValueLabels[i].setText(panText, juce::dontSendNotification);
+        const double displayedPan = static_cast<double>(processor.tracks[trk].pan.load()) * 64.0;
+        if (!panSliders[i].isMouseButtonDown()
+            && std::abs(panSliders[i].getValue() - displayedPan) > 0.5)
+            panSliders[i].setValue(displayedPan, juce::dontSendNotification);
         const double incomingPitch = (static_cast<double>(processor.pitchBendValue.load()) - 8192.0) / 8191.0;
         if (!pitchWheelSlider.isMouseButtonDown()
             && std::abs(pitchWheelSlider.getValue() - incomingPitch) > 0.001)
@@ -5273,8 +5282,8 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     constexpr float x = 78.0f;
     constexpr float y = 226.0f;
     constexpr float tileWidth = 88.0f;
-    constexpr float gapX = 4.0f;
-    constexpr float gapY = 2.5f;
+    constexpr float gapX = 1.5f;
+    constexpr float gapY = 0.75f;
     constexpr float tileHeight = 24.0f;
     const float virtualHeight = 704.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / virtualHeight);
@@ -5474,14 +5483,9 @@ void GalaxyHunterOneEditor::resized() {
         // Match the Volume fader's top edge and 133 px height to its LED ladder.
         volSliders[i].setBounds(toScreen(tx + 5.0f, mixY + 75.0f, colW - 19.0f, 133.0f));
         panSliders[i].setVisible(true);
-        panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
-        const float pan = static_cast<float>(panSliders[i].getValue());
-        const int panAmount = juce::roundToInt(std::abs(pan) * 100.0f);
-        panValueLabels[i].setText(panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount),
-                                  juce::dontSendNotification);
-        panValueLabels[i].setVisible(true);
+        panSliders[i].setValue(processor.tracks[trk].pan.load() * 64.0, juce::dontSendNotification);
+        panValueLabels[i].setVisible(false);
         panSliders[i].setBounds(toScreen(tx + 4.0f, mixY + 216.0f, colW - 8.0f, 28.0f));
-        panValueLabels[i].setBounds(toScreen(tx + 3.0f, mixY + 244.0f, colW - 6.0f, 10.0f));
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
         const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
         octaveDownButtons[i].setBounds(toScreen(tx+3.0f,mixY+255.0f,tw,18.0f));
