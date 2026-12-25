@@ -4491,6 +4491,7 @@ void GalaxyHunterOneEditor::timerCallback() {
 
 void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const auto& palette = themePalette();
+    const auto& texture = paLookAndFeel.getPanelTexture();
     const float virtH = 704.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / virtH);
     const float scaleX = scale;
