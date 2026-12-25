@@ -164,6 +164,7 @@ public:
 
     ChordDetector chordDetector;
     DetectedChord currentChord;
+    int currentChordRootMidi = -1;
     int oneFingerRootNote = -1;
     void updateCurrentChordLocked();
     StyleParser styleParser;
@@ -274,8 +275,6 @@ private:
     static juce::String getGalaxyTrackLabel(int trackIndex);
     void triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn);
     int transposeNoteSTT(int note, int channel, int trackIndex);
-    // Audio-thread state used to keep successive bass notes in the nearest octave.
-    int lastTransposedBassNote = -1;
     void advanceSectionAtBarBoundary();
     void timerCallback() override;
 };

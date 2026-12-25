@@ -1188,7 +1188,6 @@ void GalaxyHunterOneProcessor::requestSection(SectionType next) {
 void GalaxyHunterOneProcessor::setPlaying(bool play) {
     const bool wasPlaying = isPlaying.exchange(play);
     if (play && !wasPlaying) {
-        lastTransposedBassNote = -1;
         currentBeat = 0.0;
         currentSectionStartBeat = 0.0;
         clockTickCounter = 0;
@@ -1367,11 +1366,29 @@ void GalaxyHunterOneProcessor::updateCurrentChordLocked() {
         currentChord.bass = bass;
         currentChord.quality = minor ? ChordQuality::Minor : ChordQuality::Major;
         currentChord.name = juce::String(names[root]) + (minor ? "m" : "");
+        currentChordRootMidi = oneFingerRootNote;
         return;
     }
 
     oneFingerRootNote = -1;
     currentChord = chordDetector.detect(heldLeftHandNotes, ChordRecognitionMode::Chord);
+    int rootMidi = -1;
+    if (currentChord.valid) {
+        for (const int note : heldLeftHandNotes) {
+            if (((note % 12) + 12) % 12 == currentChord.root) {
+                rootMidi = note;
+                break;
+            }
+        }
+        if (rootMidi < 0) {
+            const int anchor = *heldLeftHandNotes.begin();
+            int delta = currentChord.root - (((anchor % 12) + 12) % 12);
+            if (delta > 6) delta -= 12;
+            if (delta < -6) delta += 12;
+            rootMidi = juce::jlimit(0, 127, anchor + delta);
+        }
+    }
+    currentChordRootMidi = rootMidi;
 }
 
 void GalaxyHunterOneProcessor::recalculateAutomaticOctaveTransposition() {
@@ -1455,12 +1472,16 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
     const int idx = juce::jlimit(0, 23, trackIndex);
     const int channelIndex = juce::jlimit(0, 15, channel - 1);
     const int automaticOctaves = automaticOctaveTranspose[static_cast<size_t>(channelIndex)].load();
+    bool chordValid = false;
     int chordShift = 0;
+    int chordRootMidi = -1;
     ChordQuality chordQuality = ChordQuality::Major;
     {
         const juce::ScopedLock lock(stateLock);
         if (currentChord.valid) {
+            chordValid = true;
             chordShift = currentChord.root;
+            chordRootMidi = currentChordRootMidi;
             chordQuality = currentChord.quality;
             if (chordShift > 6) chordShift -= 12;
         }
@@ -1481,18 +1502,16 @@ int GalaxyHunterOneProcessor::transposeNoteSTT(int note, int channel, int trackI
     }
 
     if (isBassPart) {
-        // First chord chooses the nearest root interval to C. Later chords
-        // choose the octave nearest to the previously emitted bass note:
-        // C1 -> A0 -> F0, rather than jumping back up to F1.
-        if (lastTransposedBassNote < 0) {
-            while (chordTransposedNote - note > 6) chordTransposedNote -= 12;
-            while (chordTransposedNote - note < -6) chordTransposedNote += 12;
-        } else {
-            while (chordTransposedNote - lastTransposedBassNote > 6) chordTransposedNote -= 12;
-            while (chordTransposedNote - lastTransposedBassNote < -6) chordTransposedNote += 12;
+        // Follow the real MIDI octave and direction of the played chord root
+        // (reference C3 = 48): C2 plays an octave below C3, and progressions
+        // like C3->A2->F2 or F3->D3->C3->A2 step strictly in the played order
+        // while keeping the style bass pattern's internal intervals intact.
+        constexpr int referenceRootMidi = 48;
+        if (chordValid && chordRootMidi >= 0) {
+            const int bassRootShift = chordRootMidi - referenceRootMidi;
+            chordTransposedNote = static_cast<int64_t>(note) + bassRootShift + qualityShift;
         }
         chordTransposedNote = juce::jlimit<int64_t>(0, 127, chordTransposedNote);
-        lastTransposedBassNote = static_cast<int>(chordTransposedNote);
     }
 
     // Apply global and per-track transposition after voice-leading so those
@@ -1805,13 +1824,13 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
             heldLeftHandNotes.clear();
             lastConfirmedLeftHandChordNotes.clear();
             currentChord = DetectedChord{};
+            currentChordRootMidi = -1;
             oneFingerRootNote = -1;
             chordUpdatePending = false;
         }
         leftHandStartRequest.store(false);
         lastPressedMidiNote.store(-1);
         for (auto& note : livePressedNotes) note.store(false);
-        lastTransposedBassNote = -1;
         for (auto& channelRoutes : soloHeldNoteRoutes)
             for (auto& noteRoute : channelRoutes)
                 noteRoute.outputNoteByTrack.fill(-1);
