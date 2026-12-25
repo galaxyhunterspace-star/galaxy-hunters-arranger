@@ -3245,7 +3245,7 @@ setResizable(true, true);
     addAndMakeVisible(loadStyBtn);
     loadStyBtn.getProperties().set("redPulse", true);
     styleEditorLabel.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-    styleEditorLabel.setColour(juce::Label::textColourId, skinAccent());
+    styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
     styleEditorLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(styleEditorLabel);
 
@@ -3366,6 +3366,7 @@ setResizable(true, true);
         addAndMakeVisible(trackToneLabels[i]);
 
         soloButtons[i].setButtonText("S");
+        soloButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         soloButtons[i].setTooltip("Solo this track (S)");
         soloButtons[i].setToggleState(processor.tracks[i].solo.load(), juce::dontSendNotification);
         soloButtons[i].onClick = [this, i]() {
@@ -3375,6 +3376,7 @@ setResizable(true, true);
         addAndMakeVisible(soloButtons[i]);
 
         muteButtons[i].setButtonText("M");
+        muteButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         muteButtons[i].setTooltip("Mute this track (M)");
         muteButtons[i].setToggleState(processor.tracks[i].muted.load(), juce::dontSendNotification);
         muteButtons[i].onClick = [this, i]() {
@@ -3420,8 +3422,8 @@ setResizable(true, true);
             const int trk = getBoundTrackForSlot(i);
             const float pan = static_cast<float>(panSliders[i].getValue());
             processor.tracks[trk].pan.store(pan); processor.notifyStateChanged();
-            const int amount = juce::roundToInt(std::abs(pan) * 100.0f);
-            const juce::String position = amount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(amount);
+            const int amount = juce::roundToInt(std::abs(pan) * 64.0f);
+            const juce::String position = amount == 0 ? "0" : (pan < 0.0f ? "-" : "+") + juce::String(amount);
             panValueLabels[i].setText(position, juce::dontSendNotification);
             repaint();
         };
@@ -3597,9 +3599,9 @@ void GalaxyHunterOneEditor::applyTheme() {
     paLookAndFeel.setColour(juce::PopupMenu::textColourId, palette.primaryText);
     paLookAndFeel.setColour(juce::PopupMenu::backgroundColourId, palette.panelBottom);
 
-    skinButton.setButtonText(currentSkin == 0 ? "SILVER HARDWARE" : "DARK NEON");
-    skinButton.setTooltip(currentSkin == 0 ? "Current skin: Silver Hardware. Click to switch to Dark Neon."
-                                           : "Current skin: Dark Neon. Click to switch to Silver Hardware.");
+    skinButton.setButtonText(currentSkin == 0 ? "GRAY NEON" : "DARK NEON");
+    skinButton.setTooltip(currentSkin == 0 ? "Current skin: Gray Neon. Click to switch to Dark Neon."
+                                           : "Current skin: Dark Neon. Click to switch to Gray Neon.");
     for (auto* selector : { &startModeSelector, &chordModeSelector }) {
         selector->setColour(juce::ComboBox::backgroundColourId, palette.controlBottom);
         selector->setColour(juce::ComboBox::textColourId, palette.primaryText);
@@ -3617,10 +3619,13 @@ void GalaxyHunterOneEditor::applyTheme() {
     globalTransposeLabel.setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
     globalTransposeLabel.setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
     for (int i = 0; i < 24; ++i) {
-        trackNameLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
-        trackToneLabels[i].setColour(juce::Label::textColourId, palette.accent.brighter(0.2f));
-        volumeValueLabels[i].setColour(juce::Label::textColourId, palette.secondaryText);
-        panValueLabels[i].setColour(juce::Label::textColourId, palette.parameterAccent);
+        const auto mixerGraphite = juce::Colour(0xff34383c);
+        trackNameLabels[i].setColour(juce::Label::textColourId, mixerGraphite);
+        trackToneLabels[i].setColour(juce::Label::textColourId, mixerGraphite);
+        volumeValueLabels[i].setColour(juce::Label::textColourId, mixerGraphite);
+        panValueLabels[i].setColour(juce::Label::textColourId, mixerGraphite);
+        soloButtons[i].setColour(juce::ToggleButton::textColourId, mixerGraphite);
+        muteButtons[i].setColour(juce::ToggleButton::textColourId, mixerGraphite);
 
         auto normalImage = createSynthIconDrawable(palette.mutedText);
         auto overImage = createSynthIconDrawable(palette.accent);
@@ -4912,11 +4917,11 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     }};
 
     const float columnX = 80.0f;
-    const float columnWidth = 86.0f; // Compact columns keep every section and mode button inside the blue frame.
+    const float columnWidth = 112.0f; // Wider section controls fit in the left control bay.
     const float columnGap = 4.0f;
-    const float firstY = 226.0f;
-    const float tileHeight = 31.2f;
-    const float rowGap = 4.0f;
+    const float firstY = 185.0f;
+    const float tileHeight = 62.0f;
+    const float rowGap = 3.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -5018,11 +5023,11 @@ void GalaxyHunterOneEditor::resized() {
     globalTransposeUpButton.setBounds(toScreen(350.0f, topY, 56.0f, topH));
     globalTransposeDownButton.setBounds(toScreen(410.0f, topY, 56.0f, topH));
     globalTransposeLabel.setBounds(toScreen(350.0f, 51.0f, 116.0f, 13.0f));
-    loadDrumsVstiBtn.setBounds(toScreen(480.0f, topY, 220.0f, topH));
-    vstOptionsBtn.setBounds(toScreen(712.0f, topY, 172.0f, topH));
-    skinButton.setBounds(toScreen(896.0f, topY, 180.0f, topH));
-    showVstiStatusBtn.setBounds(toScreen(1088.0f, topY, 216.0f, topH));
-    loadSelectedVstiBtn.setBounds(toScreen(1316.0f, topY, 272.0f, topH));
+    loadDrumsVstiBtn.setBounds(toScreen(480.0f, topY, 200.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(688.0f, topY, 232.0f, topH));
+    skinButton.setBounds(toScreen(930.0f, topY, 170.0f, topH));
+    showVstiStatusBtn.setBounds(toScreen(1110.0f, topY, 200.0f, topH));
+    vstOptionsBtn.setBounds(toScreen(1418.0f, topY, 170.0f, topH));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
 
@@ -5066,16 +5071,18 @@ void GalaxyHunterOneEditor::resized() {
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
         trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
         const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
-        const float toggleW = 18.0f;
-        const float toggleH = 18.0f;
+        const float toggleW = 9.0f;
+        const float toggleH = 9.0f;
         const float soloX = tx + 4.0f + (buttonHalfWidth - toggleW) * 0.5f;
         const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleW) * 0.5f;
         soloButtons[i].setVisible(true);
         soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
         soloButtons[i].setBounds(toScreen(soloX, mixY + 39.0f, toggleW, toggleH));
+        soloButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         muteButtons[i].setVisible(true);
         muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
         muteButtons[i].setBounds(toScreen(muteX, mixY + 39.0f, toggleW, toggleH));
+        muteButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         volSliders[i].setVisible(true);
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
         volumeValueLabels[i].setVisible(true);
@@ -5096,8 +5103,8 @@ void GalaxyHunterOneEditor::resized() {
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         const float pan = static_cast<float>(panSliders[i].getValue());
-        const int panAmount = juce::roundToInt(std::abs(pan) * 100.0f);
-        panValueLabels[i].setText(panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount),
+        const int panAmount = juce::roundToInt(std::abs(pan) * 64.0f);
+        panValueLabels[i].setText(panAmount == 0 ? "0" : (pan < 0.0f ? "-" : "+") + juce::String(panAmount),
                                   juce::dontSendNotification);
         panValueLabels[i].setVisible(true);
         panSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 218.0f, colW - 4.0f, 30.0f));
@@ -5136,6 +5143,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
     styleEditorLabel.setBounds(toScreen(479.0f, 408.0f, 78.0f, 37.0f));
+    styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
     // increases key width instead of extending past MIDI 108 and duplicating notes.
