@@ -4574,35 +4574,29 @@ bool GalaxyHunterOneEditor::keyStateChanged(bool, juce::Component*) {
     return false;
 }
 int GalaxyHunterOneEditor::getActiveStyleTrackCount() const {
-    std::array<bool, 16> seen{};
-    for (const auto& sec : processor.styleParser.sections) {
-        for (const auto& ev : sec.events) {
-            const int channel = juce::jlimit(0, 15, ev.midiChannel - 1);
-            seen[static_cast<size_t>(channel)] = true;
-        }
-    }
-    const int detected = static_cast<int>(std::count(seen.begin(), seen.end(), true));
-    // Keep the eight standard arranger channels visible before a style is loaded.
-    return detected == 0 ? 8 : detected;
+    // The arranger mixer always reserves one stable slot for each MIDI channel.
+    // Loading a style changes the channel labels and content, never the layout.
+    return 16;
 }
 
 void GalaxyHunterOneEditor::refreshStyleTrackLabels() {
-     std::array<bool, 16> seen{};
-    for (const auto& sec : processor.styleParser.sections) {
-        for (const auto& ev : sec.events) {
-            const int channel = juce::jlimit(0, 15, ev.midiChannel - 1);
-            seen[static_cast<size_t>(channel)] = true;
-        }
-    }
+    const bool styleLoaded = processor.loadedStylePath.isNotEmpty();
 
-    int slot = 0;
+    // Keep MIDI channel order stable across every style. Empty channels remain
+    // visible and can still receive an instrument assignment from the mixer.
     for (int channel = 0; channel < 16; ++channel) {
-        if (!seen[static_cast<size_t>(channel)]) continue;
-        styleTrackIndices[static_cast<size_t>(slot)] = 8 + channel;
-        const int program = processor.styleParser.channelPrograms[static_cast<size_t>(channel)];
-        const int bankMsb = processor.styleParser.channelBankMsb[static_cast<size_t>(channel)];
-        const int bankLsb = processor.styleParser.channelBankLsb[static_cast<size_t>(channel)];
-        const int volume = processor.styleParser.channelVolumes[static_cast<size_t>(channel)];
+        const auto slot = static_cast<size_t>(channel);
+        styleTrackIndices[slot] = styleLoaded ? 8 + channel : -1;
+
+        if (!styleLoaded) {
+            styleTrackLabels[slot] = "MIDI CH " + juce::String(channel + 1) + "\nEMPTY";
+            continue;
+        }
+
+        const int program = processor.styleParser.channelPrograms[slot];
+        const int bankMsb = processor.styleParser.channelBankMsb[slot];
+        const int bankLsb = processor.styleParser.channelBankLsb[slot];
+        const int volume = processor.styleParser.channelVolumes[slot];
         const bool percussion = processor.styleParser.isPercussionChannel(channel + 1);
         juce::String programText = percussion
             ? juce::String("DRUM KIT") + (program >= 0 ? " " + juce::String(program + 1) : juce::String())
@@ -4610,13 +4604,8 @@ void GalaxyHunterOneEditor::refreshStyleTrackLabels() {
         if (bankMsb != 0 || bankLsb != 0)
             programText += "  B" + juce::String(bankMsb) + ":" + juce::String(bankLsb);
         const juce::String volumeText = volume >= 0 ? ("VOL " + juce::String(volume)) : juce::String("VOL --");
-        styleTrackLabels[static_cast<size_t>(slot)] = "CH " + juce::String(channel + 1)
+        styleTrackLabels[slot] = "CH " + juce::String(channel + 1)
             + "\n" + programText + "  " + volumeText;
-        ++slot;
-    }
-    for (; slot < 16; ++slot) {
-        styleTrackIndices[static_cast<size_t>(slot)] = -1;
-        styleTrackLabels[static_cast<size_t>(slot)].clear();
     }
 }
 
@@ -5467,7 +5456,9 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     for (int i = 0; i < kStyleSectionCount; ++i) {
         const auto section = static_cast<SectionType>(i);
         const bool available = processor.styleParser.hasSection(section);
-        sectionButtons[static_cast<size_t>(i)].setVisible(available);
+        auto& button = sectionButtons[static_cast<size_t>(i)];
+        button.setVisible(true);
+        button.setEnabled(available);
         if (available)
             visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
     }
@@ -5508,7 +5499,8 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
             button.getProperties().set("squareSectionTile", true);
             button.getProperties().set("pressShrinkFive", true);
             const bool available = processor.styleParser.hasSection(section);
-            button.setVisible(available);
+            button.setVisible(true);
+            button.setEnabled(available);
             button.setButtonText("");
             button.setTooltip("Play " + getSectionName(section));
             button.setBounds(
