@@ -202,7 +202,7 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
       panoramaKnobImage(decodeEmbeddedPng(BinaryData::gemini_png, BinaryData::gemini_pngSize)),
-      knobShadowImage(decodeEmbeddedPng(BinaryData::knob_shadow_png, BinaryData::knob_shadow_pngSize)),
+      panoramaKnobShadowImage(decodeEmbeddedPng(BinaryData::gemini_knob_shadow_png, BinaryData::gemini_knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
       modulationWithShadowImage(decodeEmbeddedPng(BinaryData::modulation_with_shadow_png, BinaryData::modulation_with_shadow_pngSize)),
@@ -232,7 +232,7 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     buttonWithShadowImage = {};
     knobWithShadowImage = {};
     panoramaKnobImage = {};
-    knobShadowImage = {};
+    panoramaKnobShadowImage = {};
     faderWithShadowImage = {};
     pitchBenderWithShadowImage = {};
     modulationWithShadowImage = {};
@@ -423,9 +423,9 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 
         // The shadow stays fixed and shares the exact centre and bounds of the knob.
         // Reset inherited component opacity while preserving the PNG's own alpha.
-        if (knobShadowImage.isValid()) {
+        if (panoramaKnobShadowImage.isValid()) {
             g.setOpacity(1.0f);
-            g.drawImage(knobShadowImage, knobBounds, juce::RectanglePlacement::centred);
+            g.drawImage(panoramaKnobShadowImage, knobBounds, juce::RectanglePlacement::centred);
         }
 
         // The knob is the topmost layer; only this artwork rotates with the pan value.
