@@ -201,7 +201,6 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
-      panoramaKnobImage(decodeEmbeddedPng(BinaryData::gala_png, BinaryData::gala_pngSize)),
       knobShadowImage(decodeEmbeddedPng(BinaryData::knob_shadow_png, BinaryData::knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
@@ -231,7 +230,6 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     horizontalFaderCapImageNeon = {};
     buttonWithShadowImage = {};
     knobWithShadowImage = {};
-    panoramaKnobImage = {};
     knobShadowImage = {};
     faderWithShadowImage = {};
     pitchBenderWithShadowImage = {};
@@ -281,7 +279,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const juce::Image& wheel = pitch ? pitchBenderWithShadowImage : modulationWithShadowImage;
     if (pitch || modulation) {
         if (!wheel.isValid()) return;
-    } else if (!panoramaKnobImage.isValid()) return;
+    } else if (!knobWithShadowImage.isValid()) return;
 
     const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
     if (pitch || modulation) {
@@ -349,7 +347,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
     // Keep a soft cast shadow fixed at seven o'clock. Only the knob face
     // and its pointer are rotated below.
-    const auto& rotaryImage = panoramaKnobImage;
+    const auto& rotaryImage = knobWithShadowImage;
     const auto faceBounds = fitImageToBounds(rotaryImage, bounds);
     // Cast the shadow outside the knob face, down-left at roughly seven o'clock.
     // Its upper edge starts below the knob bounds, so no shadow is painted over the control.
