@@ -432,7 +432,7 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     bounds.removeFromTop(captionHeight);
 
     const juce::Image* image = &buttonWithShadowImage;
-    if (textButton != nullptr && textButton->getButtonText().equalsIgnoreCase("START / STOP"))
+    if (static_cast<bool>(button.getProperties()["transportStartStop"]))
         image = static_cast<bool>(button.getProperties()["activeSection"])
             ? &stopWithShadowImage : &startWithShadowImage;
 
@@ -4663,6 +4663,38 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
     g.drawText("SELECT STYLE", 300, 158, 84, 18, juce::Justification::centredRight);
 
+    // Section and action captions sit above the square hardware buttons, never inside them.
+    {
+        const std::array<std::array<const char*, 4>, 4> sectionCaptions{{
+            {{{"INTRO A", "MAIN A", "FILL A", "ENDING 1"}}},
+            {{{"INTRO B", "MAIN B", "FILL B", "ENDING 2"}}},
+            {{{"INTRO C", "MAIN C", "FILL C", "ENDING 3"}}},
+            {{{"MAIN D", "FILL D", "D BREAK", ""}}}
+        }};
+        const std::array<const char*, 4> actionCaptions{{"START/STOP", "MIDI PANIC", "CHORD MODE", "START MODE"}};
+        const float columnX = 99.0f;
+        const float columnWidth = 52.0f;
+        const float columnGap = 40.0f;
+        const float firstY = 185.0f;
+        const float tilePitch = 65.0f;
+        g.setColour(juce::Colour(0xff303438));
+        g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        for (size_t col = 0; col < sectionCaptions.size(); ++col) {
+            const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
+            for (size_t row = 0; row < sectionCaptions[col].size(); ++row) {
+                const auto caption = sectionCaptions[col][row];
+                if (caption == nullptr || caption[0] == '\\0') continue;
+                const float y = firstY + static_cast<float>(row) * tilePitch - 11.0f;
+                g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
+                    juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
+            }
+            const int sectionCount = col == 3 ? 3 : 4;
+            const float actionY = firstY + static_cast<float>(sectionCount) * tilePitch - 11.0f;
+            g.drawFittedText(actionCaptions[col], juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(actionY),
+                juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
+        }
+    }
+
     const char* groupNames[5] = {"INTRO", "MAIN", "FILL", "BREAK", "ENDING"};
     const float groupGap = 4.0f;
     const float groupY = heroCard.getY() + 49.0f;
@@ -4985,7 +5017,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     const float columnGap = 40.0f;
     const float firstY = 185.0f;
     const float tileHeight = 52.0f;
-    const float rowGap = 1.0f;
+    const float rowGap = 13.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -5004,7 +5036,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
             button.getProperties().set("squareSectionTile", true);
             const bool available = processor.styleParser.hasSection(section);
             button.setVisible(available);
-            button.setButtonText(column.captions[static_cast<size_t>(row)]);
+            button.setButtonText("");
             button.setTooltip("Play " + getSectionName(section));
             button.setBounds(
                 juce::roundToInt(offsetX + x * scale),
@@ -5015,16 +5047,10 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
                 static_cast<int>(processor.currentSection) == index);
         }
 
-        // Action controls use the same square artwork and carry their captions on the buttons.
+        // Action controls keep clean square artwork; their captions are painted above them.
         column.actionButton->getProperties().set("squareSectionTile", true);
-        if (column.actionButton == &startStopBtn)
-            column.actionButton->setButtonText("START/STOP");
-        else if (column.actionButton == &panicBtn)
-            column.actionButton->setButtonText("MIDI PANIC");
-        else if (column.actionButton == &chordModeButton)
-            column.actionButton->setButtonText("CHORD MODE");
-        else if (column.actionButton == &startModeButton)
-            column.actionButton->setButtonText("START MODE");
+        column.actionButton->setButtonText("");
+        column.actionButton->getProperties().set("transportStartStop", column.actionButton == &startStopBtn);
         const float actionY = firstY + static_cast<float>(column.count) * (tileHeight + rowGap);
         column.actionButton->setBounds(
             juce::roundToInt(offsetX + x * scale),
