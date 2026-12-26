@@ -5381,7 +5381,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             const float height = bounds.getHeight() / uniformScale;
             const float capW = juce::jmin(width * 0.82f, 76.0f);
             const float capH = juce::jmin(height * 0.40f, capW * capAspect);
-            const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
+            const float proportion = static_cast<float>(const_cast<juce::Slider&>(slider).valueToProportionOfLength(slider.getValue()));
             const float thumbY = y + height - proportion * height;
             g.drawImageWithin(volumeCap,
                 juce::roundToInt(x + (width - capW) * 0.5f),
