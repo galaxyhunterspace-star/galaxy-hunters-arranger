@@ -3795,10 +3795,11 @@ setResizable(true, true);
     scanStatusLabel.setColour(juce::Label::textColourId, skinAccent());
     scanStatusLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(scanStatusLabel);
-    pluginLoadWaitLabel.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    pluginLoadWaitLabel.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
     pluginLoadWaitLabel.setColour(juce::Label::textColourId, juce::Colour(0xffff3b4e));
     pluginLoadWaitLabel.setJustificationType(juce::Justification::centred);
-    pluginLoadWaitLabel.setText(" ", juce::dontSendNotification);
+    pluginLoadWaitLabel.setText("", juce::dontSendNotification);
+    pluginLoadWaitLabel.setInterceptsMouseClicks(false, false);
     addAndMakeVisible(pluginLoadWaitLabel);
     arrangerMixerBtn.setVisible(false);
     soloSoundsBtn.setVisible(false);
@@ -4989,6 +4990,9 @@ void GalaxyHunterOneEditor::timerCallback() {
     const juce::String loadWaitText = anyPluginLoading ? "LOAD VST WAIT" : juce::String();
     if (pluginLoadWaitLabel.getText() != loadWaitText)
         pluginLoadWaitLabel.setText(loadWaitText, juce::dontSendNotification);
+    pluginLoadWaitLabel.setAlpha(anyPluginLoading && blinkPhase ? 1.0f : 0.0f);
+    if (anyPluginLoading && blinkPhase)
+        pluginLoadWaitLabel.repaint();
     repaint();
     for (int i = 0; i < kStyleSectionCount; ++i)
         sectionButtons[i].getProperties().set("activeSection", static_cast<int>(processor.currentSection) == i);
@@ -5616,10 +5620,10 @@ void GalaxyHunterOneEditor::resized() {
     globalTransposeUpButton.setBounds(toScreen(818.0f, 22.0f, 38.0f, 42.0f));
     globalTransposeDownButton.setBounds(toScreen(860.0f, 22.0f, 38.0f, 42.0f));
     loadDrumsVstiBtn.setBounds(toScreen(952.0f, topY, 120.0f, topH));
-    loadSelectedVstiBtn.setBounds(toScreen(1080.0f, topY, 140.0f, topH));
-    pluginLoadWaitLabel.setBounds(toScreen(952.0f, topY + topH + 1.0f, 268.0f, 15.0f));
-    skinButton.setBounds(toScreen(1228.0f, topY, 100.0f, topH));
-    showVstiStatusBtn.setBounds(toScreen(1336.0f, topY, 140.0f, topH));
+    pluginLoadWaitLabel.setBounds(toScreen(1078.0f, topY, 124.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(1208.0f, topY, 140.0f, topH));
+    skinButton.setBounds(toScreen(1356.0f, topY, 100.0f, topH));
+    showVstiStatusBtn.setBounds(toScreen(1464.0f, topY, 130.0f, topH));
     scanPluginsBtn.setVisible(false);
     // Keep the live VST scan message inside the black ARRANGER STATUS card.
     // It shares the bottom row with AUTO FILL / NEXT, without covering the beat display.
