@@ -422,6 +422,9 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             centre.x - knobSide * 0.5f, centre.y - knobSide * 0.5f,
             knobSide, knobSide);
         g.saveState();
+        // Keep the supplied knob artwork fully opaque and visually in front of
+        // the pan ring, regardless of inherited Graphics opacity from parent components.
+        g.setOpacity(1.0f);
         g.addTransform(juce::AffineTransform::rotation(sweepAngle, centre.x, centre.y));
         g.drawImage(panoramaKnobImage, knobBounds, juce::RectanglePlacement::centred);
         g.restoreState();
