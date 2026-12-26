@@ -4754,21 +4754,9 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
     // SCREEN 2 (combined arranger + solo mixer)
     const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 380.0f);
-    juce::ColourGradient mixerWell(palette.panelTop, scr2.getX(), scr2.getY(),
-                                   palette.panelBottom, scr2.getRight(), scr2.getBottom(), false);
-    g.setGradientFill(mixerWell);
-    g.fillRoundedRectangle(scr2, 7.0f);
-    if (texture.isValid()) {
-        g.setTiledImageFill(texture, 0, 0, 0.88f);
-        g.fillRoundedRectangle(scr2, 7.0f);
-    }
-    g.setColour(palette.panelEdge.withAlpha(0.62f));
-    g.drawRoundedRectangle(scr2.reduced(2.0f), 6.0f, 1.0f);
-    g.setColour(skinAccent().withAlpha(0.72f));
-    g.drawRoundedRectangle(scr2, 7.0f, 1.0f);
-
-    g.setColour(palette.panelHeader);
-    g.fillRoundedRectangle(scr2.getX() + 4.0f, scr2.getY() + 4.0f, scr2.getWidth() - 8.0f, 28.0f, 5.0f);
+    // Mixer area uses the same flat silver-grey as the surrounding chassis.
+    g.setColour(juce::Colour(0xff9da0a3));
+    g.fillRect(scr2.toNearestInt());
 
     {
         const int arrangerCount = getActiveStyleTrackCount();
@@ -4780,15 +4768,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const int labelX = static_cast<int>(scr2.getX() + 9.0f);
         const int labelW = 78;
         auto drawParameterTag = [&](const juce::String& caption, int y, int h = 16) {
-            const juce::Rectangle<float> tag(static_cast<float>(labelX), static_cast<float>(y),
-                                              static_cast<float>(labelW), static_cast<float>(h));
-            g.setColour(palette.parameterTag);
-            g.fillRoundedRectangle(tag, 4.0f);
-            g.setColour(palette.panelEdge);
-
+            const juce::Rectangle<int> tag(labelX, y, labelW, h);
             g.setColour(juce::Colour(0xff34383c));
-            g.setFont(juce::Font(juce::FontOptions(caption.length()>14?6.0f:7.2f).withStyle("Bold")));
-            g.drawText(caption, tag.toNearestInt().reduced(3, 0), juce::Justification::centredLeft);
+            g.setFont(juce::Font(juce::FontOptions(caption.length() > 14 ? 6.0f : 7.2f).withStyle("Bold")));
+            g.drawText(caption, tag, juce::Justification::centredLeft);
         };
         drawParameterTag("CHANNEL", 112, 18);
         drawParameterTag("PATCH", 131, 16);
@@ -4866,8 +4849,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const float ox = (getWidth() - 1600.0f * uniformScale) * 0.5f;
     const float oy = (getHeight() - virtualHeight * uniformScale) * 0.5f;
     g.addTransform(juce::AffineTransform(uniformScale, 0.0f, ox, 0.0f, uniformScale, oy));
-    const std::pair<float,float> mixerRows[]={{112,18},{131,16},{149,27},{333,32},{367,19},{388,19},{408,37}};
-    for(size_t r=0;r<7;++r){juce::Rectangle<float> a(478,mixerRows[r].first,1052,mixerRows[r].second);g.setColour((r%2==0?palette.accent:palette.parameterAccent).withAlpha(0.045f));g.fillRoundedRectangle(a,3);g.setColour(palette.panelEdge.withAlpha(0.16f));g.drawRoundedRectangle(a,3,0.55f);}
+
     // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
@@ -5246,8 +5228,9 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(479.0f, 408.0f, 78.0f, 37.0f));
+    styleEditorLabel.setBounds(toScreen(478.0f, 408.0f, 78.0f, 37.0f));
     styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
+    styleEditorLabel.setJustificationType(juce::Justification::centredLeft);
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
     // increases key width instead of extending past MIDI 108 and duplicating notes.
