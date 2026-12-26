@@ -2368,7 +2368,11 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         double remaining = deltaBeats;
         double accOffset = 0.0;
         while (remaining > 0.0) {
-            const double modPos = std::fmod(pos, loopBeats);
+            // Every section owns its own loop origin. Using the transport's absolute
+            // beat here shifts a section's first pattern when it starts after a
+            // non-matching number of bars (for example a 3-bar loop after bar 4).
+            const double sectionPosition = juce::jmax(0.0, pos - currentSectionStartBeat);
+            const double modPos = std::fmod(sectionPosition, loopBeats);
             const double curInLoop = modPos < 0.0 ? (modPos + loopBeats) : modPos;
             const double toWrap = loopBeats - curInLoop;
             const double step = juce::jmin(remaining, toWrap);
