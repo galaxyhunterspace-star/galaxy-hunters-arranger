@@ -100,8 +100,7 @@ private:
 
         juce::ToggleButton rememberPluginsBtn{"REMEMBER SCANNED INSTRUMENTS"};
         juce::Label rememberPluginsCaption{"rememberPluginsCaption", "REMEMBER SCANNED INSTRUMENTS"};
-        juce::TextButton scanNowBtn{"SCAN NOW"};
-        juce::TextButton scanNewBtn{"SCAN NEW VSTi"};
+        juce::TextButton scanNewBtn{"SCAN VSTi INSTRUMENTS"};
         juce::TextButton closeBtn{"CLOSE"};
         juce::Label licenseTitle{"licenseTitle", "PRODUCT ACTIVATION"};
         juce::TextEditor licenseCodeInput;
@@ -111,8 +110,7 @@ private:
         juce::Label addVst2Caption{"addVst2Caption", "ADD VST2 FOLDER"};
         juce::Label removeVst2Caption{"removeVst2Caption", "REMOVE VST2"};
         juce::Label activateCaption{"activateCaption", "ACTIVATE"};
-        juce::Label scanNowCaption{"scanNowCaption", "SCAN NOW"};
-        juce::Label scanNewCaption{"scanNewCaption", "SCAN NEW VSTi"};
+        juce::Label scanNewCaption{"scanNewCaption", "SCAN VSTi INSTRUMENTS"};
         juce::Label closeCaption{"closeCaption", "CLOSE"};
         juce::Label licenseStatusLabel{"licenseStatus", ""};
 

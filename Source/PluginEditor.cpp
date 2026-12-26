@@ -789,7 +789,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
 #endif
 
     for (auto* largeButton : { &addVst3Btn, &removeVst3Btn, &addVst2Btn, &removeVst2Btn,
-                               &scanNowBtn, &scanNewBtn, &closeBtn, &activateLicenseBtn })
+                               &scanNewBtn, &closeBtn, &activateLicenseBtn })
         largeButton->getProperties().set("largeOptionsText", true);
 
     licenseTitle.setColour(juce::Label::textColourId, skinAccent());
@@ -800,7 +800,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     licenseCodeInput.setFont(juce::Font(juce::FontOptions(15.0f)));
     addAndMakeVisible(licenseCodeInput);
     for (auto* caption : { &addVst3Caption, &removeVst3Caption, &addVst2Caption, &removeVst2Caption,
-                            &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
+                            &activateCaption, &scanNewCaption, &closeCaption }) {
         caption->setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         caption->setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
         caption->setJustificationType(juce::Justification::centred);
@@ -810,7 +810,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addVst3Btn.setButtonText(""); removeVst3Btn.setButtonText("");
     addVst2Btn.setButtonText(""); removeVst2Btn.setButtonText("");
     activateLicenseBtn.setButtonText("");
-    scanNowBtn.setButtonText(""); scanNewBtn.setButtonText(""); closeBtn.setButtonText("");
+    scanNewBtn.setButtonText(""); closeBtn.setButtonText("");
     addAndMakeVisible(activateLicenseBtn);
     licenseStatusLabel.setColour(juce::Label::textColourId, processor.isLicenseValid() ? juce::Colour(0xff55dd88) : juce::Colour(0xffff6666));
     licenseStatusLabel.setText(processor.getLicenseStatus(), juce::dontSendNotification);
@@ -823,7 +823,6 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
         licenseCodeInput.clear();
     };
 
-    addAndMakeVisible(scanNowBtn);
     addAndMakeVisible(scanNewBtn);
     addAndMakeVisible(closeBtn);
 
@@ -831,8 +830,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addVst2Btn.onClick = [this]() { addFolder(false); };
     removeVst3Btn.onClick = [this]() { const int s = vst3ListBox.getSelectedRow(); if (s >= 0) { processor.removeScanFolder(true, s); refreshLists(); } };
     removeVst2Btn.onClick = [this]() { const int s = vst2ListBox.getSelectedRow(); if (s >= 0) { processor.removeScanFolder(false, s); refreshLists(); } };
-    scanNowBtn.onClick = [this]() { ownerWindow.setVisible(false); if (scanCallback) scanCallback(false); };
-    scanNewBtn.setTooltip("Scan only VST3 and VST2 instruments that are not already in the remembered plugin list.");
+    scanNewBtn.setTooltip("The first scan discovers all VST instruments. Later scans add only instruments missing from the remembered list.");
     scanNewBtn.onClick = [this]() { ownerWindow.setVisible(false); if (scanCallback) scanCallback(true); };
     closeBtn.onClick = [this]() { ownerWindow.setVisible(false); };
     refreshLists();
@@ -939,14 +937,13 @@ void VstPathsOptionsWindow::ContentComponent::resized() {
 
     const int bottomY = juce::roundToInt(714.0f * scale);
     const int bottomHeight = juce::roundToInt(42.0f * scale);
-    const int thirdWidth = (innerWidth - gap * 2) / 3;
-    const int lastWidth = innerWidth - thirdWidth * 2 - gap * 2;
-    scanNowBtn.setBounds(margin, bottomY, thirdWidth, bottomHeight);
-    scanNewBtn.setBounds(margin + thirdWidth + gap, bottomY, thirdWidth, bottomHeight);
-    closeBtn.setBounds(margin + (thirdWidth + gap) * 2, bottomY, lastWidth, bottomHeight);
-    scanNowCaption.setBounds(margin, juce::roundToInt(758.0f * scale), thirdWidth, captionHeight);
-    scanNewCaption.setBounds(margin + thirdWidth + gap, juce::roundToInt(758.0f * scale), thirdWidth, captionHeight);
-    closeCaption.setBounds(margin + (thirdWidth + gap) * 2, juce::roundToInt(758.0f * scale), lastWidth, captionHeight);
+    const int halfBottomWidth = (innerWidth - gap) / 2;
+    const int closeWidth = innerWidth - halfBottomWidth - gap;
+    scanNewBtn.setBounds(margin, bottomY, halfBottomWidth, bottomHeight);
+    closeBtn.setBounds(margin + halfBottomWidth + gap, bottomY, closeWidth, bottomHeight);
+    scanNewCaption.setText("SCAN VSTi INSTRUMENTS", juce::dontSendNotification);
+    scanNewCaption.setBounds(margin, juce::roundToInt(758.0f * scale), halfBottomWidth, captionHeight);
+    closeCaption.setBounds(margin + halfBottomWidth + gap, juce::roundToInt(758.0f * scale), closeWidth, captionHeight);
 }
 
 void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
@@ -4151,7 +4148,7 @@ void GalaxyHunterOneEditor::triggerAsyncScan(bool onlyNew) {
     processor.scanDefaultVst3PluginsAsync(onlyNew, [safeThis]() {
         if (safeThis == nullptr) return;
         safeThis->scanPluginsBtn.setEnabled(true);
-        safeThis->scanPluginsBtn.setButtonText("SCAN VSTi");
+        safeThis->scanPluginsBtn.setButtonText("SCAN VSTi INSTRUMENTS");
         safeThis->scanPluginsBtn.setTooltip(safeThis->processor.lastPluginError);
         if (safeThis->processor.scanFailureDetails.isNotEmpty()) {
             juce::AlertWindow::showMessageBoxAsync(
