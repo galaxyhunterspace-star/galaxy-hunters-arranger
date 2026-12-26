@@ -122,9 +122,6 @@ GalaxyHunterOneProcessor::GalaxyHunterOneProcessor()
     }
 
     loadScanFoldersFromDisk();
-    const auto rememberSetting = getRememberSettingFile();
-    if (rememberSetting.existsAsFile())
-        rememberScannedPlugins.store(rememberSetting.loadFileAsString().trim() != "0");
     loadKnownPluginsFromDisk();
 }
 
@@ -460,12 +457,6 @@ juce::File GalaxyHunterOneProcessor::getKnownPluginsFile() {
         .getChildFile("known_plugins.xml");
 }
 
-juce::File GalaxyHunterOneProcessor::getRememberSettingFile() {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("UniversalArranger")
-        .getChildFile("remember_plugins.txt");
-}
-
 juce::String GalaxyHunterOneProcessor::getTrackLabel(int trackIndex) {
     static constexpr const char* labels[24] = {
         "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8",
@@ -541,21 +532,7 @@ void GalaxyHunterOneProcessor::loadScanFoldersFromDisk() {
     }
 }
 
-void GalaxyHunterOneProcessor::setRememberScannedPlugins(bool shouldRemember) {
-    rememberScannedPlugins.store(shouldRemember);
-    const auto file = getRememberSettingFile();
-    file.getParentDirectory().createDirectory();
-    file.replaceWithText(shouldRemember ? "1" : "0");
-    if (!shouldRemember) {
-        const auto knownFile = getKnownPluginsFile();
-        if (knownFile.existsAsFile()) knownFile.deleteFile();
-    } else {
-        saveKnownPluginsToDisk();
-    }
-}
-
 void GalaxyHunterOneProcessor::saveKnownPluginsToDisk() const {
-    if (!rememberScannedPlugins.load()) return;
     const auto file = getKnownPluginsFile();
     file.getParentDirectory().createDirectory();
     if (auto xml = knownPlugins.createXml())
@@ -563,7 +540,6 @@ void GalaxyHunterOneProcessor::saveKnownPluginsToDisk() const {
 }
 
 void GalaxyHunterOneProcessor::loadKnownPluginsFromDisk() {
-    if (!rememberScannedPlugins.load()) return;
     const auto file = getKnownPluginsFile();
     if (!file.existsAsFile()) return;
     if (auto xml = juce::parseXML(file)) {

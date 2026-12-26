@@ -75,7 +75,6 @@ public:
     std::atomic<bool> isScanningPlugins{false};
     std::atomic<bool> stopPluginScanRequested{false};
     void requestStopPluginScan() { stopPluginScanRequested.store(true); }
-    std::atomic<bool> rememberScannedPlugins{true};
     juce::String lastPluginError;
     juce::String scanFailureDetails;
     juce::String currentScanningPlugin;
@@ -90,8 +89,6 @@ public:
     void removeScanFolder(bool isVst3, int index);
     void saveScanFoldersToDisk() const;
     void loadScanFoldersFromDisk();
-    bool isRememberingScannedPlugins() const { return rememberScannedPlugins.load(); }
-    void setRememberScannedPlugins(bool shouldRemember);
     void saveKnownPluginsToDisk() const;
     void loadKnownPluginsFromDisk();
 
@@ -278,7 +275,6 @@ private:
 
     static juce::File getScanConfigFile();
     static juce::File getKnownPluginsFile();
-    static juce::File getRememberSettingFile();
     static juce::String getTrackLabel(int trackIndex);
     static juce::String getGalaxyTrackLabel(int trackIndex);
     void triggerInternalVoice(int trackIndex, int channel, int note, float velocity, bool noteOn);

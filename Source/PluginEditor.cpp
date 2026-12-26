@@ -791,11 +791,6 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     for (auto* largeButton : { &addVst3Btn, &removeVst3Btn, &addVst2Btn, &removeVst2Btn,
                                &scanNowBtn, &scanNewBtn, &closeBtn, &activateLicenseBtn })
         largeButton->getProperties().set("largeOptionsText", true);
-    rememberPluginsBtn.getProperties().set("largeOptionsText", true);
-    rememberPluginsBtn.setButtonText("");
-    rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
-    rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
-    addAndMakeVisible(rememberPluginsBtn);
 
     licenseTitle.setColour(juce::Label::textColourId, skinAccent());
     licenseTitle.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
@@ -805,7 +800,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     licenseCodeInput.setFont(juce::Font(juce::FontOptions(15.0f)));
     addAndMakeVisible(licenseCodeInput);
     for (auto* caption : { &addVst3Caption, &removeVst3Caption, &addVst2Caption, &removeVst2Caption,
-                            &rememberPluginsCaption, &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
+                            &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
         caption->setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         caption->setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
         caption->setJustificationType(juce::Justification::centred);
@@ -929,8 +924,6 @@ void VstPathsOptionsWindow::ContentComponent::resized() {
     addVst2Caption.setBounds(margin, juce::roundToInt(430.0f * scale), halfWidth, captionHeight);
     removeVst2Caption.setBounds(margin + halfWidth + gap, juce::roundToInt(430.0f * scale), rightWidth, captionHeight);
 
-    rememberPluginsBtn.setBounds(bounds(28.0f, 458.0f, static_cast<float>(innerWidth) / scale, 34.0f));
-    rememberPluginsCaption.setBounds(margin, juce::roundToInt(492.0f * scale), innerWidth, captionHeight);
     licenseTitle.setBounds(bounds(28.0f, 584.0f, static_cast<float>(innerWidth) / scale, 26.0f));
     const int activateWidth = juce::roundToInt(180.0f * scale);
     licenseCodeInput.setBounds(margin, juce::roundToInt(614.0f * scale),
