@@ -4598,7 +4598,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     
 
     // SCREEN 1 (Display only: Style / Part / Variation matrix, expanded to fill left side cleanly)
-    const juce::Rectangle<float> scr1(68.0f, 4.0f, 390.0f, 430.0f);
+    const juce::Rectangle<float> scr1(68.0f, 16.0f, 390.0f, 430.0f);
     juce::ColourGradient displayWell(palette.panelTop, scr1.getX(), scr1.getY(),
                                      palette.panelBottom, scr1.getRight(), scr1.getBottom(), false);
     g.setGradientFill(displayWell);
@@ -4661,7 +4661,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("SELECT STYLE", 300, 408, 84, 18, juce::Justification::centredRight);
+    g.drawText("SELECT STYLE", 300, 428, 84, 18, juce::Justification::centredRight);
 
     // Captions follow the five-row matrix: Intro / Main / Fill / Ending / Actions.
     {
@@ -4674,9 +4674,9 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         }};
         const float columnX = 99.0f;
         const float columnWidth = 52.0f;
-        const float columnGap = 16.0f;
-        const float firstY = 118.0f;
-        const float rowPitch = 58.0f;
+        const float columnGap = 8.0f;
+        const float firstY = 130.0f;
+        const float rowPitch = 64.0f;
         g.setColour(juce::Colour(0xff303438));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
         for (size_t row = 0; row < captions.size(); ++row) {
@@ -4688,6 +4688,17 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
                     juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
             }
+        }
+    }
+
+    // Horizontal graphite separators: one line between each row of square buttons.
+    {
+        const float firstY = 130.0f;
+        const float rowPitch = 64.0f;
+        g.setColour(juce::Colour(0xff55595d));
+        for (int row = 1; row < 5; ++row) {
+            const float y = firstY + static_cast<float>(row) * rowPitch - 1.0f;
+            g.drawLine(88.0f, y, 344.0f, y, 1.0f);
         }
     }
 
@@ -4829,8 +4840,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(juce::Colour(0xffe6e8e9));
     g.drawRoundedRectangle(wheelBay, 8.0f, 1.0f);
     g.setColour(palette.primaryText);
-    g.drawText("PITCH BEND", 42, 531, 60, 16, juce::Justification::centred);
-    g.drawText("MODULATION", 168, 531, 64, 16, juce::Justification::centred);
+    g.drawText("PITCH BEND", 28, 531, 60, 16, juce::Justification::centred);
+    g.drawText("MODULATION", 188, 531, 64, 16, juce::Justification::centred);
 
 
     // Live zone routing remains internal; the obsolete floating zone window is not shown.
@@ -4846,19 +4857,21 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     const float oy = (getHeight() - virtualHeight * uniformScale) * 0.5f;
     g.addTransform(juce::AffineTransform(uniformScale, 0.0f, ox, 0.0f, uniformScale, oy));
 
-    // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.
+    // Compact tempo and sync controls occupy the gap between Pitch Bend and Modulation.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
-    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 365, 422, 80, 12, juce::Justification::centred);
+    g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+    g.drawText("BPM", 116, 544, 34, 11, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
-        g.fillEllipse(365.0f, 405.0f, 14.0f, 14.0f);
+        g.fillEllipse(116.0f, 586.0f, 14.0f, 14.0f);
     }
     g.setColour(syncActive ? juce::Colour(0xff32d583) : juce::Colour(0xff718096));
-    g.fillEllipse(368.0f, 408.0f, 8.0f, 8.0f);
+    g.fillEllipse(119.0f, 589.0f, 8.0f, 8.0f);
+    g.setColour(palette.secondaryText.withAlpha(0.96f));
+    g.setFont(juce::Font(juce::FontOptions(7.5f).withStyle("Bold")));
+    g.drawText("SYNC", 132, 587, 30, 12, juce::Justification::centred);
 
-    // Horizontal blue divider lines are replaced by full-width highlighted row fields.
     // Three-digit red 7-segment LED tempo display, with dark inactive segments.
     {
         const int bpm = juce::jlimit(40, 260, juce::roundToInt(processor.tempoBPM.load()));
@@ -4870,7 +4883,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             {true,false,true,true,true,true,true}, {true,true,true,false,false,false,false},
             {true,true,true,true,true,true,true}, {true,true,true,true,false,true,true}
         };
-        const float dx = 386.0f, dy = 403.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
+        const float dx = 118.0f, dy = 558.0f, digitW = 8.5f, digitH = 15.0f, gap = 1.5f;
         const juce::Rectangle<float> display(dx - 2.5f, dy - 2.5f, 33.5f, 20.0f);
         g.setColour(juce::Colours::black.withAlpha(0.62f));
         g.fillRoundedRectangle(display.translated(0.0f, 2.0f).expanded(1.0f), 4.5f);
@@ -4906,7 +4919,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         }
         g.setColour(gArrangerSkin == 0 ? juce::Colour(0xffff5555) : juce::Colour(0xff20dfff));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        g.drawText("BPM", 384, 386, 34, 11, juce::Justification::centred);
+        
     }
     {
         const auto triangle = [&g](juce::Rectangle<float> r, bool up) {
@@ -4916,11 +4929,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             p.closeSubPath();
             g.setColour(gArrangerSkin == 0 ? juce::Colour(0xffff3030) : juce::Colour(0xff00c8ff)); g.fillPath(p);
         };
-        triangle({429.0f, 403.0f, 7.0f, 4.5f}, true);
-        triangle({429.0f, 418.0f, 7.0f, 4.5f}, false);
+        triangle({155.0f, 559.0f, 7.0f, 4.5f}, true);
+        triangle({155.0f, 573.0f, 7.0f, 4.5f}, false);
     }
     if (tempoSlider.isMouseButtonDown()) {
-        const auto popup = juce::Rectangle<float>(380.0f, 430.0f, 42.0f, 18.0f);
+        const auto popup = juce::Rectangle<float>(116.0f, 605.0f, 42.0f, 18.0f);
         g.setColour(juce::Colour(0xff080b10));
         g.fillRoundedRectangle(popup, 4.0f);
         g.setColour(juce::Colour(0xffff3030));
@@ -4939,7 +4952,7 @@ void GalaxyHunterOneEditor::mouseDown(const juce::MouseEvent& e) {
     if (sx <= 0.0f || sy <= 0.0f) return;
     const float vx = e.position.x / sx;
     const float vy = e.position.y / sy;
-    if (vx < 380.0f || vx > 422.0f || vy < 396.0f || vy > 426.0f) return;
+    if (vx < 114.0f || vx > 160.0f || vy < 554.0f || vy > 582.0f) return;
     juce::Component::SafePointer<GalaxyHunterOneEditor> safeThis(this);
     auto* dialog = new juce::AlertWindow("Set tempo", "Enter tempo in BPM (40-260).",
                                          juce::AlertWindow::NoIcon, this);
@@ -4984,10 +4997,10 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
 
     const float columnX = 99.0f;
     const float columnWidth = 52.0f;
-    const float columnGap = 16.0f;
-    const float firstY = 118.0f;
+    const float columnGap = 8.0f;
+    const float firstY = 130.0f;
     const float tileHeight = 52.0f;
-    const float rowPitch = 58.0f;
+    const float rowPitch = 64.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -5077,31 +5090,31 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(365.0f, 405.0f, 14.0f, 14.0f));
-    tempoSlider.setBounds(toScreen(382.0f, 399.0f, 40.0f, 24.0f));
-    tempoUpButton.setBounds(toScreen(424.0f, 399.0f, 20.0f, 13.0f));
-    tempoDownButton.setBounds(toScreen(424.0f, 414.0f, 20.0f, 13.0f));
+    dawSyncButton.setBounds(toScreen(116.0f, 586.0f, 14.0f, 14.0f));
+    tempoSlider.setBounds(toScreen(116.0f, 558.0f, 42.0f, 20.0f));
+    tempoUpButton.setBounds(toScreen(155.0f, 558.0f, 9.0f, 12.0f));
+    tempoDownButton.setBounds(toScreen(155.0f, 572.0f, 9.0f, 12.0f));
     tempoUpButton.setAlpha(0.0f);
     tempoDownButton.setAlpha(0.0f);
 
     // Keep the interactive controls aligned with the two painted wheel wells.
-    pitchWheelSlider.setBounds(toScreen(8.0f, 548.0f, 128.0f, 128.0f));
-    modulationWheelSlider.setBounds(toScreen(136.0f, 548.0f, 128.0f, 128.0f));
+    pitchWheelSlider.setBounds(toScreen(6.0f, 548.0f, 104.0f, 128.0f));
+    modulationWheelSlider.setBounds(toScreen(166.0f, 548.0f, 104.0f, 128.0f));
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
-    loadStyBtn.setBounds(toScreen(392.0f, 408.0f, 44.0f, 18.0f));
+    loadStyBtn.setBounds(toScreen(392.0f, 428.0f, 44.0f, 18.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
-    const float topY = 6.0f, topH = 60.0f;
+    const float topY = 18.0f, topH = 48.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeUpButton.setBounds(toScreen(504.0f, topY, 56.0f, topH));
-    globalTransposeDownButton.setBounds(toScreen(560.0f, topY, 56.0f, topH));
-    globalTransposeLabel.setBounds(toScreen(504.0f, 51.0f, 116.0f, 13.0f));
-    loadDrumsVstiBtn.setBounds(toScreen(616.0f, topY, 200.0f, topH));
-    loadSelectedVstiBtn.setBounds(toScreen(816.0f, topY, 232.0f, topH));
-    skinButton.setBounds(toScreen(1048.0f, topY, 170.0f, topH));
-    showVstiStatusBtn.setBounds(toScreen(1218.0f, topY, 200.0f, topH));
+    globalTransposeUpButton.setBounds(toScreen(806.0f, topY, 36.0f, topH));
+    globalTransposeDownButton.setBounds(toScreen(842.0f, topY, 36.0f, topH));
+    globalTransposeLabel.setBounds(toScreen(806.0f, 4.0f, 72.0f, 12.0f));
+    loadDrumsVstiBtn.setBounds(toScreen(886.0f, topY, 120.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(1014.0f, topY, 140.0f, topH));
+    skinButton.setBounds(toScreen(1162.0f, topY, 100.0f, topH));
+    showVstiStatusBtn.setBounds(toScreen(1270.0f, topY, 140.0f, topH));
     vstOptionsBtn.setBounds(toScreen(1418.0f, topY, 170.0f, topH));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
