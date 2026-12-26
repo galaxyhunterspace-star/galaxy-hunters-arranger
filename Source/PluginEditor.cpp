@@ -343,7 +343,10 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
-    const auto shadowBounds = fitImageToBounds(knobShadowImage, bounds);
+    // Cast the separate soft shadow toward seven o'clock (left and down),
+    // keeping the knob face centred and fully independent of the shadow layer.
+    const auto shadowBounds = fitImageToBounds(knobShadowImage, bounds)
+        .translated(-side * 0.075f, side * 0.075f);
     const auto faceBounds = fitImageToBounds(knobNoShadowImage, bounds);
     g.drawImage(knobShadowImage, shadowBounds, juce::RectanglePlacement::centred);
 
