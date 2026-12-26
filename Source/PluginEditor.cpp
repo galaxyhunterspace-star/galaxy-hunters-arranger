@@ -201,7 +201,7 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
-      panoramaKnobImage(decodeEmbeddedPng(BinaryData::gemini_png, BinaryData::gemini_pngSize)),
+      panoramaKnobImage(decodeEmbeddedPng(BinaryData::gemini_knob_png, BinaryData::gemini_knob_pngSize)),
       panoramaKnobShadowImage(decodeEmbeddedPng(BinaryData::gemini_knob_shadow_png, BinaryData::gemini_knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
