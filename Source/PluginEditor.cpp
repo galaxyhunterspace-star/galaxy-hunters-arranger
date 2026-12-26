@@ -4819,7 +4819,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.drawRoundedRectangle(wheelBay, 8.0f, 1.0f);
     g.setColour(palette.primaryText);
     g.drawText("PITCH BEND", 42, 531, 60, 16, juce::Justification::centred);
-    g.drawText("MODULATION", 172, 531, 64, 16, juce::Justification::centred);
+    g.drawText("MODULATION", 168, 531, 64, 16, juce::Justification::centred);
 
 
     // Live zone routing remains internal; the obsolete floating zone window is not shown.
