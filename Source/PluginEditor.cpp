@@ -3475,9 +3475,8 @@ setResizable(true, true);
             auto& scaleLabel = panScaleLabels[i][static_cast<size_t>(tick)];
             const int currentPan = juce::jlimit(-64, 64,
                 juce::roundToInt(static_cast<float>(panSliders[i].getValue()) * 64.0f));
-            scaleLabel.setText(tick == 0 ? "-64"
-                : (tick == 1 ? juce::String(currentPan)
-                             : "+64"), juce::dontSendNotification);
+            scaleLabel.setText(tick == 1 ? juce::String(currentPan) : juce::String(),
+                               juce::dontSendNotification);
             scaleLabel.setJustificationType(juce::Justification::centred);
             scaleLabel.setFont(juce::Font(juce::FontOptions(6.5f).withStyle("Bold")));
             scaleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
@@ -4819,8 +4818,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(juce::Colour(0xffe6e8e9));
     g.drawRoundedRectangle(wheelBay, 8.0f, 1.0f);
     g.setColour(palette.primaryText);
-    g.drawText("PITCH BEND", 11, 535, 58, 16, juce::Justification::centred);
-    g.drawText("MODULATION", 75, 535, 62, 16, juce::Justification::centred);
+    g.drawText("PITCH BEND", 42, 531, 60, 16, juce::Justification::centred);
+    g.drawText("MODULATION", 172, 531, 64, 16, juce::Justification::centred);
 
 
     // Live zone routing remains internal; the obsolete floating zone window is not shown.
@@ -5016,8 +5015,16 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
                 static_cast<int>(processor.currentSection) == index);
         }
 
-        // The action button is directly below the section buttons in its column.
+        // Action controls use the same square artwork and carry their captions on the buttons.
         column.actionButton->getProperties().set("squareSectionTile", true);
+        if (column.actionButton == &startStopBtn)
+            column.actionButton->setButtonText("START/STOP");
+        else if (column.actionButton == &panicBtn)
+            column.actionButton->setButtonText("MIDI PANIC");
+        else if (column.actionButton == &chordModeButton)
+            column.actionButton->setButtonText("CHORD MODE");
+        else if (column.actionButton == &startModeButton)
+            column.actionButton->setButtonText("START MODE");
         const float actionY = firstY + static_cast<float>(column.count) * (tileHeight + rowGap);
         column.actionButton->setBounds(
             juce::roundToInt(offsetX + x * scale),
@@ -5079,7 +5086,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // Keep the interactive controls aligned with the two painted wheel wells.
     pitchWheelSlider.setBounds(toScreen(8.0f, 548.0f, 128.0f, 128.0f));
-    modulationWheelSlider.setBounds(toScreen(140.0f, 548.0f, 128.0f, 128.0f));
+    modulationWheelSlider.setBounds(toScreen(136.0f, 548.0f, 128.0f, 128.0f));
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
@@ -5175,9 +5182,10 @@ void GalaxyHunterOneEditor::resized() {
         const float panScaleWidth = (colW - 4.0f) / 3.0f;
         for (int tick = 0; tick < 3; ++tick) {
             auto& scaleLabel = panScaleLabels[i][static_cast<size_t>(tick)];
-            scaleLabel.setVisible(true);
-            scaleLabel.setBounds(toScreen(panScaleX + tick * panScaleWidth, mixY + 249.0f,
-                                          panScaleWidth, 8.0f));
+            scaleLabel.setVisible(tick == 1);
+            if (tick == 1)
+                scaleLabel.setBounds(toScreen(panScaleX, mixY + 249.0f,
+                                              colW - 4.0f, 8.0f));
         }
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
         const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
