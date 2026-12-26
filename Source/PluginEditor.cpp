@@ -201,6 +201,7 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
+      panoramaKnobImage(decodeEmbeddedPng(BinaryData::gala_png, BinaryData::gala_pngSize)),
       knobShadowImage(decodeEmbeddedPng(BinaryData::knob_shadow_png, BinaryData::knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
@@ -230,6 +231,7 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     horizontalFaderCapImageNeon = {};
     buttonWithShadowImage = {};
     knobWithShadowImage = {};
+    panoramaKnobImage = {};
     knobShadowImage = {};
     faderWithShadowImage = {};
     pitchBenderWithShadowImage = {};
@@ -279,7 +281,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const juce::Image& wheel = pitch ? pitchBenderWithShadowImage : modulationWithShadowImage;
     if (pitch || modulation) {
         if (!wheel.isValid()) return;
-    } else if (!knobWithShadowImage.isValid()) return;
+    } else if (panorama ? !panoramaKnobImage.isValid() : !knobWithShadowImage.isValid()) return;
 
     const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
     if (pitch || modulation) {
@@ -347,7 +349,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
     // Keep a soft cast shadow fixed at seven o'clock. Only the knob face
     // and its pointer are rotated below.
-    const auto& rotaryImage = knobWithShadowImage;
+    const auto& rotaryImage = panorama ? panoramaKnobImage : knobWithShadowImage;
     const auto faceBounds = fitImageToBounds(rotaryImage, bounds);
     // Cast the shadow outside the knob face, down-left at roughly seven o'clock.
     // Its upper edge starts below the knob bounds, so no shadow is painted over the control.
@@ -381,48 +383,55 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     g.drawImage(rotaryImage, faceBounds, juce::RectanglePlacement::centred);
     g.restoreState();
 
-    // Pan arc grows outward from the exact zero position, in either direction.
-    // Match the blue-violet used by the mixer volume-level LEDs.
-    if (panorama && std::abs(slider.getValue()) > 0.005) {
-        const float ledRadius = side * 0.465f;
-        // Pan zero is explicitly anchored at twelve o'clock. The active LED
-        // grows from this fixed point toward the left or right endpoint.
+    // Panorama's blue position arc starts at twelve o'clock and follows
+    // the same angular travel as the knob pointer, expanding left or right.
+    if (panorama) {
+        const float ledRadius = side * 0.46f;
         const float zeroAngle = -juce::MathConstants<float>::halfPi;
         const float position = juce::jlimit(0.0f, 1.0f,
             static_cast<float>((slider.getValue() - slider.getMinimum())
                 / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
-        const float currentAngle = zeroAngle
-            + (position - 0.5f) * juce::MathConstants<float>::pi;
+        const float sweepAngle = (position - 0.5f) * rotaryRange;
+        const float currentAngle = zeroAngle + sweepAngle;
         const auto panLedColour = juce::Colour(0xff1844ad);
-        juce::Path activeArc;
-        if (slider.getValue() > 0.0)
-            activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
-                                    zeroAngle, currentAngle, true);
-        else if (slider.getValue() < 0.0)
-            activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
-                                    currentAngle, zeroAngle, true);
-        g.setColour(panLedColour.withAlpha(0.96f));
-        if (!activeArc.isEmpty())
-            g.strokePath(activeArc, juce::PathStrokeType(side * 0.075f,
+
+        // Build the active arc from twelve o'clock in the selected pan direction.
+        // Sampling guarantees that its first point is exactly at the top.
+        if (std::abs(slider.getValue()) > 0.005) {
+            juce::Path activeArc;
+            constexpr int arcSegments = 96;
+            for (int segment = 0; segment <= arcSegments; ++segment) {
+                const float t = static_cast<float>(segment) / static_cast<float>(arcSegments);
+                const float angle = zeroAngle + sweepAngle * t;
+                const juce::Point<float> point(
+                    centre.x + std::cos(angle) * ledRadius,
+                    centre.y + std::sin(angle) * ledRadius);
+                if (segment == 0)
+                    activeArc.startNewSubPath(point);
+                else
+                    activeArc.lineTo(point);
+            }
+
+            g.setColour(panLedColour.withAlpha(0.96f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.045f,
                 juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Keep a visible zero reference at twelve o'clock, even at centre.
+            const juce::Point<float> endpoint(
+                centre.x + std::cos(currentAngle) * ledRadius,
+                centre.y + std::sin(currentAngle) * ledRadius);
+            g.setColour(panLedColour);
+            g.fillEllipse(endpoint.x - side * 0.04f, endpoint.y - side * 0.04f,
+                          side * 0.08f, side * 0.08f);
+        }
+
+        // The zero marker remains visible at twelve o'clock when pan is centred.
         const juce::Point<float> zeroPoint(
             centre.x + std::cos(zeroAngle) * ledRadius,
             centre.y + std::sin(zeroAngle) * ledRadius);
         g.setColour(panLedColour.withAlpha(0.45f));
-        g.fillEllipse(zeroPoint.x - side * 0.035f, zeroPoint.y - side * 0.035f,
-                      side * 0.07f, side * 0.07f);
-        const juce::Point<float> endpoint(
-            centre.x + std::cos(currentAngle) * ledRadius,
-            centre.y + std::sin(currentAngle) * ledRadius);
-        if (std::abs(slider.getValue()) > 0.005) {
-            g.setColour(panLedColour);
-            g.fillEllipse(endpoint.x - side * 0.045f, endpoint.y - side * 0.045f,
-                          side * 0.09f, side * 0.09f);
-        }
+        g.fillEllipse(zeroPoint.x - side * 0.03f, zeroPoint.y - side * 0.03f,
+                      side * 0.06f, side * 0.06f);
     }
-
 }
 
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,

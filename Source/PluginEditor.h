@@ -57,6 +57,7 @@ private:
     juce::Image horizontalFaderCapImageNeon;
     juce::Image buttonWithShadowImage;
     juce::Image knobWithShadowImage;
+    juce::Image panoramaKnobImage;
     juce::Image knobShadowImage;
     juce::Image faderWithShadowImage;
     juce::Image pitchBenderWithShadowImage;
