@@ -40,6 +40,7 @@ public:
                       int buttonX, int buttonY, int buttonW, int buttonH,
                       juce::ComboBox& comboBox) override;
     juce::Font getComboBoxFont(juce::ComboBox& comboBox) override;
+    juce::Font getLabelFont(juce::Label& label) override;
 private:
     int skinIndex = 0;
     juce::Image panelTextureDark;
