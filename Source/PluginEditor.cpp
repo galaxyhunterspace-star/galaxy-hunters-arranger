@@ -515,18 +515,16 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
         }
     }
 
+    if (volumeFader)
+        return; // Volume caps are painted by the parent after all children, outside the slider clip.
+
     const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
     const float capW = juce::jmin(static_cast<float>(width) * 0.82f, 76.0f);
     const float aspect = capImage.isValid()
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
         : 0.55f;
     const float capH = juce::jmin(static_cast<float>(height) * 0.40f, capW * aspect);
-    const float rawThumbY = bottom - proportion * (bottom - top);
-    // Keep the entire fader cap inside its own viewport at both travel limits.
-    // In particular, zero volume must not clip the cap beneath the mixer panel.
-    const float thumbY = volumeFader
-        ? juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, rawThumbY)
-        : rawThumbY;
+    const float thumbY = bottom - proportion * (bottom - top);
     const juce::Rectangle<float> cap(cx - capW * 0.5f, thumbY - capH * 0.5f, capW, capH);
     if (capImage.isValid())
         g.drawImageWithin(capImage, juce::roundToInt(cap.getX()), juce::roundToInt(cap.getY()),
@@ -5364,6 +5362,33 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
         g.setColour(juce::Colours::white);
         g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
         g.drawText(juce::String(juce::roundToInt(tempoSlider.getValue())), popup.toNearestInt(), juce::Justification::centred);
+    }
+
+    // Draw the complete Volume fader caps after every child. This lets the cap
+    // travel across the full slider range while remaining visible beyond the
+    // slider's own clipped bounds at both endpoints.
+    const auto& volumeCap = paLookAndFeel.getVerticalFaderCapImage();
+    if (volumeCap.isValid()) {
+        const float capAspect = static_cast<float>(volumeCap.getHeight())
+            / static_cast<float>(volumeCap.getWidth());
+        for (const auto& slider : volSliders) {
+            if (!slider.isVisible())
+                continue;
+            const auto bounds = slider.getBounds().toFloat();
+            const float x = (bounds.getX() - ox) / uniformScale;
+            const float y = (bounds.getY() - oy) / uniformScale;
+            const float width = bounds.getWidth() / uniformScale;
+            const float height = bounds.getHeight() / uniformScale;
+            const float capW = juce::jmin(width * 0.82f, 76.0f);
+            const float capH = juce::jmin(height * 0.40f, capW * capAspect);
+            const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
+            const float thumbY = y + height - proportion * height;
+            g.drawImageWithin(volumeCap,
+                juce::roundToInt(x + (width - capW) * 0.5f),
+                juce::roundToInt(thumbY - capH * 0.5f),
+                juce::roundToInt(capW), juce::roundToInt(capH),
+                juce::RectanglePlacement::centred);
+        }
     }
 }
 

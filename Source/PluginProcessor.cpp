@@ -2412,8 +2412,10 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         const auto& section = styleParser.sections[static_cast<size_t>(sectionIndex)];
         const double beatsPerBar = juce::jmax(1.0,
             static_cast<double>(styleParser.timeSigNum) * 4.0 / juce::jmax(1, styleParser.timeSigDen));
-        const int auditionLoopBars = section.trackLoopBars[static_cast<size_t>(channel - 1)] > 0
-            ? section.trackLoopBars[static_cast<size_t>(channel - 1)] : juce::jmax(1, section.lengthBars);
+        // Style Editor audition follows the full section length. A shorter
+        // per-track arranger loop must not truncate a section explicitly extended
+        // by the user in the Recorder.
+        const int auditionLoopBars = juce::jmax(1, section.lengthBars);
         const double loopBeats = juce::jmax(1.0, static_cast<double>(auditionLoopBars) * beatsPerBar);
         const double previousBeat = stylePlaybackBeat;
         const double nextBeat = previousBeat + beatsPerSample * numSamples;
