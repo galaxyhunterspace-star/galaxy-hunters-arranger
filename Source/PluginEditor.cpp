@@ -547,7 +547,7 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"])
         && (down || button.getToggleState()
             || static_cast<bool>(button.getProperties()["activeSection"]));
-    if (shrinkPressed && down) {
+    if (shrinkPressed) {
         const auto centre = button.getLocalBounds().toFloat().getCentre();
         g.saveState();
         g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
@@ -587,7 +587,7 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     // Hover is intentionally visually neutral: keep the supplied button artwork
     // and the explicit active/pressed outlines, but never draw a white hover frame.
     juce::ignoreUnused(highlighted);
-    if (shrinkPressed && down) g.restoreState();
+    if (shrinkPressed) g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
@@ -601,7 +601,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     const float captionHeight = getButtonCaptionBandHeight(button);
 
     if (static_cast<bool>(button.getProperties()["squareSectionTile"])) {
-        if (shrinkPressed && down) {
+        if (shrinkPressed) {
             const auto centre = button.getLocalBounds().toFloat().getCentre();
             g.saveState();
             g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
@@ -618,7 +618,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         g.setColour(textColour);
         g.setFont(juce::Font(juce::FontOptions(7.2f).withStyle("Bold")));
         g.drawFittedText(text, button.getLocalBounds().reduced(2), juce::Justification::centred, 1);
-        if (shrinkPressed && down) g.restoreState();
+        if (shrinkPressed) g.restoreState();
         return;
     }
 
@@ -637,11 +637,18 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         return;
 
     if (isArrow) {
+        if (shrinkPressed) {
+            const auto centre = button.getLocalBounds().toFloat().getCentre();
+            g.saveState();
+            g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+                .scaled(0.95f).translated(centre.x, centre.y));
+        }
         auto glyphColour = juce::Colour(0xff0b1220).withAlpha(button.isEnabled() ? 0.92f : 0.4f);
         if (highlighted) glyphColour = glyphColour.brighter(0.25f);
         g.setColour(glyphColour);
         g.setFont(juce::Font(juce::FontOptions(juce::jlimit(7.0f, 10.5f, button.getHeight() * 0.44f)).withStyle("Bold")));
         g.drawText(text, button.getLocalBounds(), juce::Justification::centred, false);
+        if (shrinkPressed) g.restoreState();
         return;
     }
 
@@ -664,7 +671,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     g.setFont(juce::Font(juce::FontOptions(
         juce::jlimit(6.0f, 8.2f, captionHeight * 0.85f)).withStyle("Bold")));
     g.drawFittedText(text, bounds, juce::Justification::centred, 1);
-    if (shrinkPressed && down) g.restoreState();
+    if (shrinkPressed) g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button,
@@ -675,6 +682,15 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
     const auto imageBounds = fitImageToBounds(image, button.getLocalBounds().toFloat().reduced(1.0f));
     if (!image.isValid() || imageBounds.isEmpty())
         return;
+
+    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"])
+        && (isOn || shouldDrawButtonAsDown);
+    if (shrinkPressed) {
+        const auto centre = button.getLocalBounds().toFloat().getCentre();
+        g.saveState();
+        g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+            .scaled(0.95f).translated(centre.x, centre.y));
+    }
 
     const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
     const auto activeColour = isMute ? juce::Colour(0xffffa52e) : skinAccent();
@@ -693,6 +709,7 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
     const bool largeOptionsToggle = static_cast<bool>(button.getProperties()["largeOptionsText"]);
     g.setFont(juce::Font(juce::FontOptions(largeOptionsToggle ? 14.0f : 7.0f).withStyle("Bold")));
     g.drawFittedText(text, button.getLocalBounds(), juce::Justification::centred, 1);
+    if (shrinkPressed) g.restoreState();
 }
 
 void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
@@ -3929,6 +3946,16 @@ setResizable(true, true);
         pluginOpenButtons[i].setImages(normalImg.get(), overImg.get(), downImg.get());
         pluginOpenButtons[i].setTooltip("Open VST plugin window on this track");
         pluginOpenButtons[i].onClick = [this, i]() { openPluginEditorForTrack(getBoundTrackForSlot(i)); };
+        pluginOpenButtons[i].onStateChange = [this, i]() {
+            auto& button = pluginOpenButtons[i];
+            if (button.isDown()) {
+                const auto centre = button.getLocalBounds().toFloat().getCentre();
+                button.setTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+                    .scaled(0.95f).translated(centre.x, centre.y));
+            } else {
+                button.setTransform(juce::AffineTransform());
+            }
+        };
         addAndMakeVisible(pluginOpenButtons[i]);
     }
 
@@ -3950,6 +3977,16 @@ setResizable(true, true);
         soloSecondaryOpenButtons[layer].onClick = [this, layer]() {
             const int trackIdx = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
             openPluginEditorForTrack(trackIdx);
+        };
+        soloSecondaryOpenButtons[layer].onStateChange = [this, layer]() {
+            auto& button = soloSecondaryOpenButtons[layer];
+            if (button.isDown()) {
+                const auto centre = button.getLocalBounds().toFloat().getCentre();
+                button.setTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+                    .scaled(0.95f).translated(centre.x, centre.y));
+            } else {
+                button.setTransform(juce::AffineTransform());
+            }
         };
         soloSecondaryOpenButtons[layer].setVisible(false);
         addAndMakeVisible(soloSecondaryOpenButtons[layer]);
@@ -4808,6 +4845,14 @@ void GalaxyHunterOneEditor::timerCallback() {
     }
     const int activeCount = getActiveStyleTrackCount() + 3;
     for (int i = 0; i < activeCount; ++i) {
+        // Every interactive button in the arranger mixer uses the same 5% active/pressed scale.
+        soloButtons[i].getProperties().set("pressShrinkFive", true);
+        muteButtons[i].getProperties().set("pressShrinkFive", true);
+        octaveDownButtons[i].getProperties().set("pressShrinkFive", true);
+        octaveUpButtons[i].getProperties().set("pressShrinkFive", true);
+        pluginSelectButtons[i].getProperties().set("pressShrinkFive", true);
+        pluginOpenButtons[i].getProperties().set("pressShrinkFive", true);
+        styleEditButtons[i].getProperties().set("pressShrinkFive", true);
         const int trk = getBoundTrackForSlot(i);
         const bool hasPlugin = processor.isPluginLoadedForTrack(trk);
         const bool isLoading = processor.isPluginLoadingForTrack(trk);
@@ -5584,6 +5629,14 @@ void GalaxyHunterOneEditor::resized() {
     const float mixX = 564.0f, mixY = 112.0f, mixW = 962.0f, mixH = 330.0f;
     const float colW = mixW / static_cast<float>(juce::jmax(1, activeCount));
     for (int i = 0; i < activeCount; ++i) {
+        // Every interactive button in the arranger mixer uses the same 5% active/pressed scale.
+        soloButtons[i].getProperties().set("pressShrinkFive", true);
+        muteButtons[i].getProperties().set("pressShrinkFive", true);
+        octaveDownButtons[i].getProperties().set("pressShrinkFive", true);
+        octaveUpButtons[i].getProperties().set("pressShrinkFive", true);
+        pluginSelectButtons[i].getProperties().set("pressShrinkFive", true);
+        pluginOpenButtons[i].getProperties().set("pressShrinkFive", true);
+        styleEditButtons[i].getProperties().set("pressShrinkFive", true);
         const int trk = getBoundTrackForSlot(i);
         const float tx = mixX + i * colW;
         trackNameLabels[i].setVisible(true);
@@ -5677,6 +5730,8 @@ void GalaxyHunterOneEditor::resized() {
             styleEditButtons[i].setBounds(0, 0, 0, 0);
             const int layer = juce::jlimit(0, 2, i - arrangerCount);
             const int secTrk = juce::jlimit(0, 7, processor.soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
+            soloSecondaryOpenButtons[layer].getProperties().set("pressShrinkFive", true);
+            soloSecondarySelectButtons[layer].getProperties().set("pressShrinkFive", true);
             soloSecondaryOpenButtons[layer].setVisible(true);
             soloSecondaryOpenButtons[layer].setBounds(toScreen(tx + 3.0f, mixY + 298.0f, 20.0f, 18.0f));
             soloSecondarySelectButtons[layer].setVisible(true);
