@@ -5146,10 +5146,10 @@ void GalaxyHunterOneEditor::resized() {
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
         trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
         const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
-        const float toggleW = 18.0f;
+        const float toggleW = buttonHalfWidth;
         const float toggleH = 18.0f;
-        const float soloX = tx + 4.0f + (buttonHalfWidth - toggleW) * 0.5f;
-        const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleW) * 0.5f;
+        const float soloX = tx + 4.0f;
+        const float muteX = tx + 6.0f + buttonHalfWidth;
         soloButtons[i].setVisible(true);
         soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
         soloButtons[i].setBounds(toScreen(soloX, mixY + 34.0f, toggleW, toggleH));
