@@ -694,7 +694,6 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addAndMakeVisible(transparencyLabel);
     transparencySlider.setSliderStyle(juce::Slider::LinearHorizontal);
     transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 104, 44);
-    transparencySlider.setTextBoxIsEditable(true);
     transparencySlider.setRange(0.0, 50.0, 1.0);
     transparencySlider.setValue(processor.windowTransparencyPercent.load(), juce::dontSendNotification);
     transparencySlider.setTextValueSuffix(" %");
@@ -760,7 +759,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.fillAll(themePalette().panelBottom);
     g.addTransform(juce::AffineTransform::scale(2.0f));
     g.setColour(skinAccent());
-    g.setFont(juce::Font(juce::FontOptions(26.0f).withStyle("Bold")));
+    g.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
     g.drawText("VST3 INSTRUMENT PATHS (.vst3)", 16, 12, 580, 20, juce::Justification::left);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
     g.drawText("VST2 INSTRUMENT PATHS (.dll) — ACTIVE", 16, 198, 580, 20, juce::Justification::left);
@@ -771,7 +770,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.drawRect(16, 36, 588, 120);
     g.drawRect(16, 222, 588, 120);
     g.setColour(themePalette().mutedText);
-    g.setFont(juce::Font(juce::FontOptions(22.0f)));
+    g.setFont(juce::Font(juce::FontOptions(11.0f)));
     g.drawText("0% = opaque   •   50% = maximum requested transparency", 16, 412, 588, 18, juce::Justification::left);
     g.setColour(themePalette().panelEdge);
     g.drawLine(16.0f, 448.0f, 604.0f, 448.0f, 1.0f);
@@ -3325,7 +3324,9 @@ setResizable(true, true);
     leftHandReactionInput.setText(juce::String(juce::jlimit(5, 100, processor.leftHandReactionMs.load())),
                                   juce::dontSendNotification);
     leftHandReactionInput.setTooltip("Left Hand Reaction in milliseconds (5-100 ms).");
+    leftHandReactionInput.onReturnKey = [this]() { applyLeftHandReactionButton.triggerClick(); };
     addAndMakeVisible(leftHandReactionInput);
+    applyLeftHandReactionButton.getProperties()["largeOptionsText"] = true;
     applyLeftHandReactionButton.setButtonText("SET");
     applyLeftHandReactionButton.setTooltip("Apply the Left Hand Reaction time in milliseconds.");
     applyLeftHandReactionButton.onClick = [this]() {
