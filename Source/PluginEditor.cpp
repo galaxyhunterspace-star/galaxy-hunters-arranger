@@ -427,7 +427,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             const float shadowWidth = knobSide * (0.62f + 0.34f * t);
             const float shadowHeight = knobSide * (0.10f + 0.15f * t);
             const float shadowX = centre.x;
-            const float shadowY = centre.y + knobSide * (0.43f + 0.055f * t);
+            const float shadowY = centre.y - knobSide * (0.43f + 0.055f * t);
             const float alpha = 0.006f + 0.018f * (1.0f - t);
             g.setColour(juce::Colours::black.withAlpha(alpha));
             g.fillEllipse(shadowX - shadowWidth * 0.5f,
