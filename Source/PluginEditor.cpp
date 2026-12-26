@@ -4676,17 +4676,17 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const float columnWidth = 52.0f;
         const float columnGap = 8.0f;
         const float firstY = 130.0f;
-        const float rowPitch = 64.0f;
+        const float rowPitch = 60.0f;
         g.setColour(juce::Colour(0xff303438));
-        g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
+        g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
         for (size_t row = 0; row < captions.size(); ++row) {
             for (size_t col = 0; col < captions[row].size(); ++col) {
                 const auto caption = captions[row][col];
                 if (caption == nullptr || caption[0] == '\0') continue;
                 const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
-                const float y = firstY + static_cast<float>(row) * rowPitch - 11.0f;
+                const float y = firstY + static_cast<float>(row) * rowPitch - 8.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
-                    juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
+                    juce::roundToInt(columnWidth), 7), juce::Justification::centred, 1);
             }
         }
     }
@@ -4694,7 +4694,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Horizontal graphite separators: one line between each row of square buttons.
     {
         const float firstY = 130.0f;
-        const float rowPitch = 64.0f;
+        const float rowPitch = 60.0f;
         g.setColour(juce::Colour(0xff55595d));
         for (int row = 1; row < 5; ++row) {
             const float y = firstY + static_cast<float>(row) * rowPitch - 1.0f;
