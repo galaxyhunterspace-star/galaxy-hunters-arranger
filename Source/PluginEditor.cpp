@@ -5410,10 +5410,14 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             const float capW = juce::jmin(width * 0.82f, 76.0f);
             const float capH = juce::jmin(height * 0.40f, capW * capAspect);
             const float proportion = static_cast<float>(const_cast<juce::Slider&>(slider).valueToProportionOfLength(slider.getValue()));
-            // Match commit c768022: the cap centre follows the full-length
-            // scale, with only the original one-pixel endpoint inset.
-            const float railTop = y + 1.0f;
-            const float railBottom = y + height - 1.0f;
+            // drawLinearSlider receives a viewport already inset by the
+            // one-pixel thumb radius. Its additional one-pixel scale inset
+            // places the first/last tick two screen pixels inside the component.
+            // Convert that exact screen-pixel inset into the virtual coordinates
+            // used by paintOverChildren so labels and cap centre meet those ticks.
+            const float scaleEndpointInset = 2.0f / uniformScale;
+            const float railTop = y + scaleEndpointInset;
+            const float railBottom = y + height - scaleEndpointInset;
             const float thumbY = railBottom - proportion * (railBottom - railTop);
             g.drawImageWithin(volumeCap,
                 juce::roundToInt(x + (width - capW) * 0.5f),
