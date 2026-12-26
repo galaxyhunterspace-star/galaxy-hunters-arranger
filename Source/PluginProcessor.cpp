@@ -3,6 +3,8 @@
 #include <cmath>
 #include <algorithm>
 #include <utility>
+#include <thread>
+#include <chrono>
 
 namespace {
 class LambdaThreadPoolJob final : public juce::ThreadPoolJob {
@@ -26,6 +28,40 @@ private:
 #include <eh.h>
 
 namespace {
+// Dismiss visible modal windows created by the scanner worker while a third-party
+// plug-in is being inspected. This watchdog runs independently, so it remains
+// responsive even when findAllTypesForFile() is blocked by a plug-in dialog.
+class ScanThreadWindowWatchdog {
+public:
+    explicit ScanThreadWindowWatchdog(DWORD ownerThread)
+        : scannerThread(ownerThread), worker([this] {
+            while (running.load()) {
+                EnumThreadWindows(scannerThread, &closeVisibleWindow, 0);
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }) {}
+
+    ~ScanThreadWindowWatchdog() {
+        running.store(false);
+        if (worker.joinable())
+            worker.join();
+    }
+
+    ScanThreadWindowWatchdog(const ScanThreadWindowWatchdog&) = delete;
+    ScanThreadWindowWatchdog& operator=(const ScanThreadWindowWatchdog&) = delete;
+
+private:
+    static BOOL CALLBACK closeVisibleWindow(HWND window, LPARAM) {
+        if (IsWindowVisible(window))
+            PostMessageW(window, WM_CLOSE, 0, 0);
+        return TRUE;
+    }
+
+    DWORD scannerThread = 0;
+    std::atomic<bool> running{ true };
+    std::thread worker;
+};
+}
 void invokeFindVst2TypesRaw(juce::AudioPluginFormat* vst2Format,
                             const juce::String* dllPath,
                             juce::OwnedArray<juce::PluginDescription>* descriptions) {
@@ -174,6 +210,9 @@ void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
     lastPluginError.clear();
     scanFailureDetails.clear();
     setCurrentScanningPlugin(onlyNew ? "Preparing scan of new VSTi..." : "Preparing scan...");
+#if JUCE_WINDOWS
+    ScanThreadWindowWatchdog scanWindowWatchdog(GetCurrentThreadId());
+#endif
 
     juce::KnownPluginList discoveredInstruments;
     int inspectedModules = 0;
