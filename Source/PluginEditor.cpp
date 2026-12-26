@@ -725,6 +725,17 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     licenseCodeInput.setInputRestrictions(24, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
     licenseCodeInput.setFont(juce::Font(juce::FontOptions(15.0f)));
     addAndMakeVisible(licenseCodeInput);
+    for (auto* caption : { &addVst3Caption, &removeVst3Caption, &addVst2Caption, &removeVst2Caption,
+                            &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
+        caption->setColour(juce::Label::textColourId, juce::Colours::white);
+        caption->setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
+        caption->setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(*caption);
+    }
+    addVst3Btn.setButtonText(""); removeVst3Btn.setButtonText("");
+    addVst2Btn.setButtonText(""); removeVst2Btn.setButtonText("");
+    activateLicenseBtn.setButtonText("");
+    scanNowBtn.setButtonText(""); scanNewBtn.setButtonText(""); closeBtn.setButtonText("");
     addAndMakeVisible(activateLicenseBtn);
     licenseStatusLabel.setColour(juce::Label::textColourId, processor.isLicenseValid() ? juce::Colour(0xff55dd88) : juce::Colour(0xffff6666));
     licenseStatusLabel.setText(processor.getLicenseStatus(), juce::dontSendNotification);
@@ -863,6 +874,9 @@ void VstPathsOptionsWindow::ContentComponent::resized() {
     scanNowBtn.setBounds(margin, bottomY, thirdWidth, bottomHeight);
     scanNewBtn.setBounds(margin + thirdWidth + gap, bottomY, thirdWidth, bottomHeight);
     closeBtn.setBounds(margin + (thirdWidth + gap) * 2, bottomY, lastWidth, bottomHeight);
+    scanNowCaption.setBounds(margin, juce::roundToInt(1054.0f * scale), thirdWidth, juce::roundToInt(20.0f * scale));
+    scanNewCaption.setBounds(margin + thirdWidth + gap, juce::roundToInt(1054.0f * scale), thirdWidth, juce::roundToInt(20.0f * scale));
+    closeCaption.setBounds(margin + (thirdWidth + gap) * 2, juce::roundToInt(1054.0f * scale), lastWidth, juce::roundToInt(20.0f * scale));
 }
 
 void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,

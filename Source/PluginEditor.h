@@ -106,6 +106,14 @@ private:
         juce::Label licenseTitle{"licenseTitle", "PRODUCT ACTIVATION"};
         juce::TextEditor licenseCodeInput;
         juce::TextButton activateLicenseBtn{"ACTIVATE"};
+        juce::Label addVst3Caption{"addVst3Caption", "ADD VST3 FOLDER"};
+        juce::Label removeVst3Caption{"removeVst3Caption", "REMOVE VST3"};
+        juce::Label addVst2Caption{"addVst2Caption", "ADD VST2 FOLDER"};
+        juce::Label removeVst2Caption{"removeVst2Caption", "REMOVE VST2"};
+        juce::Label activateCaption{"activateCaption", "ACTIVATE"};
+        juce::Label scanNowCaption{"scanNowCaption", "SCAN NOW"};
+        juce::Label scanNewCaption{"scanNewCaption", "SCAN NEW VSTi"};
+        juce::Label closeCaption{"closeCaption", "CLOSE"};
         juce::Label licenseStatusLabel{"licenseStatus", ""};
 
         class StringListModel : public juce::ListBoxModel {
