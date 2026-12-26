@@ -360,6 +360,7 @@ private:
     juce::TextButton jadeProgramTestBtn{"JADE PROGRAM TEST"};
     juce::ComboBox styleProgramModeSelector;
     juce::Label scanStatusLabel{"scanStatusLabel", ""};
+    juce::Label pluginLoadWaitLabel{"pluginLoadWaitLabel", ""};
     FiveOctaveKeyboard pianoKeyboard;
 
 

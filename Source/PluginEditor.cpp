@@ -3795,6 +3795,11 @@ setResizable(true, true);
     scanStatusLabel.setColour(juce::Label::textColourId, skinAccent());
     scanStatusLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(scanStatusLabel);
+    pluginLoadWaitLabel.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    pluginLoadWaitLabel.setColour(juce::Label::textColourId, juce::Colour(0xffff3b4e));
+    pluginLoadWaitLabel.setJustificationType(juce::Justification::centred);
+    pluginLoadWaitLabel.setText(" ", juce::dontSendNotification);
+    addAndMakeVisible(pluginLoadWaitLabel);
     arrangerMixerBtn.setVisible(false);
     soloSoundsBtn.setVisible(false);
     addAndMakeVisible(pianoKeyboard);
@@ -4974,6 +4979,16 @@ void GalaxyHunterOneEditor::timerCallback() {
     tempoSlider.setEnabled(!processor.dawSync.load());
     tempoUpButton.setEnabled(!processor.dawSync.load());
     tempoDownButton.setEnabled(!processor.dawSync.load());
+    bool anyPluginLoading = false;
+    for (int track = 0; track < 24; ++track) {
+        if (processor.isPluginLoadingForTrack(track)) {
+            anyPluginLoading = true;
+            break;
+        }
+    }
+    const juce::String loadWaitText = anyPluginLoading ? "LOAD VST WAIT" : juce::String();
+    if (pluginLoadWaitLabel.getText() != loadWaitText)
+        pluginLoadWaitLabel.setText(loadWaitText, juce::dontSendNotification);
     repaint();
     for (int i = 0; i < kStyleSectionCount; ++i)
         sectionButtons[i].getProperties().set("activeSection", static_cast<int>(processor.currentSection) == i);
@@ -5602,6 +5617,7 @@ void GalaxyHunterOneEditor::resized() {
     globalTransposeDownButton.setBounds(toScreen(860.0f, 22.0f, 38.0f, 42.0f));
     loadDrumsVstiBtn.setBounds(toScreen(952.0f, topY, 120.0f, topH));
     loadSelectedVstiBtn.setBounds(toScreen(1080.0f, topY, 140.0f, topH));
+    pluginLoadWaitLabel.setBounds(toScreen(952.0f, topY + topH + 1.0f, 268.0f, 15.0f));
     skinButton.setBounds(toScreen(1228.0f, topY, 100.0f, topH));
     showVstiStatusBtn.setBounds(toScreen(1336.0f, topY, 140.0f, topH));
     scanPluginsBtn.setVisible(false);
