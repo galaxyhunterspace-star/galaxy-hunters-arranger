@@ -386,29 +386,42 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     // Match the blue-violet used by the mixer volume-level LEDs.
     if (panorama && std::abs(slider.getValue()) > 0.005) {
         const float ledRadius = side * 0.465f;
-        const float zeroAngle = juce::MathConstants<float>::pi * 1.5f;
+        // Pan zero is explicitly anchored at twelve o'clock. The active LED
+        // grows from this fixed point toward the left or right endpoint.
+        const float zeroAngle = -juce::MathConstants<float>::halfPi;
         const float position = juce::jlimit(0.0f, 1.0f,
             static_cast<float>((slider.getValue() - slider.getMinimum())
                 / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
-        const float currentAngle = juce::MathConstants<float>::pi
-            + position * juce::MathConstants<float>::pi;
+        const float currentAngle = zeroAngle
+            + (position - 0.5f) * juce::MathConstants<float>::pi;
+        const auto panLedColour = juce::Colour(0xff1844ad);
         juce::Path activeArc;
         if (slider.getValue() > 0.0)
             activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
                                     zeroAngle, currentAngle, true);
-        else
+        else if (slider.getValue() < 0.0)
             activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
                                     currentAngle, zeroAngle, true);
-        const auto panLedColour = juce::Colour(0xff1844ad);
         g.setColour(panLedColour.withAlpha(0.96f));
-        g.strokePath(activeArc, juce::PathStrokeType(side * 0.075f,
-            juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (!activeArc.isEmpty())
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.075f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        // Keep a visible zero reference at twelve o'clock, even at centre.
+        const juce::Point<float> zeroPoint(
+            centre.x + std::cos(zeroAngle) * ledRadius,
+            centre.y + std::sin(zeroAngle) * ledRadius);
+        g.setColour(panLedColour.withAlpha(0.45f));
+        g.fillEllipse(zeroPoint.x - side * 0.035f, zeroPoint.y - side * 0.035f,
+                      side * 0.07f, side * 0.07f);
         const juce::Point<float> endpoint(
             centre.x + std::cos(currentAngle) * ledRadius,
             centre.y + std::sin(currentAngle) * ledRadius);
-        g.setColour(panLedColour);
-        g.fillEllipse(endpoint.x - side * 0.045f, endpoint.y - side * 0.045f,
-                      side * 0.09f, side * 0.09f);
+        if (std::abs(slider.getValue()) > 0.005) {
+            g.setColour(panLedColour);
+            g.fillEllipse(endpoint.x - side * 0.045f, endpoint.y - side * 0.045f,
+                          side * 0.09f, side * 0.09f);
+        }
     }
 
 }
@@ -4801,7 +4814,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 const auto caption = captions[row][col];
                 if (caption == nullptr || caption[0] == '\0') continue;
                 const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
-                const float y = firstY + static_cast<float>(row) * rowPitch - 10.0f;
+                const float y = firstY + static_cast<float>(row) * rowPitch - 4.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
                     juce::roundToInt(columnWidth), 8), juce::Justification::centred, 1);
             }
@@ -5393,5 +5406,13 @@ void GalaxyHunterOneEditor::resized() {
             highs[static_cast<size_t>(i)] = processor.soloLayerHigh[static_cast<size_t>(i)].load();
         }
         splitPointMarker.setLayerRanges(processor.splitPoint.load(), lows, highs);
+    }
+
+    // Keep every interactive control above decorative children and painted
+    // panel elements after all bounds and visibility changes are applied.
+    for (auto* child : getChildren()) {
+        if (dynamic_cast<juce::Button*>(child) != nullptr
+            || dynamic_cast<juce::Slider*>(child) != nullptr)
+            child->toFront(false);
     }
 }
