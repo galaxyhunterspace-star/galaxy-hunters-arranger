@@ -658,7 +658,7 @@ void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
     if (rowNumber < 0 || rowNumber >= items.size()) return;
     if (rowIsSelected) g.fillAll(skinAccent().withAlpha(0.22f));
     else if (rowNumber % 2 == 1) g.fillAll(themePalette().panelTop);
-    g.setColour(themePalette().primaryText);
+    g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(14.0f)));
     g.drawText(items[rowNumber], 10, 0, width - 20, height, juce::Justification::centredLeft, true);
 
@@ -834,7 +834,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
                                     juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
                juce::Justification::centredLeft);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
-    g.drawText("VST2 INSTRUMENT PATHS (.dll) - ACTIVE",
+    g.drawText("VST2 INSTRUMENT PATHS (.dll) | ACTIVE",
                juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(236.0f * scale),
                                     juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
                juce::Justification::centredLeft);
@@ -851,7 +851,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
 
     g.setColour(themePalette().mutedText);
     g.setFont(juce::Font(juce::FontOptions(11.0f * scale)));
-    g.drawText("0% = opaque   •   50% = maximum requested transparency",
+    g.drawText("0% = opaque - 50% = maximum requested transparency",
                juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(558.0f * scale),
                                     juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
                juce::Justification::centredLeft);
