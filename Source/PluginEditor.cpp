@@ -3079,10 +3079,8 @@ setResizable(true, true);
     addKeyListener(this);
     addMouseListener(this, true);
     setLookAndFeel(&paLookAndFeel);
-    skinButton.onClick = [this]() {
-        currentSkin = (currentSkin + 1) % 2;
-        applyTheme();
-    };
+    // This build uses the single supplied hardware skin; keep the skin switch hidden.
+    skinButton.setVisible(false);
     addAndMakeVisible(skinButton);
     for (auto* selector : { &startModeSelector, &chordModeSelector }) {
         selector->setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff111315));
@@ -4948,11 +4946,11 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     }};
 
     const float columnX = 80.0f;
-    const float columnWidth = 112.0f; // Wider section controls fit in the left control bay.
+    const float columnWidth = 90.0f; // Four columns fit fully inside the Arranger Status frame.
     const float columnGap = 1.0f;
     const float firstY = 185.0f;
-    const float tileHeight = 62.0f;
-    const float rowGap = 1.0f;
+    const float tileHeight = 50.0f;
+    const float rowGap = 2.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -5140,7 +5138,7 @@ void GalaxyHunterOneEditor::resized() {
         for (int tick = 0; tick < 3; ++tick) {
             auto& scaleLabel = panScaleLabels[i][static_cast<size_t>(tick)];
             scaleLabel.setVisible(true);
-            scaleLabel.setBounds(toScreen(panScaleX + tick * panScaleWidth, mixY + 247.0f,
+            scaleLabel.setBounds(toScreen(panScaleX + tick * panScaleWidth, mixY + 249.0f,
                                           panScaleWidth, 8.0f));
         }
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);

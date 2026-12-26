@@ -342,7 +342,7 @@ private:
     juce::TextButton scanPluginsBtn{"SCAN VSTi"};
     juce::TextButton vstOptionsBtn{"OPTIONS"};
     juce::TextButton skinButton{"SKIN: BLUE"};
-    int currentSkin = 1;
+    int currentSkin = 0;
     juce::TextButton loadSelectedVstiBtn{"LOAD VSTi INSTRUMENTS"};
     juce::TextButton globalTransposeUpButton{"▲"};
     juce::TextButton globalTransposeDownButton{"▼"};
