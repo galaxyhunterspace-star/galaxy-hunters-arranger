@@ -5177,7 +5177,7 @@ void GalaxyHunterOneEditor::resized() {
     loadStyBtn.setBounds(toScreen(300.0f, 88.0f, 72.0f, 16.0f));
     // SELECT STYLE and OPTIONS live inside the black ARRANGER STATUS display.
     // OPTIONS matches the 36 px height used by the Style Editor track buttons.
-    vstOptionsBtn.setBounds(toScreen(376.0f, 88.0f, 72.0f, 36.0f));
+    vstOptionsBtn.setBounds(toScreen(376.0f, 88.0f, 82.0f, 36.0f));
     // Global transpose label and its arrows share the same horizontal control row.
     const float topY = 18.0f, topH = 48.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
