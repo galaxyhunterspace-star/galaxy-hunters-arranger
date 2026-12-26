@@ -20,9 +20,9 @@ struct EditorPalette {
 };
 
 const EditorPalette& themePalette() {
-    // Skin 0: brushed-silver hardware, dark control wells and blue illumination.
+    // Skin 0: base brushed-silver hardware with the supplied shadowed controls and deep-blue illumination.
     static const EditorPalette silver{
-        juce::Colour(0xff16a8ff),
+        juce::Colour(0xff1844ad),
         juce::Colour(0xff9da0a3),
         juce::Colour(0xff9da0a3),
         juce::Colour(0xff9da0a3),
@@ -3599,9 +3599,9 @@ void GalaxyHunterOneEditor::applyTheme() {
     paLookAndFeel.setColour(juce::PopupMenu::textColourId, palette.primaryText);
     paLookAndFeel.setColour(juce::PopupMenu::backgroundColourId, palette.panelBottom);
 
-    skinButton.setButtonText(currentSkin == 0 ? "GRAY NEON" : "DARK NEON");
-    skinButton.setTooltip(currentSkin == 0 ? "Current skin: Gray Neon. Click to switch to Dark Neon."
-                                           : "Current skin: Dark Neon. Click to switch to Gray Neon.");
+    skinButton.setButtonText(currentSkin == 0 ? "GRAY" : "DARK NEON");
+    skinButton.setTooltip(currentSkin == 0 ? "Current skin: Gray. Click to switch to Dark Neon."
+                                           : "Current skin: Dark Neon. Click to switch to Gray.");
     for (auto* selector : { &startModeSelector, &chordModeSelector }) {
         selector->setColour(juce::ComboBox::backgroundColourId, palette.controlBottom);
         selector->setColour(juce::ComboBox::textColourId, palette.primaryText);
@@ -4807,7 +4807,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             juce::Colour(0xff020508), display.getX(), display.getBottom(), false);
         g.setGradientFill(glass);
         g.fillRoundedRectangle(display, 4.0f);
-        g.setColour(gArrangerSkin == 0 ? juce::Colour(0xff6a2525) : juce::Colour(0xff0a6b96));
+        g.setColour(gArrangerSkin == 0 ? skinAccent() : juce::Colour(0xff0a6b96));
         g.drawRoundedRectangle(display, 4.0f, 1.2f);
         g.setColour(juce::Colours::white.withAlpha(0.16f));
         g.drawLine(display.getX() + 3.0f, display.getY() + 1.2f,
@@ -4821,12 +4821,12 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
                 {x+1.5f,dy+6.75f,5.5f,1.5f}
             };
             for (int s = 0; s < 7; ++s) {
-                const auto activeSegment = gArrangerSkin == 0 ? juce::Colour(0xffff2929) : juce::Colour(0xff00c8ff);
+                const auto activeSegment = gArrangerSkin == 0 ? skinAccent() : juce::Colour(0xff00c8ff);
                 const auto inactiveSegment = gArrangerSkin == 0 ? juce::Colour(0xff351313) : juce::Colour(0xff08243a);
                 g.setColour(segments[digits[d]][s] ? activeSegment : inactiveSegment);
                 g.fillRoundedRectangle(segs[s], 1.5f);
                 if (segments[digits[d]][s]) {
-                    g.setColour((gArrangerSkin == 0 ? juce::Colour(0xffff5555) : juce::Colour(0xff20dfff)).withAlpha(0.28f));
+                    g.setColour((gArrangerSkin == 0 ? skinAccent().brighter(0.35f) : juce::Colour(0xff20dfff)).withAlpha(0.28f));
                     g.drawRoundedRectangle(segs[s].expanded(1.0f), 2.0f, 1.0f);
                 }
             }
@@ -4841,7 +4841,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             if (up) { p.startNewSubPath(r.getCentreX(), r.getY()); p.lineTo(r.getRight(), r.getBottom()); p.lineTo(r.getX(), r.getBottom()); }
             else { p.startNewSubPath(r.getX(), r.getY()); p.lineTo(r.getRight(), r.getY()); p.lineTo(r.getCentreX(), r.getBottom()); }
             p.closeSubPath();
-            g.setColour(gArrangerSkin == 0 ? juce::Colour(0xffff3030) : juce::Colour(0xff00c8ff)); g.fillPath(p);
+            g.setColour(gArrangerSkin == 0 ? skinAccent() : juce::Colour(0xff00c8ff)); g.fillPath(p);
         };
         triangle({429.0f, 403.0f, 7.0f, 4.5f}, true);
         triangle({429.0f, 418.0f, 7.0f, 4.5f}, false);
