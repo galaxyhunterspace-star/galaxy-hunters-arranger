@@ -465,6 +465,12 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     g.restoreState();
 }
 
+int Pa1000LookAndFeel::getSliderThumbRadius(juce::Slider& slider) {
+    const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
+        || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
+    return volumeFader ? 1 : juce::LookAndFeel_V4::getSliderThumbRadius(slider);
+}
+
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
                                       const juce::Slider::SliderStyle style, juce::Slider& slider) {
@@ -502,11 +508,9 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     const float top = volumeFader ? static_cast<float>(y + 1) : static_cast<float>(y + 4);
     const float bottom = volumeFader ? static_cast<float>(y + height - 1)
                                      : static_cast<float>(y + height - 4);
-    // Keep the fader's full 0-100% value range inside the visible guide rail.
-    // The five-percent inset at both ends is shared with the separately painted cap.
-    const float travelInset = volumeFader ? (bottom - top) * 0.05f : 0.0f;
-    const float travelTop = top + travelInset;
-    const float travelBottom = bottom - travelInset;
+    // Volume uses the exact visible rail endpoints for both mouse mapping and drawing.
+    const float travelTop = top;
+    const float travelBottom = bottom;
     // Mixer fader guide: a single narrow black rail with fine calibration ticks.
     g.setColour(juce::Colour(0xff34383c));
     g.drawLine(cx, travelTop, cx, travelBottom, 1.8f);
@@ -515,8 +519,9 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
         constexpr int tickCount = 25;
         for (int tick = 0; tick <= tickCount; ++tick) {
             const float ty = travelTop + (travelBottom - travelTop) * static_cast<float>(tick) / tickCount;
-            const float tickW = (tick % 4 == 0) ? 5.0f : 3.0f;
-            g.drawLine(cx - 8.0f - tickW, ty, cx - 8.0f, ty, 0.8f);
+            const bool midpoint = tick == tickCount / 2;
+            const float tickW = midpoint ? 7.0f : ((tick % 4 == 0) ? 5.0f : 3.0f);
+            g.drawLine(cx - 8.0f - tickW, ty, cx - 8.0f, ty, midpoint ? 1.4f : 0.8f);
         }
     }
 
@@ -5361,8 +5366,8 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             const float capW = juce::jmin(width * 0.82f, 76.0f);
             const float capH = juce::jmin(height * 0.40f, capW * capAspect);
             const float proportion = static_cast<float>(const_cast<juce::Slider&>(slider).valueToProportionOfLength(slider.getValue()));
-            const float railTop = y + 1.0f + (height - 2.0f) * 0.05f;
-            const float railBottom = y + height - 1.0f - (height - 2.0f) * 0.05f;
+            const float railTop = y + 1.0f;
+            const float railBottom = y + height - 1.0f;
             const float thumbY = railBottom - proportion * (railBottom - railTop);
             g.drawImageWithin(volumeCap,
                 juce::roundToInt(x + (width - capW) * 0.5f),
