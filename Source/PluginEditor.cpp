@@ -4682,7 +4682,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         for (size_t row = 0; row < captions.size(); ++row) {
             for (size_t col = 0; col < captions[row].size(); ++col) {
                 const auto caption = captions[row][col];
-                if (caption == nullptr || caption[0] == '\\0') continue;
+                if (caption == nullptr || caption[0] == '\0') continue;
                 const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
                 const float y = firstY + static_cast<float>(row) * rowPitch - 11.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
@@ -5018,7 +5018,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
         }
     }
 
-    // Five controls form the final row, aligned under the four matrix columns.
+    // Four action controls form the final row, aligned under the four matrix columns.
     const float actionY = firstY + 4.0f * rowPitch;
     for (size_t col = 0; col < actionButtons.size(); ++col) {
         auto* button = actionButtons[col];
