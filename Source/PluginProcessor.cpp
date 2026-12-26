@@ -214,6 +214,12 @@ void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
     ScanThreadWindowWatchdog scanWindowWatchdog(GetCurrentThreadId());
 #endif
 
+    // A scanner-owned format manager keeps discovery isolated from the live
+    // manager used by createPluginInstance() on the plugin-loading worker.
+    juce::AudioPluginFormatManager scanFormatManager;
+    scanFormatManager.addDefaultFormats();
+    juce::CriticalSection scanFormatLock;
+
     juce::KnownPluginList discoveredInstruments;
     int inspectedModules = 0;
     int acceptedInstruments = 0;
@@ -267,8 +273,8 @@ void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
 
         juce::FileSearchPath searchPaths;
         if (auto* vst3Format = [&]() -> juce::AudioPluginFormat* {
-                for (int i = 0; i < pluginFormatManager.getNumFormats(); ++i) {
-                    auto* format = pluginFormatManager.getFormat(i);
+                for (int i = 0; i < scanFormatManager.getNumFormats(); ++i) {
+                    auto* format = scanFormatManager.getFormat(i);
                     if (format != nullptr && format->getName().containsIgnoreCase("VST3"))
                         return format;
                 }
@@ -335,11 +341,11 @@ void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
                     int sehCode = 0;
 #if JUCE_WINDOWS
                     const UINT prevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-                    sehCode = safeFindVst3TypesSEH(vst3Format, candidate, descriptions, pluginLoadLock);
+                    sehCode = safeFindVst3TypesSEH(vst3Format, candidate, descriptions, scanFormatLock);
                     SetErrorMode(prevErrorMode);
 #else
                     {
-                        const juce::ScopedLock formatLock(pluginLoadLock);
+                        const juce::ScopedLock formatLock(scanFormatLock);
                         vst3Format->findAllTypesForFile(descriptions, candidate);
                     }
 #endif
@@ -379,8 +385,8 @@ void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
         // 2. Skanowanie VST2 (.dll); pomiń tę fazę, jeśli użytkownik zatrzymał skanowanie VST3.
         if (scanFailureDetails.isEmpty() && !(stopPluginScanRequested.load() || shuttingDown.load())) if (auto* vst2Format = [&]() -> juce::AudioPluginFormat* {
-                for (int i = 0; i < pluginFormatManager.getNumFormats(); ++i) {
-                    auto* format = pluginFormatManager.getFormat(i);
+                for (int i = 0; i < scanFormatManager.getNumFormats(); ++i) {
+                    auto* format = scanFormatManager.getFormat(i);
                     if (format != nullptr
                         && format->getName().equalsIgnoreCase("VST"))
                         return format;
@@ -416,11 +422,11 @@ void GalaxyHunterOneProcessor::scanDefaultVst3Plugins(bool onlyNew) {
                     int sehCode = 0;
 #if JUCE_WINDOWS
                     const UINT prevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-                    sehCode = safeFindVst2TypesSEH(vst2Format, candidate, descriptions, pluginLoadLock);
+                    sehCode = safeFindVst2TypesSEH(vst2Format, candidate, descriptions, scanFormatLock);
                     SetErrorMode(prevErrorMode);
 #else
                     {
-                        const juce::ScopedLock formatLock(pluginLoadLock);
+                        const juce::ScopedLock formatLock(scanFormatLock);
                         vst2Format->findAllTypesForFile(descriptions, candidate);
                     }
 #endif
