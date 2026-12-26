@@ -262,7 +262,7 @@ const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcep
 
 juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton& button, int buttonHeight) {
     if (static_cast<bool>(button.getProperties()["largeOptionsText"])) {
-        const float fontHeight = juce::jlimit(14.0f, 21.0f, static_cast<float>(buttonHeight) * 0.72f);
+        const float fontHeight = juce::jlimit(11.0f, 14.0f, static_cast<float>(buttonHeight) * 0.34f);
         return juce::Font(juce::FontOptions(fontHeight).withStyle("Bold"));
     }
     const float fontHeight = juce::jlimit(7.0f, 10.5f, static_cast<float>(buttonHeight) * 0.36f);
@@ -556,7 +556,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         if (!button.isEnabled()) textColour = textColour.withMultipliedAlpha(0.5f);
         g.setColour(textColour);
         g.setFont(juce::Font(juce::FontOptions(
-            juce::jlimit(14.0f, 17.0f, static_cast<float>(button.getHeight()) * 0.28f)).withStyle("Bold")));
+            juce::jlimit(11.0f, 13.5f, static_cast<float>(button.getHeight()) * 0.30f)).withStyle("Bold")));
         g.drawFittedText(text, button.getLocalBounds().reduced(6, 2), juce::Justification::centred, 1);
         return;
     }
@@ -628,8 +628,8 @@ void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
     if (rowIsSelected) g.fillAll(skinAccent().withAlpha(0.22f));
     else if (rowNumber % 2 == 1) g.fillAll(themePalette().panelTop);
     g.setColour(themePalette().primaryText);
-    g.setFont(juce::Font(juce::FontOptions(24.0f)));
-    g.drawText(items[rowNumber], 16, 0, width - 32, height, juce::Justification::centredLeft, true);
+    g.setFont(juce::Font(juce::FontOptions(14.0f)));
+    g.drawText(items[rowNumber], 10, 0, width - 20, height, juce::Justification::centredLeft, true);
 
 }
 
@@ -685,11 +685,11 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     GalaxyHunterOneProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested)
     : processor(proc), ownerWindow(owner), scanCallback(std::move(onScanRequested))
 {
-    setSize(1240, 1140);
+    setSize(1240, 800);
     vst3ListBox.setModel(&vst3Model);
     vst2ListBox.setModel(&vst2Model);
-    vst3ListBox.setRowHeight(44);
-    vst2ListBox.setRowHeight(44);
+    vst3ListBox.setRowHeight(30);
+    vst2ListBox.setRowHeight(30);
     addAndMakeVisible(addVst3Btn); addAndMakeVisible(removeVst3Btn); addAndMakeVisible(vst3ListBox);
     addAndMakeVisible(addVst2Btn); addAndMakeVisible(removeVst2Btn); addAndMakeVisible(vst2ListBox);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
@@ -706,11 +706,11 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
     addAndMakeVisible(rememberPluginsBtn);
     transparencyLabel.setColour(juce::Label::textColourId, juce::Colour(0xffcbd5e1));
-    transparencyLabel.setFont(juce::Font(juce::FontOptions(22.0f).withStyle("Bold")));
+    transparencyLabel.setFont(juce::Font(juce::FontOptions(16.0f).withStyle("Bold")));
     addAndMakeVisible(transparencyLabel);
     transparencySlider.setName("OPTIONS_TRANSPARENCY");
     transparencySlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 104, 44);
+    transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 72, 28);
     transparencySlider.setRange(0.0, 50.0, 1.0);
     transparencySlider.setValue(processor.windowTransparencyPercent.load(), juce::dontSendNotification);
     transparencySlider.setTextValueSuffix(" %");
@@ -719,16 +719,16 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addAndMakeVisible(transparencySlider);
 
     licenseTitle.setColour(juce::Label::textColourId, skinAccent());
-    licenseTitle.setFont(juce::Font(juce::FontOptions(24.0f).withStyle("Bold")));
+    licenseTitle.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
     addAndMakeVisible(licenseTitle);
     licenseCodeInput.setTextToShowWhenEmpty("Enter your Galaxy Hunter code", themePalette().mutedText);
     licenseCodeInput.setInputRestrictions(24, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
-    licenseCodeInput.setFont(juce::Font(juce::FontOptions(20.0f)));
+    licenseCodeInput.setFont(juce::Font(juce::FontOptions(15.0f)));
     addAndMakeVisible(licenseCodeInput);
     addAndMakeVisible(activateLicenseBtn);
     licenseStatusLabel.setColour(juce::Label::textColourId, processor.isLicenseValid() ? juce::Colour(0xff55dd88) : juce::Colour(0xffff6666));
     licenseStatusLabel.setText(processor.getLicenseStatus(), juce::dontSendNotification);
-    licenseStatusLabel.setFont(juce::Font(juce::FontOptions(20.0f).withStyle("Bold")));
+    licenseStatusLabel.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
     addAndMakeVisible(licenseStatusLabel);
     activateLicenseBtn.onClick = [this]() {
         const bool ok = processor.activateLicense(licenseCodeInput.getText());
@@ -774,38 +774,95 @@ void VstPathsOptionsWindow::ContentComponent::addFolder(bool forVst3) {
 
 void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.fillAll(themePalette().panelBottom);
-    g.addTransform(juce::AffineTransform::scale(2.0f));
+
+    const float scale = juce::jmin(static_cast<float>(getWidth()) / 1240.0f,
+                                   static_cast<float>(getHeight()) / 800.0f);
+    const float margin = 28.0f * scale;
+    const float listY1 = 44.0f * scale;
+    const float listY2 = 254.0f * scale;
+    const float listHeight = 112.0f * scale;
+    const float listWidth = static_cast<float>(getWidth()) - margin * 2.0f;
+
     g.setColour(skinAccent());
-    g.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
-    g.drawText("VST3 INSTRUMENT PATHS (.vst3)", 16, 12, 580, 20, juce::Justification::left);
+    g.setFont(juce::Font(juce::FontOptions(14.0f * scale).withStyle("Bold")));
+    g.drawText("VST3 INSTRUMENT PATHS (.vst3)",
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(14.0f * scale),
+                                    juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
+               juce::Justification::centredLeft);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
-    g.drawText("VST2 INSTRUMENT PATHS (.dll) - ACTIVE", 16, 198, 580, 20, juce::Justification::left);
+    g.drawText("VST2 INSTRUMENT PATHS (.dll) - ACTIVE",
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(224.0f * scale),
+                                    juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
+               juce::Justification::centredLeft);
 #else
-    g.drawText("VST2 DLL (requires SDKs/VST2_SDK)", 16, 198, 580, 20, juce::Justification::left);
+    g.drawText("VST2 DLL (requires SDKs/VST2_SDK)",
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(224.0f * scale),
+                                    juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
+               juce::Justification::centredLeft);
 #endif
+
     g.setColour(themePalette().panelEdge);
-    g.drawRect(16, 36, 588, 120);
-    g.drawRect(16, 222, 588, 120);
+    g.drawRoundedRectangle(juce::Rectangle<float>(margin, listY1, listWidth, listHeight), 5.0f * scale, 1.0f);
+    g.drawRoundedRectangle(juce::Rectangle<float>(margin, listY2, listWidth, listHeight), 5.0f * scale, 1.0f);
+
     g.setColour(themePalette().mutedText);
-    g.setFont(juce::Font(juce::FontOptions(11.0f)));
-    g.drawText("0% = opaque   •   50% = maximum requested transparency", 16, 412, 588, 18, juce::Justification::left);
-    g.setColour(themePalette().panelEdge);
-    g.drawLine(16.0f, 448.0f, 604.0f, 448.0f, 1.0f);
+    g.setFont(juce::Font(juce::FontOptions(11.0f * scale)));
+    g.drawText("0% = opaque   •   50% = maximum requested transparency",
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(490.0f * scale),
+                                    juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
+               juce::Justification::centredLeft);
 }
 
 void VstPathsOptionsWindow::ContentComponent::resized() {
-    addVst3Btn.setBounds(32, 324, 390, 52); removeVst3Btn.setBounds(436, 324, 390, 52); vst3ListBox.setBounds(34, 74, 1172, 236);
-    addVst2Btn.setBounds(32, 696, 430, 52); removeVst2Btn.setBounds(476, 696, 390, 52); vst2ListBox.setBounds(34, 446, 1172, 236);
-    rememberPluginsBtn.setBounds(32, 764, 660, 52);
-    transparencyLabel.setBounds(32, 836, 360, 48);
-    transparencySlider.setBounds(396, 832, 812, 56);
-    licenseTitle.setBounds(32, 904, 380, 44);
-    licenseCodeInput.setBounds(32, 952, 780, 56);
-    activateLicenseBtn.setBounds(828, 952, 380, 56);
-    licenseStatusLabel.setBounds(32, 1012, 1176, 40);
-    scanNowBtn.setBounds(440, 1060, 240, 60);
-    scanNewBtn.setBounds(696, 1060, 300, 60);
-    closeBtn.setBounds(1012, 1060, 196, 60);
+    const float scale = juce::jmin(static_cast<float>(getWidth()) / 1240.0f,
+                                   static_cast<float>(getHeight()) / 800.0f);
+    const int margin = juce::roundToInt(28.0f * scale);
+    const int gap = juce::roundToInt(14.0f * scale);
+    const int innerWidth = juce::jmax(1, getWidth() - margin * 2);
+    const auto bounds = [scale](float x, float y, float w, float h) {
+        return juce::Rectangle<int>(juce::roundToInt(x * scale), juce::roundToInt(y * scale),
+                                    juce::roundToInt(w * scale), juce::roundToInt(h * scale));
+    };
+
+    const int halfWidth = (innerWidth - gap) / 2;
+    const int rightWidth = innerWidth - halfWidth - gap;
+    const int pathListHeight = juce::roundToInt(112.0f * scale);
+    const int pathButtonHeight = juce::roundToInt(40.0f * scale);
+
+    vst3ListBox.setBounds(margin, juce::roundToInt(44.0f * scale), innerWidth, pathListHeight);
+    addVst3Btn.setBounds(margin, juce::roundToInt(166.0f * scale), halfWidth, pathButtonHeight);
+    removeVst3Btn.setBounds(margin + halfWidth + gap, juce::roundToInt(166.0f * scale), rightWidth, pathButtonHeight);
+
+    vst2ListBox.setBounds(margin, juce::roundToInt(254.0f * scale), innerWidth, pathListHeight);
+    addVst2Btn.setBounds(margin, juce::roundToInt(376.0f * scale), halfWidth, pathButtonHeight);
+    removeVst2Btn.setBounds(margin + halfWidth + gap, juce::roundToInt(376.0f * scale), rightWidth, pathButtonHeight);
+
+    rememberPluginsBtn.setBounds(bounds(28.0f, 434.0f, static_cast<float>(innerWidth) / scale, 40.0f));
+    transparencyLabel.setBounds(margin, juce::roundToInt(490.0f * scale),
+                                juce::roundToInt(250.0f * scale), juce::roundToInt(40.0f * scale));
+    transparencySlider.setBounds(margin + juce::roundToInt(264.0f * scale),
+                                 juce::roundToInt(490.0f * scale),
+                                 juce::jmax(100, innerWidth - juce::roundToInt(264.0f * scale)),
+                                 juce::roundToInt(40.0f * scale));
+
+    licenseTitle.setBounds(bounds(28.0f, 546.0f, static_cast<float>(innerWidth) / scale, 26.0f));
+    const int activateWidth = juce::roundToInt(180.0f * scale);
+    licenseCodeInput.setBounds(margin, juce::roundToInt(578.0f * scale),
+                               juce::jmax(120, innerWidth - activateWidth - gap),
+                               juce::roundToInt(42.0f * scale));
+    activateLicenseBtn.setBounds(getWidth() - margin - activateWidth,
+                                 juce::roundToInt(578.0f * scale), activateWidth,
+                                 juce::roundToInt(42.0f * scale));
+    licenseStatusLabel.setBounds(margin, juce::roundToInt(628.0f * scale),
+                                 innerWidth, juce::roundToInt(26.0f * scale));
+
+    const int bottomY = juce::roundToInt(690.0f * scale);
+    const int bottomHeight = juce::roundToInt(46.0f * scale);
+    const int thirdWidth = (innerWidth - gap * 2) / 3;
+    const int lastWidth = innerWidth - thirdWidth * 2 - gap * 2;
+    scanNowBtn.setBounds(margin, bottomY, thirdWidth, bottomHeight);
+    scanNewBtn.setBounds(margin + thirdWidth + gap, bottomY, thirdWidth, bottomHeight);
+    closeBtn.setBounds(margin + (thirdWidth + gap) * 2, bottomY, lastWidth, bottomHeight);
 }
 
 void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
@@ -840,7 +897,7 @@ void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, b
 juce::Font Pa1000LookAndFeel::getLabelFont(juce::Label& label) {
     if (auto* parent = label.getParentComponent(); parent != nullptr
         && parent->getName() == "OPTIONS_TRANSPARENCY")
-        return juce::Font(juce::FontOptions(30.0f));
+        return juce::Font(juce::FontOptions(16.0f));
     return juce::LookAndFeel_V4::getLabelFont(label);
 }
 
@@ -946,7 +1003,8 @@ VstPathsOptionsWindow::VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc,
     content = std::make_unique<ContentComponent>(proc, *this, std::move(onScanRequested));
     setContentNonOwned(content.get(), true);
     setResizable(true, true);
-    centreWithSize(1240, 1140);
+    setResizeLimits(900, 760, 1800, 1200);
+    centreWithSize(1240, 840);
     setVisible(true);
 }
 void VstPathsOptionsWindow::closeButtonPressed() { setVisible(false); }
