@@ -1221,7 +1221,7 @@ void GalaxyHunterOneProcessor::handleVirtualKeyNote(int midiNote, bool isDown) {
         if (isDown) { leftHandStartRequest.store(true); heldLeftHandNotes.insert(midiNote); }
         else heldLeftHandNotes.erase(midiNote);
         chordUpdatePending = true;
-        chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.030));
+        chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * juce::jlimit(5, 100, leftHandReactionMs.load()) / 1000.0));
         return;
     }
     if (isDown) {
@@ -1962,7 +1962,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
     midiMessages.addEvents(midiShortcutPassThrough, 0, numSamples, 0);
 
     // Commit a chord only after the complete left-hand note set has remained
-    // unchanged for 30 ms. The state lock also serializes virtual-key and MIDI input.
+    // unchanged for the configured reaction time. The state lock also serializes virtual-key and MIDI input.
     bool confirmedLeftHandRelease = false;
     bool confirmedChordChanged = false;
     std::set<int> confirmedChordNotes;
@@ -2158,7 +2158,7 @@ void GalaxyHunterOneProcessor::processBlock(juce::AudioBuffer<float>& buffer, ju
         }
         if (chordChanged) {
             chordUpdatePending = true;
-            chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * 0.030));
+            chordDebounceSamplesRemaining = juce::jmax(1, juce::roundToInt(currentSampleRate * juce::jlimit(5, 100, leftHandReactionMs.load()) / 1000.0));
             // A new or changing chord invalidates a release decision from an earlier block.
             confirmedLeftHandRelease = false;
         }
@@ -2762,10 +2762,11 @@ juce::AudioProcessorEditor* GalaxyHunterOneProcessor::createEditor() {
 
 void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) {
     juce::XmlElement state("UniversalArrangerState");
-    state.setAttribute("stateVersion", 5);
+    state.setAttribute("stateVersion", 6);
     state.setAttribute("styleTimeSigNum", juce::jlimit(1, 16, styleParser.timeSigNum));
     state.setAttribute("styleTimeSigDen", juce::jlimit(1, 16, styleParser.timeSigDen));
     state.setAttribute("tempo", tempoBPM.load());
+    state.setAttribute("leftHandReactionMs", juce::jlimit(5, 100, leftHandReactionMs.load()));
     state.setAttribute("arrangerStartMode", arrangerStartMode.load());
     {
         const juce::ScopedLock shortcutLock(keyboardShortcutStateLock);
@@ -2911,6 +2912,7 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     liveInputTrack.store(state->getIntAttribute("liveInputTrack", 0));
     autoFillIn.store(state->getIntAttribute("autoFillIn", 1) != 0);
     dawSync.store(state->getIntAttribute("dawSync", 0) != 0);
+    leftHandReactionMs.store(juce::jlimit(5, 100, state->getIntAttribute("leftHandReactionMs", 15)));
     preferredMainVariation.store(juce::jlimit(static_cast<int>(SectionType::MainA), static_cast<int>(SectionType::MainD), state->getIntAttribute("preferredMainVariation", static_cast<int>(SectionType::MainA))));
     masterTranspose.store(juce::jlimit(-12, 12, state->getIntAttribute("masterTranspose", 0)));
     pitchBendValue.store(juce::jlimit(0, 16383, state->getIntAttribute("pitchBendValue", 8192)));
