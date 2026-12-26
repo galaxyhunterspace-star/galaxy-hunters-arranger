@@ -58,7 +58,6 @@ private:
     juce::Image buttonWithShadowImage;
     juce::Image knobWithShadowImage;
     juce::Image panoramaKnobImage;
-    juce::Image panoramaKnobShadowImage;
     juce::Image faderWithShadowImage;
     juce::Image pitchBenderWithShadowImage;
     juce::Image modulationWithShadowImage;

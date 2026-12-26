@@ -202,7 +202,6 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
       panoramaKnobImage(decodeEmbeddedPng(BinaryData::gemini_knob_png, BinaryData::gemini_knob_pngSize)),
-      panoramaKnobShadowImage(decodeEmbeddedPng(BinaryData::gemini_knob_shadow_png, BinaryData::gemini_knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
       modulationWithShadowImage(decodeEmbeddedPng(BinaryData::modulation_with_shadow_png, BinaryData::modulation_with_shadow_pngSize)),
@@ -232,7 +231,6 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     buttonWithShadowImage = {};
     knobWithShadowImage = {};
     panoramaKnobImage = {};
-    panoramaKnobShadowImage = {};
     faderWithShadowImage = {};
     pitchBenderWithShadowImage = {};
     modulationWithShadowImage = {};
@@ -414,18 +412,27 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         g.fillEllipse(zeroPoint.x - side * 0.03f, zeroPoint.y - side * 0.03f,
                       side * 0.06f, side * 0.06f);
 
-        // Layer order: the dynamic pan ring is already drawn at the bottom.
-        // Add the fixed shadow next, then place the rotating Gemini knob above it.
+        // Layer order: the dynamic pan ring is at the bottom, followed by a
+        // procedurally drawn fixed shadow falling straight down (six o'clock).
         const float knobSide = side * 0.92f;
         const juce::Rectangle<float> knobBounds(
             centre.x - knobSide * 0.5f, centre.y - knobSide * 0.5f,
             knobSide, knobSide);
 
-        // The shadow stays fixed and shares the exact centre and bounds of the knob.
-        // Reset inherited component opacity while preserving the PNG's own alpha.
-        if (panoramaKnobShadowImage.isValid()) {
-            g.setOpacity(1.0f);
-            g.drawImage(panoramaKnobShadowImage, knobBounds, juce::RectanglePlacement::centred);
+        // Build a soft, directional cast shadow from translucent ellipses.
+        // Its upper half sits behind the knob; the lower edge remains visible.
+        g.setOpacity(1.0f);
+        for (int layer = 18; layer >= 0; --layer) {
+            const float t = static_cast<float>(layer) / 18.0f;
+            const float shadowWidth = knobSide * (0.62f + 0.34f * t);
+            const float shadowHeight = knobSide * (0.10f + 0.15f * t);
+            const float shadowX = centre.x;
+            const float shadowY = centre.y + knobSide * (0.43f + 0.055f * t);
+            const float alpha = 0.006f + 0.018f * (1.0f - t);
+            g.setColour(juce::Colours::black.withAlpha(alpha));
+            g.fillEllipse(shadowX - shadowWidth * 0.5f,
+                          shadowY - shadowHeight * 0.5f,
+                          shadowWidth, shadowHeight);
         }
 
         // The knob is the topmost layer; only this artwork rotates with the pan value.
