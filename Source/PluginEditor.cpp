@@ -541,7 +541,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         if (!button.isEnabled()) textColour = textColour.withMultipliedAlpha(0.5f);
         g.setColour(textColour);
         g.setFont(juce::Font(juce::FontOptions(
-            juce::jlimit(14.0f, 21.0f, static_cast<float>(button.getHeight()) * 0.36f)).withStyle("Bold")));
+            juce::jlimit(14.0f, 17.0f, static_cast<float>(button.getHeight()) * 0.28f)).withStyle("Bold")));
         g.drawFittedText(text, button.getLocalBounds().reduced(6, 2), juce::Justification::centred, 1);
         return;
     }
@@ -602,7 +602,8 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
     juce::ignoreUnused(shouldDrawButtonAsHighlighted);
     const auto text = button.getButtonText();
     g.setColour(juce::Colour(0xff050505));
-    g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
+    const bool largeOptionsToggle = static_cast<bool>(button.getProperties()["largeOptionsText"]);
+    g.setFont(juce::Font(juce::FontOptions(largeOptionsToggle ? 14.0f : 7.0f).withStyle("Bold")));
     g.drawFittedText(text, button.getLocalBounds(), juce::Justification::centred, 1);
 }
 
@@ -685,6 +686,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     for (auto* largeButton : { &addVst3Btn, &removeVst3Btn, &addVst2Btn, &removeVst2Btn,
                                &scanNowBtn, &scanNewBtn, &closeBtn, &activateLicenseBtn })
         largeButton->getProperties()["largeOptionsText"] = true;
+    rememberPluginsBtn.getProperties()["largeOptionsText"] = true;
     rememberPluginsBtn.setFont(juce::Font(juce::FontOptions(22.0f).withStyle("Bold")));
     rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
     rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
@@ -692,6 +694,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     transparencyLabel.setColour(juce::Label::textColourId, juce::Colour(0xffcbd5e1));
     transparencyLabel.setFont(juce::Font(juce::FontOptions(22.0f).withStyle("Bold")));
     addAndMakeVisible(transparencyLabel);
+    transparencySlider.setName("OPTIONS_TRANSPARENCY");
     transparencySlider.setSliderStyle(juce::Slider::LinearHorizontal);
     transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 104, 44);
     transparencySlider.setRange(0.0, 50.0, 1.0);
@@ -818,6 +821,13 @@ void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, b
     g.strokePath(arrow, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved,
                                              juce::PathStrokeType::rounded));
     juce::ignoreUnused(comboBox);
+}
+
+juce::Font Pa1000LookAndFeel::getLabelFont(juce::Label& label) {
+    if (auto* parent = label.getParentComponent(); parent != nullptr
+        && parent->getName() == "OPTIONS_TRANSPARENCY")
+        return juce::Font(juce::FontOptions(30.0f));
+    return juce::LookAndFeel_V4::getLabelFont(label);
 }
 
 juce::Font Pa1000LookAndFeel::getComboBoxFont(juce::ComboBox& comboBox) {
