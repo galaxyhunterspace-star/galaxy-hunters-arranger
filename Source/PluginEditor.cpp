@@ -4598,7 +4598,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     
 
     // SCREEN 1 (Display only: Style / Part / Variation matrix, expanded to fill left side cleanly)
-    const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 430.0f);
+    const juce::Rectangle<float> scr1(68.0f, 4.0f, 390.0f, 430.0f);
     juce::ColourGradient displayWell(palette.panelTop, scr1.getX(), scr1.getY(),
                                      palette.panelBottom, scr1.getRight(), scr1.getBottom(), false);
     g.setGradientFill(displayWell);
@@ -4661,37 +4661,33 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("SELECT STYLE", 300, 150, 84, 18, juce::Justification::centredRight);
+    g.drawText("SELECT STYLE", 300, 408, 84, 18, juce::Justification::centredRight);
 
-    // Section and action captions sit above the square hardware buttons, never inside them.
+    // Captions follow the five-row matrix: Intro / Main / Fill / Ending / Actions.
     {
-        const std::array<std::array<const char*, 4>, 4> sectionCaptions{{
-            {{"INTRO A", "MAIN A", "FILL A", "ENDING 1"}},
-            {{"INTRO B", "MAIN B", "FILL B", "ENDING 2"}},
-            {{"INTRO C", "MAIN C", "FILL C", "ENDING 3"}},
-            {{"MAIN D", "FILL D", "D BREAK", ""}}
+        const std::array<std::array<const char*, 4>, 5> captions{{
+            {{"INTRO A", "INTRO B", "INTRO C", ""}},
+            {{"MAIN A", "MAIN B", "MAIN C", "MAIN D"}},
+            {{"FILL A", "FILL B", "FILL C", "FILL D"}},
+            {{"ENDING 1", "ENDING 2", "ENDING 3", "BREAK"}},
+            {{"START/STOP", "MIDI PANIC", "CHORD MODE", "START MODE"}}
         }};
-        const std::array<const char*, 4> actionCaptions{{"START/STOP", "MIDI PANIC", "CHORD MODE", "START MODE"}};
         const float columnX = 99.0f;
         const float columnWidth = 52.0f;
         const float columnGap = 16.0f;
-        const float firstY = 180.0f;
-        const float tilePitch = 65.0f;
+        const float firstY = 118.0f;
+        const float rowPitch = 58.0f;
         g.setColour(juce::Colour(0xff303438));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-        for (size_t col = 0; col < sectionCaptions.size(); ++col) {
-            const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
-            for (size_t row = 0; row < sectionCaptions[col].size(); ++row) {
-                const auto caption = sectionCaptions[col][row];
-                if (caption == nullptr || caption[0] == '\0') continue;
-                const float y = firstY + static_cast<float>(row) * tilePitch - 11.0f;
+        for (size_t row = 0; row < captions.size(); ++row) {
+            for (size_t col = 0; col < captions[row].size(); ++col) {
+                const auto caption = captions[row][col];
+                if (caption == nullptr || caption[0] == '\\0') continue;
+                const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
+                const float y = firstY + static_cast<float>(row) * rowPitch - 11.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
                     juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
             }
-            const int sectionCount = col == 3 ? 3 : 4;
-            const float actionY = firstY + static_cast<float>(sectionCount) * tilePitch - 11.0f;
-            g.drawFittedText(actionCaptions[col], juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(actionY),
-                juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
         }
     }
 
@@ -4766,7 +4762,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const float colW = trackAreaWidth / static_cast<float>(juce::jmax(1, slotCount));
         const float arrangerWidth = colW * static_cast<float>(arrangerCount);
         const int labelX = static_cast<int>(scr2.getX());
-        const int labelW = 94;
+        const int labelW = 84;
         auto drawParameterTag = [&](const juce::String& caption, int y, int h = 16) {
             const juce::Rectangle<int> tag(labelX, y, labelW, h);
             g.setColour(juce::Colour(0xff34383c));
@@ -4974,45 +4970,37 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
             visibleSectionTypes[static_cast<size_t>(visibleSectionCount++)] = section;
     }
 
-    // Four vertical control columns. Each column keeps its section buttons and
-    // its transport/mode button on the same vertical axis.
-    struct ColumnLayout {
-        std::array<SectionType, 4> sections;
-        std::array<const char*, 4> captions;
-        int count;
-        juce::TextButton* actionButton;
-    };
-    const std::array<ColumnLayout, 4> columns{{
-        {{{SectionType::Intro1, SectionType::MainA, SectionType::FillA, SectionType::Outro1}},
-         {{"INTRO A", "MAIN A", "FILL A", "ENDING 1"}}, 4, &startStopBtn},
-        {{{SectionType::Intro2, SectionType::MainB, SectionType::FillB, SectionType::Outro2}},
-         {{"INTRO B", "MAIN B", "FILL B", "ENDING 2"}}, 4, &panicBtn},
-        {{{SectionType::Intro3, SectionType::MainC, SectionType::FillC, SectionType::Outro3}},
-         {{"INTRO C", "MAIN C", "FILL C", "ENDING 3"}}, 4, &chordModeButton},
-        {{{SectionType::MainD, SectionType::FillD, SectionType::Break, SectionType::Break}},
-         {{"MAIN D", "FILL D", "D BREAK", ""}}, 3, &startModeButton}
+    // Row-major arranger matrix: Intro, Main, Fill, Ending/Break, then actions.
+    // The fourth Intro cell is intentionally empty; the remaining rows use all four columns.
+    const std::array<std::array<SectionType, 4>, 4> sectionGrid{{
+        {{SectionType::Intro1, SectionType::Intro2, SectionType::Intro3, SectionType::Intro1}},
+        {{SectionType::MainA, SectionType::MainB, SectionType::MainC, SectionType::MainD}},
+        {{SectionType::FillA, SectionType::FillB, SectionType::FillC, SectionType::FillD}},
+        {{SectionType::Outro1, SectionType::Outro2, SectionType::Outro3, SectionType::Break}}
+    }};
+    const std::array<juce::TextButton*, 4> actionButtons{{
+        &startStopBtn, &panicBtn, &chordModeButton, &startModeButton
     }};
 
-    // Preserve the original 50px square artwork; tighten only its placement.
     const float columnX = 99.0f;
     const float columnWidth = 52.0f;
     const float columnGap = 16.0f;
-    const float firstY = 180.0f;
+    const float firstY = 118.0f;
     const float tileHeight = 52.0f;
-    const float rowGap = 13.0f;
+    const float rowPitch = 58.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
 
-    int tileSlot = 0;
-    for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex) {
-        const auto& column = columns[columnIndex];
-        const float x = columnX + static_cast<float>(columnIndex) * (columnWidth + columnGap);
-        for (int row = 0; row < column.count; ++row) {
-            const auto section = column.sections[static_cast<size_t>(row)];
+    for (size_t row = 0; row < sectionGrid.size(); ++row) {
+        for (size_t col = 0; col < sectionGrid[row].size(); ++col) {
+            if (row == 0 && col == 3)
+                continue;
+            const auto section = sectionGrid[row][col];
             const int index = static_cast<int>(section);
-            const float y = firstY + static_cast<float>(row) * (tileHeight + rowGap);
-            partTiles[static_cast<size_t>(tileSlot++)] = { x, y, columnWidth, tileHeight };
+            const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
+            const float y = firstY + static_cast<float>(row) * rowPitch;
+            partTiles[static_cast<size_t>(index)] = { x, y, columnWidth, tileHeight };
 
             auto& button = sectionButtons[static_cast<size_t>(index)];
             button.getProperties().set("squareSectionTile", true);
@@ -5028,13 +5016,17 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
             button.getProperties().set("activeSection",
                 static_cast<int>(processor.currentSection) == index);
         }
+    }
 
-        // Action controls keep clean square artwork; their captions are painted above them.
-        column.actionButton->getProperties().set("squareSectionTile", true);
-        column.actionButton->setButtonText("");
-        column.actionButton->getProperties().set("transportStartStop", column.actionButton == &startStopBtn);
-        const float actionY = firstY + static_cast<float>(column.count) * (tileHeight + rowGap);
-        column.actionButton->setBounds(
+    // Five controls form the final row, aligned under the four matrix columns.
+    const float actionY = firstY + 4.0f * rowPitch;
+    for (size_t col = 0; col < actionButtons.size(); ++col) {
+        auto* button = actionButtons[col];
+        const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
+        button->getProperties().set("squareSectionTile", true);
+        button->setButtonText("");
+        button->getProperties().set("transportStartStop", button == &startStopBtn);
+        button->setBounds(
             juce::roundToInt(offsetX + x * scale),
             juce::roundToInt(offsetY + actionY * scale),
             juce::jmax(1, juce::roundToInt(columnWidth * scale)),
@@ -5098,7 +5090,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
-    loadStyBtn.setBounds(toScreen(392.0f, 158.0f, 44.0f, 18.0f));
+    loadStyBtn.setBounds(toScreen(392.0f, 408.0f, 44.0f, 18.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 6.0f, topH = 60.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
@@ -5154,17 +5146,17 @@ void GalaxyHunterOneEditor::resized() {
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
         trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
         const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
-        const float toggleW = 13.0f;
-        const float toggleH = 13.0f;
+        const float toggleW = 18.0f;
+        const float toggleH = 18.0f;
         const float soloX = tx + 4.0f + (buttonHalfWidth - toggleW) * 0.5f;
         const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleW) * 0.5f;
         soloButtons[i].setVisible(true);
         soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
-        soloButtons[i].setBounds(toScreen(soloX, mixY + 37.0f, toggleW, toggleH));
+        soloButtons[i].setBounds(toScreen(soloX, mixY + 34.0f, toggleW, toggleH));
         soloButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         muteButtons[i].setVisible(true);
         muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
-        muteButtons[i].setBounds(toScreen(muteX, mixY + 37.0f, toggleW, toggleH));
+        muteButtons[i].setBounds(toScreen(muteX, mixY + 34.0f, toggleW, toggleH));
         muteButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         volSliders[i].setVisible(true);
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
@@ -5228,7 +5220,7 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(470.0f, 408.0f, 94.0f, 37.0f));
+    styleEditorLabel.setBounds(toScreen(470.0f, 408.0f, 84.0f, 37.0f));
     styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
     styleEditorLabel.setJustificationType(juce::Justification::centredRight);
 
