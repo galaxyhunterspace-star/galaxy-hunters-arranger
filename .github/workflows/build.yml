@@ -2,7 +2,7 @@ name: Build Windows VST3 Plugin # grouped arranger status layout
 
 on:
   push:
-    branches: [ main, master, ui-guidance-transparency, build109-ui-corrections, fix/jade-gm-matching-from-155, feature/3d-hardware-skins-tempo-sync-label, ui/arranger-status-layout ]
+    branches: [ main, master, ui-guidance-transparency, build109-ui-corrections, fix/jade-gm-matching-from-155, feature/3d-hardware-skins-tempo-sync-label, ui/arranger-status-layout, ui/base-gray-skin-assets ]
   workflow_dispatch:
 
 jobs:
