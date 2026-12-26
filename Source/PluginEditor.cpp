@@ -277,7 +277,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const juce::Image& wheel = pitch ? pitchBenderWithShadowImage : modulationWithShadowImage;
     if (pitch || modulation) {
         if (!wheel.isValid()) return;
-    } else if (!knobNoShadowImage.isValid() || !knobShadowImage.isValid()) return;
+    } else if (!knobNoShadowImage.isValid()) return;
 
     const auto centre = juce::Point<float>(x + width * 0.5f, y + height * 0.5f);
     if (pitch || modulation) {
@@ -343,12 +343,62 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
-    // Cast the separate soft shadow toward seven o'clock (left and down),
-    // keeping the knob face centred and fully independent of the shadow layer.
-    const auto shadowBounds = fitImageToBounds(knobShadowImage, bounds)
-        .translated(-side * 0.075f, side * 0.075f);
+    // Keep a soft cast shadow fixed at seven o'clock. Only the knob face
+    // and its pointer are rotated below.
     const auto faceBounds = fitImageToBounds(knobNoShadowImage, bounds);
-    g.drawImage(knobShadowImage, shadowBounds, juce::RectanglePlacement::centred);
+    const float shadowCentreX = centre.x - side * 0.105f;
+    const float shadowCentreY = centre.y + side * 0.105f;
+    for (int layer = 7; layer >= 0; --layer) {
+        const float t = static_cast<float>(layer) / 7.0f;
+        const float shadowW = side * (0.54f + 0.34f * t);
+        const float shadowH = side * (0.25f + 0.20f * t);
+        const float alpha = 0.105f * (1.0f - t) + 0.012f;
+        g.setColour(juce::Colours::black.withAlpha(alpha));
+        g.fillEllipse(shadowCentreX - shadowW * 0.5f,
+                      shadowCentreY - shadowH * 0.5f,
+                      shadowW, shadowH);
+    }
+
+    // Panorama LED scale: -64 at the left, zero at twelve o'clock,
+    // and +64 at the right. The illuminated arc tracks the live pan value.
+    if (panorama) {
+        const float ledRadius = side * 0.535f;
+        const float ledStart = juce::MathConstants<float>::pi;
+        const float ledMiddle = juce::MathConstants<float>::pi * 1.5f;
+        const float ledEnd = juce::MathConstants<float>::twoPi;
+        const float position = juce::jlimit(0.0f, 1.0f,
+            static_cast<float>((slider.getValue() - slider.getMinimum())
+                / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
+        const float currentAngle = ledStart + position * juce::MathConstants<float>::pi;
+        auto makeLedArc = [&](float from, float to) {
+            juce::Path arc;
+            arc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
+                              from, to, true);
+            return arc;
+        };
+        const auto fullTrack = makeLedArc(ledStart, ledEnd);
+        g.setColour(juce::Colour(0xff26343b).withAlpha(0.95f));
+        g.strokePath(fullTrack, juce::PathStrokeType(side * 0.045f,
+            juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+        if (std::abs(currentAngle - ledMiddle) > 0.008f) {
+            const float from = currentAngle < ledMiddle ? currentAngle : ledMiddle;
+            const float to = currentAngle < ledMiddle ? ledMiddle : currentAngle;
+            const auto activeArc = makeLedArc(from, to);
+            g.setColour(juce::Colour(0xff54dfff).withAlpha(0.18f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.13f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(juce::Colour(0xff78eaff).withAlpha(0.95f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.047f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        // Fixed centre reference marker for pan = 0.
+        g.setColour(juce::Colour(0xffd8f8ff).withAlpha(0.95f));
+        g.fillEllipse(centre.x - side * 0.018f,
+                      centre.y - ledRadius - side * 0.018f,
+                      side * 0.036f, side * 0.036f);
+    }
 
     // Panorama's zero value is the centre of its -64..+64 range. Rotate the
     // red pointer around that centre so zero is exactly at 12 o'clock.
