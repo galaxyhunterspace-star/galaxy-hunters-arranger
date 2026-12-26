@@ -411,7 +411,6 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                       side * 0.06f, side * 0.06f);
 
         // Draw gala.png last: no generic grey knob or shadow artwork is layered over it.
-        g.drawImage(panoramaKnobImage, faceBounds, juce::RectanglePlacement::centred);
         return;
     }
 
