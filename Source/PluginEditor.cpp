@@ -346,12 +346,14 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     // Keep a soft cast shadow fixed at seven o'clock. Only the knob face
     // and its pointer are rotated below.
     const auto faceBounds = fitImageToBounds(knobNoShadowImage, bounds);
-    const float shadowCentreX = centre.x - side * 0.105f;
-    const float shadowCentreY = centre.y + side * 0.105f;
+    // Cast the shadow outside the knob face, down-left at roughly seven o'clock.
+    // Its upper edge starts below the knob bounds, so no shadow is painted over the control.
+    const float shadowCentreX = centre.x - side * 0.25f;
+    const float shadowCentreY = bounds.getBottom() + side * 0.115f;
     for (int layer = 7; layer >= 0; --layer) {
         const float t = static_cast<float>(layer) / 7.0f;
-        const float shadowW = side * (0.54f + 0.34f * t);
-        const float shadowH = side * (0.25f + 0.20f * t);
+        const float shadowW = side * (0.46f + 0.20f * t);
+        const float shadowH = side * (0.08f + 0.10f * t);
         const float alpha = 0.105f * (1.0f - t) + 0.012f;
         g.setColour(juce::Colours::black.withAlpha(alpha));
         g.fillEllipse(shadowCentreX - shadowW * 0.5f,
@@ -1033,15 +1035,28 @@ int SplitPointMarker::noteFromX(float x) const {
 void SplitPointMarker::paint(juce::Graphics& g) {
     const juce::Colour colours[3] = { juce::Colour(0xfff59e0b), juce::Colour(0xff34d399), juce::Colour(0xffa78bfa) };
     const float splitX = xForNote(chordSplitNote);
-    g.setColour(skinAccent()); g.fillRoundedRectangle(splitX - 3.0f, 0.0f, 6.0f, 6.0f, 2.0f);
-    g.setColour(skinAccent().withAlpha(0.85f)); g.drawLine(splitX, 5.0f, splitX, static_cast<float>(getHeight()), 1.4f);
     const float hTotal = static_cast<float>(getHeight());
-    const float labelH = juce::jmax(6.0f, hTotal * 0.22f);
+    // One continuous graphite strip spans the complete keyboard width.
+    g.setColour(juce::Colour(0xff34383c));
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), 3.0f);
+    g.setColour(juce::Colour(0xff626a72));
+    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 3.0f, 0.8f);
+    const float labelH = juce::jmax(6.0f, hTotal * 0.25f);
     const float rowStep = (hTotal - labelH) / 3.0f;
-    const float barH = juce::jmax(3.0f, rowStep - 2.0f);
-    const float textSize = juce::jlimit(5.5f, 8.5f, barH * 0.80f);
-    g.setColour(themePalette().secondaryText); g.setFont(juce::Font(juce::FontOptions(juce::jlimit(5.5f, 8.0f, labelH * 0.82f)).withStyle("Bold")));
-    g.drawText("CHORD SPLIT " + noteName(chordSplitNote), 2, 0, 128, juce::roundToInt(labelH), juce::Justification::centredLeft);
+    // The three range bars are approximately half their previous height.
+    const float barH = juce::jmax(3.0f, rowStep - 1.2f);
+    const float textSize = juce::jlimit(5.0f, 6.0f, barH * 0.82f);
+    g.setColour(juce::Colour(0xffe2e8f0));
+    g.setFont(juce::Font(juce::FontOptions(juce::jlimit(5.0f, 6.0f, labelH * 0.78f)).withStyle("Bold")));
+    g.drawText("CHORD SPLIT " + noteName(chordSplitNote), 4, 0, 128, juce::roundToInt(labelH), juce::Justification::centredLeft);
+    // Small triangular split marker points down toward the corresponding key.
+    juce::Path splitTriangle;
+    splitTriangle.startNewSubPath(splitX, hTotal - 1.0f);
+    splitTriangle.lineTo(splitX - 5.0f, hTotal - 8.0f);
+    splitTriangle.lineTo(splitX + 5.0f, hTotal - 8.0f);
+    splitTriangle.closeSubPath();
+    g.setColour(skinAccent());
+    g.fillPath(splitTriangle);
     for (int layer = 0; layer < 3; ++layer) {
         const float y = labelH + layer * rowStep, h = barH;
         const float xLow = xForNote(layerLow[static_cast<size_t>(layer)]);
@@ -1070,7 +1085,8 @@ void SplitPointMarker::mouseDown(const juce::MouseEvent& e) {
     const float labelH = juce::jmax(6.0f, hTotal * 0.22f);
     const float rowStep = juce::jmax(1.0f, (hTotal - labelH) / 3.0f);
     const float splitX = xForNote(chordSplitNote);
-    if (e.position.y < labelH && std::abs(e.position.x - splitX) < 14.0f) activeHandle = 0;
+    if ((e.position.y < labelH + 4.0f || e.position.y > hTotal - 10.0f)
+        && std::abs(e.position.x - splitX) < 14.0f) activeHandle = 0;
     else {
         const int layer = juce::jlimit(0, 2, static_cast<int>((e.position.y - labelH) / rowStep));
         const float x = e.position.x;
@@ -4811,9 +4827,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
     // SCREEN 2 (combined arranger + solo mixer)
     const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 380.0f);
-    // Mixer area uses the same flat silver-grey as the surrounding chassis.
-    // Keep the mixer field visually continuous and dark; remove the grey striping.
-    g.setColour(juce::Colour(0xff080d13));
+    // The mixer surround must remain the same silver-grey as the outer chassis.
+    g.setColour(juce::Colour(0xff9da0a3));
     g.fillRect(scr2.toNearestInt());
 
     {
@@ -5156,7 +5171,8 @@ void GalaxyHunterOneEditor::resized() {
     loadStyBtn.setButtonText("");
     loadStyBtn.setBounds(toScreen(300.0f, 88.0f, 72.0f, 16.0f));
     // SELECT STYLE and OPTIONS live inside the black ARRANGER STATUS display.
-    vstOptionsBtn.setBounds(toScreen(376.0f, 88.0f, 62.0f, 16.0f));
+    // OPTIONS matches the 36 px height used by the Style Editor track buttons.
+    vstOptionsBtn.setBounds(toScreen(376.0f, 88.0f, 72.0f, 36.0f));
     // Global transpose label and its arrows share the same horizontal control row.
     const float topY = 18.0f, topH = 48.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
@@ -5306,7 +5322,7 @@ void GalaxyHunterOneEditor::resized() {
     pianoKeyboard.setVisible(true);
     splitPointMarker.setVisible(true);
     pianoKeyboard.setBounds(kbRect);
-    const auto markerRect = toScreen(278.0f, 456.0f, 1274.0f, 54.0f);
+    const auto markerRect = toScreen(278.0f, 488.0f, 1274.0f, 28.0f);
     splitPointMarker.setBounds(markerRect.getX(), markerRect.getY(),
                                 markerRect.getWidth(), juce::jmax(18, kbRect.getY() - markerRect.getY() - juce::roundToInt(6.0f * scaleY)));
     {
