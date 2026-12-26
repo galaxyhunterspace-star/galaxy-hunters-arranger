@@ -348,12 +348,12 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
     const auto& rotaryImage = panorama ? panoramaKnobImage : knobWithShadowImage;
-    const auto faceBounds = fitImageToBounds(rotaryImage, panorama ? bounds.reduced(side * 0.07f) : bounds);
+    const auto faceBounds = fitImageToBounds(rotaryImage, bounds);
 
     if (panorama) {
         // Keep the supplied gala.png artwork as the final/topmost knob layer.
         // The blue position arc sits just outside the image edge, so it remains visible.
-        const float ledRadius = side * 0.475f;
+        const float ledRadius = side * 0.56f;
         const float zeroAngle = -juce::MathConstants<float>::halfPi;
         const float position = juce::jlimit(0.0f, 1.0f,
             static_cast<float>((slider.getValue() - slider.getMinimum())
