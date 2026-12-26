@@ -378,45 +378,30 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
     g.restoreState();
 
-    // Panorama LED scale: -64 at the left, zero at twelve o'clock,
-    // and +64 at the right. The illuminated arc tracks the live pan value.
-    if (panorama) {
+    // The pan indicator is absent at exact centre. When pan moves, a graphite
+    // arc and endpoint marker grow from twelve o'clock toward the selected side.
+    if (panorama && std::abs(slider.getValue()) > 0.005) {
         const float ledRadius = side * 0.465f;
-        const float ledStart = juce::MathConstants<float>::pi;
         const float ledMiddle = juce::MathConstants<float>::pi * 1.5f;
-        const float ledEnd = juce::MathConstants<float>::twoPi;
         const float position = juce::jlimit(0.0f, 1.0f,
             static_cast<float>((slider.getValue() - slider.getMinimum())
                 / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
-        const float currentAngle = ledStart + position * juce::MathConstants<float>::pi;
-        auto makeLedArc = [&](float from, float to) {
-            juce::Path arc;
-            arc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
-                              from, to, true);
-            return arc;
-        };
-        const auto fullTrack = makeLedArc(ledStart, ledEnd);
-        g.setColour(juce::Colour(0xff26343b).withAlpha(0.95f));
-        g.strokePath(fullTrack, juce::PathStrokeType(side * 0.032f,
+        const float currentAngle = juce::MathConstants<float>::pi
+            + position * juce::MathConstants<float>::pi;
+        const float from = juce::jmin(currentAngle, ledMiddle);
+        const float to = juce::jmax(currentAngle, ledMiddle);
+        juce::Path activeArc;
+        activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
+                                from, to, true);
+        g.setColour(juce::Colour(0xff34383c).withAlpha(0.96f));
+        g.strokePath(activeArc, juce::PathStrokeType(side * 0.075f,
             juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        if (std::abs(currentAngle - ledMiddle) > 0.008f) {
-            const float from = currentAngle < ledMiddle ? currentAngle : ledMiddle;
-            const float to = currentAngle < ledMiddle ? ledMiddle : currentAngle;
-            const auto activeArc = makeLedArc(from, to);
-            g.setColour(juce::Colour(0xff54dfff).withAlpha(0.18f));
-            g.strokePath(activeArc, juce::PathStrokeType(side * 0.085f,
-                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            g.setColour(juce::Colour(0xff78eaff).withAlpha(0.95f));
-            g.strokePath(activeArc, juce::PathStrokeType(side * 0.034f,
-                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-
-        // Fixed centre reference marker for pan = 0.
-        g.setColour(juce::Colour(0xffd8f8ff).withAlpha(0.95f));
-        g.fillEllipse(centre.x - side * 0.018f,
-                      centre.y - ledRadius - side * 0.018f,
-                      side * 0.036f, side * 0.036f);
+        const juce::Point<float> endpoint(
+            centre.x + std::cos(currentAngle) * ledRadius,
+            centre.y + std::sin(currentAngle) * ledRadius);
+        g.fillEllipse(endpoint.x - side * 0.045f, endpoint.y - side * 0.045f,
+                      side * 0.09f, side * 0.09f);
     }
 
 }
@@ -459,10 +444,10 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     const float bottom = volumeFader ? static_cast<float>(y + height - 1)
                                      : static_cast<float>(y + height - 4);
     // Mixer fader guide: a single narrow black rail with fine calibration ticks.
-    g.setColour(juce::Colour(0xff17191c));
+    g.setColour(juce::Colour(0xff34383c));
     g.drawLine(cx, top, cx, bottom, 1.8f);
     if (volumeFader) {
-        g.setColour(juce::Colour(0xff303438));
+        g.setColour(juce::Colour(0xff34383c));
         constexpr int tickCount = 25;
         for (int tick = 0; tick <= tickCount; ++tick) {
             const float ty = top + (bottom - top) * static_cast<float>(tick) / tickCount;
@@ -4847,7 +4832,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const int labelW = 84;
         auto drawParameterTag = [&](const juce::String& caption, int y, int h = 16) {
             const juce::Rectangle<int> tag(labelX, y, labelW, h);
-            g.setColour(juce::Colour(0xffe2e8f0));
+            g.setColour(juce::Colour(0xff34383c));
             g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
             g.drawText(caption, tag, juce::Justification::centredRight);
         };
@@ -4858,12 +4843,12 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         drawParameterTag("TRANSPOSE BY OCTAVE", 367, 19);
         drawParameterTag("INSTRUMENT", 388, 19);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.setColour(juce::Colour(0xffe2e8f0));
+        g.setColour(juce::Colour(0xff34383c));
         g.drawText("ARRANGER TRACKS", static_cast<int>(trackStartX), 74, static_cast<int>(arrangerWidth), 20, juce::Justification::left);
         g.drawText("SOLO SOUNDS", static_cast<int>(trackStartX + arrangerWidth), 74,
                    static_cast<int>(colW * 3.0f), 20, juce::Justification::centred);
         // Fine black separators define every mixer channel and the arranger/solo split.
-        g.setColour(juce::Colour(0xff202326).withAlpha(0.78f));
+        g.setColour(juce::Colour(0xff34383c).withAlpha(0.82f));
         for (int divider = 0; divider <= slotCount; ++divider) {
             const float dx = trackStartX + static_cast<float>(divider) * colW;
             g.drawLine(dx, scr2.getY() + 35.0f, dx, scr2.getBottom() - 8.0f, 1.0f);
@@ -4876,9 +4861,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             const int trk = getBoundTrackForSlot(i);
             const float cx = trackStartX + i * colW;
             const juce::Rectangle<float> slot(cx + 2.0f, scr2.getY() + 40.0f, colW - 4.0f, scr2.getHeight() - 42.0f);
-            g.setColour(i >= arrangerCount ? juce::Colour(0xff151d27) : juce::Colour(0xff101820));
+            // Every channel bay uses the same silver-grey as the surrounding panel.
+            g.setColour(juce::Colour(0xff9da0a3));
             g.fillRoundedRectangle(slot, 5.0f);
-            g.setColour(i == arrangerCount ? skinAccent() : skinAccent().darker(0.45f));
+            g.setColour(juce::Colour(0xff34383c));
 
             // Continuous post-fader level indicator, matching the reference console.
             const float ledX = slot.getRight() - 9.0f;
@@ -4887,7 +4873,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             const float signalLevel = juce::jlimit(0.0f, 1.0f,
                 meterPeakHold[static_cast<size_t>(trk)]);
             const float ledBottom = ledTop + ledHeight;
-            g.setColour(juce::Colour(0xff101820));
+            g.setColour(juce::Colour(0xff34383c));
             g.drawLine(ledX, ledTop, ledX, ledBottom, 4.5f);
             if (signalLevel > 0.001f) {
                 g.setColour(juce::Colour(0xff1844ad));
