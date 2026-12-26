@@ -253,7 +253,7 @@ const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexce
     return buttonWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept {
-    return panoramaKnobImage;
+    return knobWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept {
     return faderWithShadowImage;
