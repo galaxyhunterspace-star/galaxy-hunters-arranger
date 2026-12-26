@@ -366,6 +366,7 @@ private:
     std::array<juce::Label, 24> volumeValueLabels;
     std::array<juce::Slider, 24> panSliders;
     std::array<juce::Label, 24> panValueLabels;
+    std::array<std::array<juce::Label, 3>, 24> panScaleLabels;
     juce::Slider tempoSlider;
     juce::TextButton tempoUpButton{"▲"};
     juce::TextButton tempoDownButton{"▼"};

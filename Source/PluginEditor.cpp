@@ -3446,17 +3446,24 @@ setResizable(true, true);
         panValueLabels[i].setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
         panValueLabels[i].setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         panValueLabels[i].setInterceptsMouseClicks(false, false);
+        for (int tick = 0; tick < 3; ++tick) {
+            auto& scaleLabel = panScaleLabels[i][static_cast<size_t>(tick)];
+            scaleLabel.setText(tick == 0 ? "-64" : (tick == 1 ? "0" : "+64"), juce::dontSendNotification);
+            scaleLabel.setJustificationType(juce::Justification::centred);
+            scaleLabel.setFont(juce::Font(juce::FontOptions(6.5f).withStyle("Bold")));
+            scaleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
+            scaleLabel.setInterceptsMouseClicks(false, false);
+            addAndMakeVisible(scaleLabel);
+        }
         panSliders[i].onValueChange = [this, i]() {
             const int trk = getBoundTrackForSlot(i);
             const float pan = static_cast<float>(panSliders[i].getValue());
             processor.tracks[trk].pan.store(pan); processor.notifyStateChanged();
-            const int amount = juce::roundToInt(std::abs(pan) * 64.0f);
-            const juce::String position = amount == 0 ? "0" : (pan < 0.0f ? "-" : "+") + juce::String(amount);
-            panValueLabels[i].setText(position, juce::dontSendNotification);
             repaint();
         };
         addAndMakeVisible(panSliders[i]);
         panValueLabels[i].setVisible(false);
+        for (auto& scaleLabel : panScaleLabels[i]) scaleLabel.setVisible(false);
 
         octaveDownButtons[i].setButtonText(juce::String::charToString(0x25BC));octaveUpButtons[i].setButtonText(juce::String::charToString(0x25B2));
         octaveDownButtons[i].setTooltip("Manual transpose down one octave. Automatic style-register correction is applied separately.");
@@ -4434,11 +4441,7 @@ void GalaxyHunterOneEditor::timerCallback() {
             volumeValueLabels[i].setText(juce::String(volumeValue), juce::dontSendNotification);
         if (!panSliders[i].isMouseButtonDown() && std::abs(panSliders[i].getValue() - processor.tracks[trk].pan.load()) > 0.005)
             panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
-        const float pan = static_cast<float>(panSliders[i].getValue());
-        const int panAmount = juce::roundToInt(std::abs(pan) * 100.0f);
-        const juce::String panText = panAmount == 0 ? "C 0" : (pan < 0.0f ? "L " : "R ") + juce::String(panAmount);
-        if (panValueLabels[i].getText() != panText)
-            panValueLabels[i].setText(panText, juce::dontSendNotification);
+        // The fixed -64 / 0 / +64 scale is shown below each pan control.
         const double incomingPitch = (static_cast<double>(processor.pitchBendValue.load()) - 8192.0) / 8191.0;
         if (!pitchWheelSlider.isMouseButtonDown()
             && std::abs(pitchWheelSlider.getValue() - incomingPitch) > 0.001)
@@ -5009,6 +5012,7 @@ void GalaxyHunterOneEditor::resized() {
         volumeValueLabels[i].setVisible(false);
         panSliders[i].setVisible(false);
         panValueLabels[i].setVisible(false);
+        for (auto& scaleLabel : panScaleLabels[i]) scaleLabel.setVisible(false);
         octaveDownButtons[i].setVisible(false);
         octaveUpButtons[i].setVisible(false);
         pluginSelectButtons[i].setVisible(false);
@@ -5130,12 +5134,15 @@ void GalaxyHunterOneEditor::resized() {
         volSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 60.0f, colW - 13.0f, 140.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
-        const float pan = static_cast<float>(panSliders[i].getValue());
-        const int panAmount = juce::roundToInt(std::abs(pan) * 64.0f);
-        panValueLabels[i].setText(panAmount == 0 ? "0" : (pan < 0.0f ? "-" : "+") + juce::String(panAmount),
-                                  juce::dontSendNotification);
-        panValueLabels[i].setVisible(false);
         panSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 218.0f, colW - 4.0f, 30.0f));
+        const float panScaleX = tx + 2.0f;
+        const float panScaleWidth = (colW - 4.0f) / 3.0f;
+        for (int tick = 0; tick < 3; ++tick) {
+            auto& scaleLabel = panScaleLabels[i][static_cast<size_t>(tick)];
+            scaleLabel.setVisible(true);
+            scaleLabel.setBounds(toScreen(panScaleX + tick * panScaleWidth, mixY + 247.0f,
+                                          panScaleWidth, 8.0f));
+        }
         octaveDownButtons[i].setVisible(true);octaveUpButtons[i].setVisible(true);
         const float tw=juce::jmax(12.0f,(colW-10.0f)*0.5f);
         octaveDownButtons[i].setBounds(toScreen(tx+3.0f,mixY+255.0f,tw,18.0f));
