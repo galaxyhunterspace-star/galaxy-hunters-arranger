@@ -4598,7 +4598,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.drawLine(76.0f, 39.0f, 92.0f, 39.0f, 1.8f);
 
     // SCREEN 1 (Display only: Style / Part / Variation matrix, expanded to fill left side cleanly)
-    const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 380.0f);
+    const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 430.0f);
     juce::ColourGradient displayWell(palette.panelTop, scr1.getX(), scr1.getY(),
                                      palette.panelBottom, scr1.getRight(), scr1.getBottom(), false);
     g.setGradientFill(displayWell);
