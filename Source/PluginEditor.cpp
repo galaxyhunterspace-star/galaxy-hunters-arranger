@@ -148,6 +148,8 @@ juce::Rectangle<float> fitImageToBounds(const juce::Image& image, juce::Rectangl
 }
 
 float getButtonCaptionBandHeight(const juce::TextButton& button) {
+    if (static_cast<bool>(button.getProperties()["squareSectionTile"]))
+        return 0.0f;
     const auto text = button.getButtonText();
     if (text.isEmpty()
         || text == juce::String::charToString(0x25B2)
@@ -468,6 +470,21 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         g.setColour(glyphColour);
         g.setFont(juce::Font(juce::FontOptions(juce::jlimit(7.0f, 10.5f, button.getHeight() * 0.44f)).withStyle("Bold")));
         g.drawText(text, button.getLocalBounds(), juce::Justification::centred, false);
+        return;
+    }
+
+    if (static_cast<bool>(button.getProperties()["squareSectionTile"])) {
+        auto textColour = (button.getToggleState()
+            || static_cast<bool>(button.getProperties()["activeSection"]))
+            ? juce::Colour(0xff67e8f9) : button.findColour(
+                button.getToggleState() ? juce::TextButton::textColourOnId
+                                        : juce::TextButton::textColourOffId);
+        if (highlighted) textColour = textColour.brighter(0.12f);
+        if (down) textColour = textColour.darker(0.1f);
+        if (!button.isEnabled()) textColour = textColour.withMultipliedAlpha(0.5f);
+        g.setColour(textColour);
+        g.setFont(juce::Font(juce::FontOptions(7.2f).withStyle("Bold")));
+        g.drawFittedText(text, button.getLocalBounds().reduced(2), juce::Justification::centred, 1);
         return;
     }
 
@@ -4593,7 +4610,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Tempo is displayed only in the dedicated LED readout.
 
     // ARRANGER STATUS: current style section, rhythmic pulse and upcoming transition.
-    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 36.0f, scr1.getWidth() - 20.0f, 104.0f);
+    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 36.0f, scr1.getWidth() - 20.0f, 78.0f);
     g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(heroCard, 6.0f);
     g.fillRoundedRectangle(heroCard, 6.0f);
@@ -4631,7 +4648,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
     const char* groupNames[5] = {"INTRO", "MAIN", "FILL", "BREAK", "ENDING"};
     const float groupGap = 4.0f;
-    const float groupY = heroCard.getY() + 53.0f;
+    const float groupY = heroCard.getY() + 42.0f;
     const float groupW = (heroCard.getWidth() - 24.0f - groupGap * 4.0f) / 5.0f;
     for (int i = 0; i < 5; ++i) {
         const float gx = heroCard.getX() + 12.0f + i * (groupW + groupGap);
@@ -4648,7 +4665,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const int beatsPerBar = juce::jlimit(1, 4, arrangerDisplayBeatsPerBar.load());
     const int barNumber = juce::jmax(1, arrangerDisplayBar.load());
     const float beatStartX = heroCard.getX() + 13.0f;
-    const float beatY = heroCard.getY() + 82.0f;
+    const float beatY = heroCard.getY() + 61.0f;
     for (int beat = 1; beat <= 4; ++beat) {
         const float bx = beatStartX + (beat - 1) * 17.0f;
         const bool firstBeat = beat == 1;
@@ -4672,7 +4689,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(palette.secondaryText);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
     g.drawText("BAR " + juce::String(barNumber), static_cast<int>(heroCard.getX() + 91.0f),
-               static_cast<int>(heroCard.getY() + 82.0f), 48, 12, juce::Justification::left);
+               static_cast<int>(heroCard.getY() + 61.0f), 48, 12, juce::Justification::left);
 
     juce::String nextText = "AUTO FILL " + juce::String(processor.autoFillIn.load() ? "ON" : "OFF");
     if (processor.sectionChangePending || processor.playingFillBeforeNext) {
@@ -4945,12 +4962,13 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
          {{"MAIN D", "FILL D", "D BREAK", ""}}, 3, &startModeButton}
     }};
 
-    const float columnX = 80.0f;
-    const float columnWidth = 90.0f; // Four columns fit fully inside the Arranger Status frame.
-    const float columnGap = 1.0f;
+    // Preserve the original 50px square artwork; tighten only its placement.
+    const float columnX = 99.0f;
+    const float columnWidth = 52.0f;
+    const float columnGap = 40.0f;
     const float firstY = 185.0f;
-    const float tileHeight = 50.0f;
-    const float rowGap = 2.0f;
+    const float tileHeight = 52.0f;
+    const float rowGap = 1.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -4966,6 +4984,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
             partTiles[static_cast<size_t>(tileSlot++)] = { x, y, columnWidth, tileHeight };
 
             auto& button = sectionButtons[static_cast<size_t>(index)];
+            button.getProperties().set("squareSectionTile", true);
             const bool available = processor.styleParser.hasSection(section);
             button.setVisible(available);
             button.setButtonText(column.captions[static_cast<size_t>(row)]);
@@ -4980,6 +4999,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
         }
 
         // The action button is directly below the section buttons in its column.
+        column.actionButton->getProperties().set("squareSectionTile", true);
         const float actionY = firstY + static_cast<float>(column.count) * (tileHeight + rowGap);
         column.actionButton->setBounds(
             juce::roundToInt(offsetX + x * scale),
