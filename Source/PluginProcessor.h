@@ -137,6 +137,7 @@ public:
     std::atomic<int> liveInputTrack{0};
     std::atomic<bool> autoFillIn{true};
     std::atomic<bool> dawSync{false};
+    std::atomic<int> leftHandReactionMs{15};
     std::atomic<int> preferredMainVariation{static_cast<int>(SectionType::MainA)};
     std::atomic<int> arrangerStartMode{1};
     juce::String keyboardShortcutState;
