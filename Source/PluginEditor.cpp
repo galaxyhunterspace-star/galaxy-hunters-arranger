@@ -516,12 +516,17 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     }
 
     const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
-    const float thumbY = bottom - proportion * (bottom - top);
     const float capW = juce::jmin(static_cast<float>(width) * 0.82f, 76.0f);
     const float aspect = capImage.isValid()
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
         : 0.55f;
     const float capH = juce::jmin(static_cast<float>(height) * 0.40f, capW * aspect);
+    const float rawThumbY = bottom - proportion * (bottom - top);
+    // Keep the entire fader cap inside its own viewport at both travel limits.
+    // In particular, zero volume must not clip the cap beneath the mixer panel.
+    const float thumbY = volumeFader
+        ? juce::jlimit(top + capH * 0.5f, bottom - capH * 0.5f, rawThumbY)
+        : rawThumbY;
     const juce::Rectangle<float> cap(cx - capW * 0.5f, thumbY - capH * 0.5f, capW, capH);
     if (capImage.isValid())
         g.drawImageWithin(capImage, juce::roundToInt(cap.getX()), juce::roundToInt(cap.getY()),
@@ -1495,6 +1500,7 @@ private:
             displayBars = juce::jmax(2, sectionBars);
             setTimeSignature(numerator, denominator);
         }
+        const std::set<int>& getSelectedBars() const noexcept { return selectedBars; }
         void setDisplayBars(int bars) {
             displayBars = juce::jlimit(2, 255, bars);
             updateCanvasSize();
@@ -1583,16 +1589,29 @@ private:
                 g.drawVerticalLine(x, 0.0f, static_cast<float>(getHeight()));
             }
             const int visibleBars = juce::jmax(0, static_cast<int>(std::floor(visibleBeats / beatsPerBar)));
-            for (int bar = 0; bar <= visibleBars; ++bar) {
+            for (int bar = 0; bar < visibleBars; ++bar) {
                 const double barBeat = bar * beatsPerBar;
                 const int x = keyWidth + juce::roundToInt(barBeat * beatWidth);
+                const int barWidth = juce::jmax(1, juce::roundToInt(beatsPerBar * beatWidth));
+                const bool selectedBar = selectedBars.find(bar) != selectedBars.end();
+                if (selectedBar) {
+                    g.setColour(juce::Colour(0xff38bdf8).withAlpha(0.10f));
+                    g.fillRect(x, headerHeight, barWidth, getHeight() - headerHeight);
+                    g.setColour(juce::Colour(0xff38bdf8).withAlpha(0.30f));
+                    g.fillRect(x, 0, barWidth, headerHeight);
+                }
                 g.setColour(juce::Colour(0xff607487));
                 g.drawVerticalLine(x, 0.0f, static_cast<float>(getHeight()));
-                g.setColour(juce::Colour(0xffd5e5f4));
+                g.setColour(selectedBar ? juce::Colour(0xff7dd3fc) : juce::Colour(0xffd5e5f4));
                 g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
                 g.drawText("BAR " + juce::String(bar + 1), x + 4, 2,
-                    juce::jmax(20, juce::roundToInt(beatsPerBar * beatWidth) - 8),
+                    juce::jmax(20, barWidth - 8),
                     headerHeight - 4, juce::Justification::centredLeft);
+            }
+            if (visibleBars > 0) {
+                const int endX = keyWidth + juce::roundToInt(visibleBars * beatsPerBar * beatWidth);
+                g.setColour(juce::Colour(0xff607487));
+                g.drawVerticalLine(endX, 0.0f, static_cast<float>(getHeight()));
             }
 
             auto* events = getEvents ? getEvents() : nullptr;
@@ -1664,6 +1683,30 @@ private:
             if (previewedNote >= 0 && onPreviewNote) {
                 onPreviewNote(previewedNote, false);
                 previewedNote = -1;
+            }
+            // The ruler is an independent bar-range selector. Ctrl/Command toggles
+            // individual bars; Shift extends a contiguous range from the anchor bar.
+            if (e.y >= 0 && e.y < headerHeight && e.x >= keyWidth) {
+                const int barWidth = juce::jmax(1, juce::roundToInt(beatsPerBar * beatWidth));
+                const int bar = (e.x - keyWidth) / barWidth;
+                if (bar >= 0 && bar < displayBars) {
+                    if (e.mods.isShiftDown() && timelineAnchorBar >= 0) {
+                        selectedBars.clear();
+                        const int first = juce::jmin(timelineAnchorBar, bar);
+                        const int last = juce::jmax(timelineAnchorBar, bar);
+                        for (int i = first; i <= last; ++i) selectedBars.insert(i);
+                    } else if (e.mods.isCtrlDown() || e.mods.isCommandDown()) {
+                        if (selectedBars.find(bar) == selectedBars.end()) selectedBars.insert(bar);
+                        else selectedBars.erase(bar);
+                        timelineAnchorBar = bar;
+                    } else {
+                        selectedBars.clear();
+                        selectedBars.insert(bar);
+                        timelineAnchorBar = bar;
+                    }
+                    repaint();
+                }
+                return;
             }
             if (e.x >= 0 && e.x < keyWidth && e.y >= headerHeight
                 && e.y < headerHeight + 128 * rowHeight) {
@@ -1885,6 +1928,8 @@ private:
         int selectedEvent = -1;
         int hoveredEvent = -1;
         std::set<int> selectedEvents;
+        std::set<int> selectedBars;
+        int timelineAnchorBar = -1;
         bool lassoSelecting = false;
         juce::Point<float> lassoStart;
         juce::Rectangle<float> lassoRect;
@@ -3087,13 +3132,11 @@ private:
             const double sectionBeats = s.lengthBars * static_cast<double>(proc.styleParser.timeSigNum)
                 * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
             for (auto& event : s.events) {
-                const int channelIndex = juce::jlimit(0, 15, event.midiChannel - 1);
-                const int trackBars = s.trackLoopBars[static_cast<size_t>(channelIndex)] > 0
-                    ? s.trackLoopBars[static_cast<size_t>(channelIndex)] : s.lengthBars;
-                const double trackBeats = static_cast<double>(trackBars) * proc.styleParser.timeSigNum
-                    * 4.0 / juce::jmax(1, proc.styleParser.timeSigDen);
-                event.durationBeats = juce::jlimit(0.0625, trackBeats, event.durationBeats);
-                event.beatOffset = juce::jlimit(0.0, juce::jmax(0.0, trackBeats - event.durationBeats), event.beatOffset);
+                // Keep note editing and placement section-wide. The selected track's
+                // playback loop remains independent and is not used as an edit barrier.
+                event.durationBeats = juce::jlimit(0.0625, sectionBeats, event.durationBeats);
+                event.beatOffset = juce::jlimit(0.0,
+                    juce::jmax(0.0, sectionBeats - event.durationBeats), event.beatOffset);
             }
         }
         void refreshList(bool selectFirst) {
@@ -3135,8 +3178,10 @@ private:
         }
         void refreshPianoRollSize(){
             const auto& section = proc.styleParser.sections[static_cast<size_t>(selectedSection())];
+            // Editing spans the complete section, even when playback uses a shorter
+            // per-track loop. This allows notes to be copied into newly added bars.
             pianoRoll.setSectionBarsAndSignature(
-                selectedTrackLoopBars(),
+                juce::jmax(1, section.lengthBars),
                 proc.styleParser.timeSigNum, proc.styleParser.timeSigDen);
             pianoRoll.setDisplayBars(juce::jmax(2, section.lengthBars));
         }
@@ -5518,9 +5563,9 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(470.0f, 408.0f, 84.0f, 19.0f));
+    styleEditorLabel.setBounds(toScreen(477.0f, 408.0f, 84.0f, 19.0f));
     styleEditorLabel.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
-    styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe2e8f0));
+    styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
     styleEditorLabel.setJustificationType(juce::Justification::centredRight);
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
@@ -5558,4 +5603,8 @@ void GalaxyHunterOneEditor::resized() {
             || dynamic_cast<juce::Slider*>(child) != nullptr)
             child->toFront(false);
     }
+    // Reassert the Volume faders as the final/topmost controls after all
+    // decorative and interactive children have been reordered.
+    for (auto& slider : volSliders)
+        slider.toFront(false);
 }
