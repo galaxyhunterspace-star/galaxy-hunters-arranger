@@ -61,7 +61,7 @@ private:
     std::atomic<bool> running{ true };
     std::thread worker;
 };
-}
+
 void invokeFindVst2TypesRaw(juce::AudioPluginFormat* vst2Format,
                             const juce::String* dllPath,
                             juce::OwnedArray<juce::PluginDescription>* descriptions) {
