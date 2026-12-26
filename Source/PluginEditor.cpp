@@ -5662,8 +5662,16 @@ void GalaxyHunterOneEditor::resized() {
         } else {
             volSliders[i].setTooltip("Solo layer volume");
         }
-        // Compact fader travel fits between Solo/Mute and the Pan control row.
-        volSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 60.0f, colW - 13.0f, 140.0f));
+        // Keep the original scale endpoints, but extend the slider component
+        // by half a cap at each end. JUCE then maps the cap centre to the
+        // unchanged first/last scale ticks instead of shortening the scale.
+        const auto faderScaleBounds = toScreen(tx + 2.0f, mixY + 60.0f, colW - 13.0f, 140.0f);
+        volSliders[i].setBounds(faderScaleBounds);
+        const int capEndInset = volSliders[i].getLookAndFeel().getSliderThumbRadius(volSliders[i]);
+        volSliders[i].setBounds(faderScaleBounds.getX(),
+                                faderScaleBounds.getY() + 4 - capEndInset,
+                                faderScaleBounds.getWidth(),
+                                faderScaleBounds.getHeight() - 8 + capEndInset * 2);
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
         // Expand the pan slider's drawing viewport vertically; retain the original ring diameter and move it slightly up to clear the scale label.
