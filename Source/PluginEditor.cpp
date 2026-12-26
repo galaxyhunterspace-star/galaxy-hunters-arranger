@@ -536,14 +536,11 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
         g.setColour(activeColour.withAlpha(0.85f));
         g.drawRoundedRectangle(imageBounds.reduced(1.5f), 3.0f, 1.6f);
     }
-    if (shouldDrawButtonAsHighlighted) {
-        g.setColour(juce::Colours::white.withAlpha(0.12f));
-        g.drawRoundedRectangle(imageBounds.reduced(1.0f), 3.0f, 1.0f);
-    }
+    // No hover outline: only the explicit active/down illumination remains.
+    juce::ignoreUnused(shouldDrawButtonAsHighlighted);
     const auto text = button.getButtonText();
-    g.setColour(illuminated ? activeColour.brighter(0.28f) : juce::Colour(0xffd2dbe5));
-    g.setFont(juce::Font(juce::FontOptions(juce::jlimit(8.0f, 11.0f,
-        static_cast<float>(button.getHeight()) * 0.58f)).withStyle("Bold")));
+    g.setColour(juce::Colour(0xff050505));
+    g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
     g.drawFittedText(text, button.getLocalBounds(), juce::Justification::centred, 1);
 }
 
@@ -4619,7 +4616,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // ARRANGER STATUS is raised into the space formerly occupied by the separate style-name field.
     // The loaded style name now shares its header row inside this single black status frame.
     const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 2.0f,
-                                         scr1.getWidth() - 20.0f, 96.0f);
+                                         scr1.getWidth() - 20.0f, 106.0f);
     g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(heroCard, 6.0f);
     g.fillRoundedRectangle(heroCard, 6.0f);
@@ -4659,7 +4656,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("SELECT STYLE", 300, 428, 84, 18, juce::Justification::centredRight);
+    g.drawText("SELECT STYLE", 208, 88, 88, 16, juce::Justification::centredRight);
 
     // Captions follow the five-row matrix: Intro / Main / Fill / Ending / Actions.
     {
@@ -4752,7 +4749,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     }
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText(nextText, static_cast<int>(heroCard.getX() + 12.0f), static_cast<int>(heroCard.getY() + 91.0f),
+    g.drawText(nextText, static_cast<int>(heroCard.getX() + 12.0f), static_cast<int>(heroCard.getY() + 89.0f),
                190, 12, juce::Justification::left, true);
 
     // Arranger section controls are real JUCE buttons on the transport strip.
