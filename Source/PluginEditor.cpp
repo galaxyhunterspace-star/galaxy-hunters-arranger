@@ -4591,8 +4591,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
 
     // Compact product wordmark.
     g.setColour(palette.primaryText);
-    g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-    g.drawText("Galaxy Hunter One", 470, 24, 360, 28, juce::Justification::left);
+    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    g.drawFittedText("Galaxy Hunter One", 470, 74, 94, 20, juce::Justification::centredRight, 1);
     g.setColour(skinAccent());
 
     
@@ -4674,7 +4674,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const std::array<const char*, 4> actionCaptions{{"START/STOP", "MIDI PANIC", "CHORD MODE", "START MODE"}};
         const float columnX = 99.0f;
         const float columnWidth = 52.0f;
-        const float columnGap = 40.0f;
+        const float columnGap = 16.0f;
         const float firstY = 180.0f;
         const float tilePitch = 65.0f;
         g.setColour(juce::Colour(0xff303438));
@@ -4853,7 +4853,7 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     // TEMPO SYNC label directly underneath its toggle button; LED sync dot and BPM display on the right side of ARRANGER STYLES.
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("TEMPO SYNC", 304, 422, 76, 12, juce::Justification::centred);
+    g.drawText("TEMPO SYNC", 365, 422, 80, 12, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
@@ -4996,7 +4996,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     // Preserve the original 50px square artwork; tighten only its placement.
     const float columnX = 99.0f;
     const float columnWidth = 52.0f;
-    const float columnGap = 40.0f;
+    const float columnGap = 16.0f;
     const float firstY = 180.0f;
     const float tileHeight = 52.0f;
     const float rowGap = 13.0f;
@@ -5085,7 +5085,7 @@ void GalaxyHunterOneEditor::resized() {
     transportPlayRect = {};
     transportStopRect = {};
     dawSyncButton.setButtonText("");
-    dawSyncButton.setBounds(toScreen(326.0f, 405.0f, 32.0f, 14.0f));
+    dawSyncButton.setBounds(toScreen(365.0f, 405.0f, 14.0f, 14.0f));
     tempoSlider.setBounds(toScreen(382.0f, 399.0f, 40.0f, 24.0f));
     tempoUpButton.setBounds(toScreen(424.0f, 399.0f, 20.0f, 13.0f));
     tempoDownButton.setBounds(toScreen(424.0f, 414.0f, 20.0f, 13.0f));
