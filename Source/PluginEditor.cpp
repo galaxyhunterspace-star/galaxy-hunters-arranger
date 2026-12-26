@@ -4666,10 +4666,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Section and action captions sit above the square hardware buttons, never inside them.
     {
         const std::array<std::array<const char*, 4>, 4> sectionCaptions{{
-            {{{"INTRO A", "MAIN A", "FILL A", "ENDING 1"}}},
-            {{{"INTRO B", "MAIN B", "FILL B", "ENDING 2"}}},
-            {{{"INTRO C", "MAIN C", "FILL C", "ENDING 3"}}},
-            {{{"MAIN D", "FILL D", "D BREAK", ""}}}
+            {{"INTRO A", "MAIN A", "FILL A", "ENDING 1"}},
+            {{"INTRO B", "MAIN B", "FILL B", "ENDING 2"}},
+            {{"INTRO C", "MAIN C", "FILL C", "ENDING 3"}},
+            {{"MAIN D", "FILL D", "D BREAK", ""}}
         }};
         const std::array<const char*, 4> actionCaptions{{"START/STOP", "MIDI PANIC", "CHORD MODE", "START MODE"}};
         const float columnX = 99.0f;
@@ -4683,7 +4683,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
             for (size_t row = 0; row < sectionCaptions[col].size(); ++row) {
                 const auto caption = sectionCaptions[col][row];
-                if (caption == nullptr || caption[0] == '\\0') continue;
+                if (caption == nullptr || caption[0] == '\0') continue;
                 const float y = firstY + static_cast<float>(row) * tilePitch - 11.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
                     juce::roundToInt(columnWidth), 10), juce::Justification::centred, 1);
