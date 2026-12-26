@@ -347,12 +347,57 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 
     const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
-    // Keep a soft cast shadow fixed at seven o'clock. Only the knob face
-    // and its pointer are rotated below.
     const auto& rotaryImage = panorama ? panoramaKnobImage : knobWithShadowImage;
     const auto faceBounds = fitImageToBounds(rotaryImage, bounds);
-    // Cast the shadow outside the knob face, down-left at roughly seven o'clock.
-    // Its upper edge starts below the knob bounds, so no shadow is painted over the control.
+
+    if (panorama) {
+        // Keep the supplied gala.png artwork as the final/topmost knob layer.
+        // The blue position arc sits just outside the image edge, so it remains visible.
+        const float ledRadius = side * 0.525f;
+        const float zeroAngle = -juce::MathConstants<float>::halfPi;
+        const float position = juce::jlimit(0.0f, 1.0f,
+            static_cast<float>((slider.getValue() - slider.getMinimum())
+                / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
+        const float sweepAngle = (position - 0.5f) * (rotaryEndAngle - rotaryStartAngle);
+        const float currentAngle = zeroAngle + sweepAngle;
+        const auto panLedColour = juce::Colour(0xff1844ad);
+
+        if (std::abs(slider.getValue()) > 0.005) {
+            juce::Path activeArc;
+            constexpr int arcSegments = 96;
+            for (int segment = 0; segment <= arcSegments; ++segment) {
+                const float t = static_cast<float>(segment) / static_cast<float>(arcSegments);
+                const float angle = zeroAngle + sweepAngle * t;
+                const juce::Point<float> point(
+                    centre.x + std::cos(angle) * ledRadius,
+                    centre.y + std::sin(angle) * ledRadius);
+                if (segment == 0) activeArc.startNewSubPath(point);
+                else activeArc.lineTo(point);
+            }
+            g.setColour(panLedColour.withAlpha(0.96f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.045f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const juce::Point<float> endpoint(
+                centre.x + std::cos(currentAngle) * ledRadius,
+                centre.y + std::sin(currentAngle) * ledRadius);
+            g.setColour(panLedColour);
+            g.fillEllipse(endpoint.x - side * 0.04f, endpoint.y - side * 0.04f,
+                          side * 0.08f, side * 0.08f);
+        }
+
+        const juce::Point<float> zeroPoint(
+            centre.x + std::cos(zeroAngle) * ledRadius,
+            centre.y + std::sin(zeroAngle) * ledRadius);
+        g.setColour(panLedColour.withAlpha(0.45f));
+        g.fillEllipse(zeroPoint.x - side * 0.03f, zeroPoint.y - side * 0.03f,
+                      side * 0.06f, side * 0.06f);
+
+        // Draw gala.png last: no generic grey knob or shadow artwork is layered over it.
+        g.drawImage(panoramaKnobImage, faceBounds, juce::RectanglePlacement::centred);
+        return;
+    }
+
+    // Non-panorama rotary controls retain their existing soft cast shadow and artwork.
     const float shadowCentreX = centre.x - side * 0.25f;
     const float shadowCentreY = bounds.getBottom() + side * 0.115f;
     for (int layer = 7; layer >= 0; --layer) {
@@ -365,73 +410,12 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                       shadowCentreY - shadowH * 0.5f,
                       shadowW, shadowH);
     }
-
-
-    // Panorama's zero value is the centre of its -64..+64 range. Rotate the
-    // red pointer around that centre so zero is exactly at 12 o'clock.
     const float rotaryRange = rotaryEndAngle - rotaryStartAngle;
-    // Derive pan directly from its -1..+1 value range: exact zero maps to
-    // zero image rotation, leaving the knob's pointer at twelve o'clock.
-    const float panPosition = juce::jlimit(0.0f, 1.0f,
-        static_cast<float>((slider.getValue() - slider.getMinimum())
-            / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
-    const float rotaryAngle = panorama
-        ? (panPosition - 0.5f) * rotaryRange
-        : rotaryStartAngle + sliderPosProportional * rotaryRange;
+    const float rotaryAngle = rotaryStartAngle + sliderPosProportional * rotaryRange;
     g.saveState();
     g.addTransform(juce::AffineTransform::rotation(rotaryAngle, centre.x, centre.y));
     g.drawImage(rotaryImage, faceBounds, juce::RectanglePlacement::centred);
     g.restoreState();
-
-    // Panorama's blue position arc starts at twelve o'clock and follows
-    // the same angular travel as the knob pointer, expanding left or right.
-    if (panorama) {
-        const float ledRadius = side * 0.46f;
-        const float zeroAngle = -juce::MathConstants<float>::halfPi;
-        const float position = juce::jlimit(0.0f, 1.0f,
-            static_cast<float>((slider.getValue() - slider.getMinimum())
-                / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
-        const float sweepAngle = (position - 0.5f) * rotaryRange;
-        const float currentAngle = zeroAngle + sweepAngle;
-        const auto panLedColour = juce::Colour(0xff1844ad);
-
-        // Build the active arc from twelve o'clock in the selected pan direction.
-        // Sampling guarantees that its first point is exactly at the top.
-        if (std::abs(slider.getValue()) > 0.005) {
-            juce::Path activeArc;
-            constexpr int arcSegments = 96;
-            for (int segment = 0; segment <= arcSegments; ++segment) {
-                const float t = static_cast<float>(segment) / static_cast<float>(arcSegments);
-                const float angle = zeroAngle + sweepAngle * t;
-                const juce::Point<float> point(
-                    centre.x + std::cos(angle) * ledRadius,
-                    centre.y + std::sin(angle) * ledRadius);
-                if (segment == 0)
-                    activeArc.startNewSubPath(point);
-                else
-                    activeArc.lineTo(point);
-            }
-
-            g.setColour(panLedColour.withAlpha(0.96f));
-            g.strokePath(activeArc, juce::PathStrokeType(side * 0.045f,
-                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-            const juce::Point<float> endpoint(
-                centre.x + std::cos(currentAngle) * ledRadius,
-                centre.y + std::sin(currentAngle) * ledRadius);
-            g.setColour(panLedColour);
-            g.fillEllipse(endpoint.x - side * 0.04f, endpoint.y - side * 0.04f,
-                          side * 0.08f, side * 0.08f);
-        }
-
-        // The zero marker remains visible at twelve o'clock when pan is centred.
-        const juce::Point<float> zeroPoint(
-            centre.x + std::cos(zeroAngle) * ledRadius,
-            centre.y + std::sin(zeroAngle) * ledRadius);
-        g.setColour(panLedColour.withAlpha(0.45f));
-        g.fillEllipse(zeroPoint.x - side * 0.03f, zeroPoint.y - side * 0.03f,
-                      side * 0.06f, side * 0.06f);
-    }
 }
 
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -500,7 +484,14 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
 
 void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
-                                           const juce::Colour&, bool highlighted, bool) {
+                                           const juce::Colour&, bool highlighted, bool down) {
+    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"]);
+    if (shrinkPressed && down) {
+        const auto centre = button.getLocalBounds().toFloat().getCentre();
+        g.saveState();
+        g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+            .scaled(0.95f).translated(centre.x, centre.y));
+    }
     auto bounds = button.getLocalBounds().toFloat().reduced(1.0f);
     const auto* textButton = dynamic_cast<const juce::TextButton*>(&button);
     const float captionHeight = textButton != nullptr ? getButtonCaptionBandHeight(*textButton) : 0.0f;
@@ -535,16 +526,24 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     // Hover is intentionally visually neutral: keep the supplied button artwork
     // and the explicit active/pressed outlines, but never draw a white hover frame.
     juce::ignoreUnused(highlighted);
+    if (shrinkPressed && down) g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
                                        bool highlighted, bool down) {
+    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"]);
     const auto text = button.getButtonText();
     const bool isArrow = (text == juce::String::charToString(0x25B2)
                        || text == juce::String::charToString(0x25BC));
     const float captionHeight = getButtonCaptionBandHeight(button);
 
     if (static_cast<bool>(button.getProperties()["squareSectionTile"])) {
+        if (shrinkPressed && down) {
+            const auto centre = button.getLocalBounds().toFloat().getCentre();
+            g.saveState();
+            g.addTransform(juce::AffineTransform::translation(-centre.x, -centre.y)
+                .scaled(0.95f).translated(centre.x, centre.y));
+        }
         auto textColour = (button.getToggleState()
             || static_cast<bool>(button.getProperties()["activeSection"]))
             ? juce::Colour(0xff67e8f9) : button.findColour(
@@ -556,6 +555,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         g.setColour(textColour);
         g.setFont(juce::Font(juce::FontOptions(7.2f).withStyle("Bold")));
         g.drawFittedText(text, button.getLocalBounds().reduced(2), juce::Justification::centred, 1);
+        if (shrinkPressed && down) g.restoreState();
         return;
     }
 
@@ -601,6 +601,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     g.setFont(juce::Font(juce::FontOptions(
         juce::jlimit(6.0f, 8.2f, captionHeight * 0.85f)).withStyle("Bold")));
     g.drawFittedText(text, bounds, juce::Justification::centred, 1);
+    if (shrinkPressed && down) g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button,
@@ -5234,6 +5235,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
 
             auto& button = sectionButtons[static_cast<size_t>(index)];
             button.getProperties().set("squareSectionTile", true);
+            button.getProperties().set("pressShrinkFive", true);
             const bool available = processor.styleParser.hasSection(section);
             button.setVisible(available);
             button.setButtonText("");
@@ -5254,6 +5256,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
         auto* button = actionButtons[col];
         const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
         button->getProperties().set("squareSectionTile", true);
+        button->getProperties().set("pressShrinkFive", true);
         button->setButtonText("");
         button->getProperties().set("transportStartStop", button == &startStopBtn);
         button->setBounds(
