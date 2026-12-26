@@ -99,6 +99,7 @@ private:
         juce::ListBox vst2ListBox;
 
         juce::ToggleButton rememberPluginsBtn{"REMEMBER SCANNED INSTRUMENTS"};
+        juce::Label rememberPluginsCaption{"rememberPluginsCaption", "REMEMBER SCANNED INSTRUMENTS"};
         juce::Label transparencyLabel{"transparencyLabel", "WINDOW TRANSPARENCY"};
         juce::Slider transparencySlider;
         juce::TextButton scanNowBtn{"SCAN NOW"};

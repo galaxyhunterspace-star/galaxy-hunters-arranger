@@ -729,6 +729,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
                                &scanNowBtn, &scanNewBtn, &closeBtn, &activateLicenseBtn })
         largeButton->getProperties().set("largeOptionsText", true);
     rememberPluginsBtn.getProperties().set("largeOptionsText", true);
+    rememberPluginsBtn.setButtonText("");
     rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
     rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
     addAndMakeVisible(rememberPluginsBtn);
@@ -753,10 +754,11 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     licenseCodeInput.setFont(juce::Font(juce::FontOptions(15.0f)));
     addAndMakeVisible(licenseCodeInput);
     for (auto* caption : { &addVst3Caption, &removeVst3Caption, &addVst2Caption, &removeVst2Caption,
-                            &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
+                            &rememberPluginsCaption, &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
         caption->setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         caption->setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
         caption->setJustificationType(juce::Justification::centred);
+        caption->setInterceptsMouseClicks(false, false);
         addAndMakeVisible(*caption);
     }
     addVst3Btn.setButtonText(""); removeVst3Btn.setButtonText("");
@@ -817,7 +819,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
                                    static_cast<float>(getHeight()) / 800.0f);
     const float margin = 28.0f * scale;
     const float listY1 = 44.0f * scale;
-    const float listY2 = 254.0f * scale;
+    const float listY2 = 266.0f * scale;
     const float listHeight = 112.0f * scale;
     const float listWidth = static_cast<float>(getWidth()) - margin * 2.0f;
 
@@ -829,12 +831,12 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
                juce::Justification::centredLeft);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
     g.drawText("VST2 INSTRUMENT PATHS (.dll) - ACTIVE",
-               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(224.0f * scale),
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(236.0f * scale),
                                     juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
                juce::Justification::centredLeft);
 #else
     g.drawText("VST2 DLL (requires SDKs/VST2_SDK)",
-               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(224.0f * scale),
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(236.0f * scale),
                                     juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
                juce::Justification::centredLeft);
 #endif
@@ -846,7 +848,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.setColour(themePalette().mutedText);
     g.setFont(juce::Font(juce::FontOptions(11.0f * scale)));
     g.drawText("0% = opaque   •   50% = maximum requested transparency",
-               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(490.0f * scale),
+               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(558.0f * scale),
                                     juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
                juce::Justification::centredLeft);
 }
@@ -871,39 +873,49 @@ void VstPathsOptionsWindow::ContentComponent::resized() {
     addVst3Btn.setBounds(margin, juce::roundToInt(166.0f * scale), halfWidth, pathButtonHeight);
     removeVst3Btn.setBounds(margin + halfWidth + gap, juce::roundToInt(166.0f * scale), rightWidth, pathButtonHeight);
 
-    vst2ListBox.setBounds(margin, juce::roundToInt(254.0f * scale), innerWidth, pathListHeight);
-    addVst2Btn.setBounds(margin, juce::roundToInt(376.0f * scale), halfWidth, pathButtonHeight);
-    removeVst2Btn.setBounds(margin + halfWidth + gap, juce::roundToInt(376.0f * scale), rightWidth, pathButtonHeight);
+    vst2ListBox.setBounds(margin, juce::roundToInt(266.0f * scale), innerWidth, pathListHeight);
+    addVst2Btn.setBounds(margin, juce::roundToInt(388.0f * scale), halfWidth, pathButtonHeight);
+    removeVst2Btn.setBounds(margin + halfWidth + gap, juce::roundToInt(388.0f * scale), rightWidth, pathButtonHeight);
 
-    rememberPluginsBtn.setBounds(bounds(28.0f, 434.0f, static_cast<float>(innerWidth) / scale, 40.0f));
-    transparencyLabel.setBounds(margin, juce::roundToInt(490.0f * scale),
-                                juce::roundToInt(250.0f * scale), juce::roundToInt(40.0f * scale));
+    // Every button caption is a separate graphite label positioned directly below its button.
+    const int captionHeight = juce::roundToInt(20.0f * scale);
+    addVst3Caption.setBounds(margin, juce::roundToInt(208.0f * scale), halfWidth, captionHeight);
+    removeVst3Caption.setBounds(margin + halfWidth + gap, juce::roundToInt(208.0f * scale), rightWidth, captionHeight);
+    addVst2Caption.setBounds(margin, juce::roundToInt(430.0f * scale), halfWidth, captionHeight);
+    removeVst2Caption.setBounds(margin + halfWidth + gap, juce::roundToInt(430.0f * scale), rightWidth, captionHeight);
+
+    rememberPluginsBtn.setBounds(bounds(28.0f, 458.0f, static_cast<float>(innerWidth) / scale, 34.0f));
+    rememberPluginsCaption.setBounds(margin, juce::roundToInt(492.0f * scale), innerWidth, captionHeight);
+    transparencyLabel.setBounds(margin, juce::roundToInt(522.0f * scale),
+                                juce::roundToInt(250.0f * scale), juce::roundToInt(34.0f * scale));
     transparencySlider.setBounds(margin + juce::roundToInt(264.0f * scale),
-                                 juce::roundToInt(490.0f * scale),
+                                 juce::roundToInt(522.0f * scale),
                                  juce::jmax(100, innerWidth - juce::roundToInt(264.0f * scale)),
-                                 juce::roundToInt(40.0f * scale));
+                                 juce::roundToInt(34.0f * scale));
 
-    licenseTitle.setBounds(bounds(28.0f, 546.0f, static_cast<float>(innerWidth) / scale, 26.0f));
+    licenseTitle.setBounds(bounds(28.0f, 584.0f, static_cast<float>(innerWidth) / scale, 26.0f));
     const int activateWidth = juce::roundToInt(180.0f * scale);
-    licenseCodeInput.setBounds(margin, juce::roundToInt(578.0f * scale),
+    licenseCodeInput.setBounds(margin, juce::roundToInt(614.0f * scale),
                                juce::jmax(120, innerWidth - activateWidth - gap),
-                               juce::roundToInt(42.0f * scale));
+                               juce::roundToInt(40.0f * scale));
     activateLicenseBtn.setBounds(getWidth() - margin - activateWidth,
-                                 juce::roundToInt(578.0f * scale), activateWidth,
-                                 juce::roundToInt(42.0f * scale));
-    licenseStatusLabel.setBounds(margin, juce::roundToInt(628.0f * scale),
-                                 innerWidth, juce::roundToInt(26.0f * scale));
+                                 juce::roundToInt(614.0f * scale), activateWidth,
+                                 juce::roundToInt(40.0f * scale));
+    activateCaption.setBounds(getWidth() - margin - activateWidth,
+                              juce::roundToInt(656.0f * scale), activateWidth, captionHeight);
+    licenseStatusLabel.setBounds(margin, juce::roundToInt(682.0f * scale),
+                                 innerWidth, juce::roundToInt(24.0f * scale));
 
-    const int bottomY = juce::roundToInt(690.0f * scale);
-    const int bottomHeight = juce::roundToInt(46.0f * scale);
+    const int bottomY = juce::roundToInt(714.0f * scale);
+    const int bottomHeight = juce::roundToInt(42.0f * scale);
     const int thirdWidth = (innerWidth - gap * 2) / 3;
     const int lastWidth = innerWidth - thirdWidth * 2 - gap * 2;
     scanNowBtn.setBounds(margin, bottomY, thirdWidth, bottomHeight);
     scanNewBtn.setBounds(margin + thirdWidth + gap, bottomY, thirdWidth, bottomHeight);
     closeBtn.setBounds(margin + (thirdWidth + gap) * 2, bottomY, lastWidth, bottomHeight);
-    scanNowCaption.setBounds(margin, juce::roundToInt(1054.0f * scale), thirdWidth, juce::roundToInt(20.0f * scale));
-    scanNewCaption.setBounds(margin + thirdWidth + gap, juce::roundToInt(1054.0f * scale), thirdWidth, juce::roundToInt(20.0f * scale));
-    closeCaption.setBounds(margin + (thirdWidth + gap) * 2, juce::roundToInt(1054.0f * scale), lastWidth, juce::roundToInt(20.0f * scale));
+    scanNowCaption.setBounds(margin, juce::roundToInt(758.0f * scale), thirdWidth, captionHeight);
+    scanNewCaption.setBounds(margin + thirdWidth + gap, juce::roundToInt(758.0f * scale), thirdWidth, captionHeight);
+    closeCaption.setBounds(margin + (thirdWidth + gap) * 2, juce::roundToInt(758.0f * scale), lastWidth, captionHeight);
 }
 
 void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
