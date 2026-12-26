@@ -4619,21 +4619,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(skinAccent().withAlpha(0.72f));
     g.drawRoundedRectangle(scr1, 7.0f, 1.0f);
 
-    // The style name sits in a clean black display field; the former blue square is removed.
-    const juce::Rectangle<float> styleNameField(
-        scr1.getX() + 7.0f, scr1.getY() + 4.0f, scr1.getWidth() - 14.0f, 26.0f);
-    g.setColour(juce::Colour(0xff080b10));
-    g.fillRoundedRectangle(styleNameField, 5.0f);
-    g.setColour(juce::Colour(0xff55595d));
-    g.drawRoundedRectangle(styleNameField, 5.0f, 0.8f);
-    g.setColour(juce::Colours::white);
-    g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
-    g.drawFittedText("STYLE: " + processor.loadedStyleName,
-        styleNameField.toNearestInt().reduced(9, 0), juce::Justification::centredLeft, 1);
-    // Tempo is displayed only in the dedicated LED readout.
-
-    // ARRANGER STATUS: current style section, rhythmic pulse and upcoming transition.
-    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 32.0f, scr1.getWidth() - 20.0f, 78.0f);
+    // ARRANGER STATUS is raised into the space formerly occupied by the separate style-name field.
+    // The loaded style name now shares its header row inside this single black status frame.
+    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 6.0f,
+                                         scr1.getWidth() - 20.0f, 104.0f);
     g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(heroCard, 6.0f);
     g.fillRoundedRectangle(heroCard, 6.0f);
@@ -4647,31 +4636,37 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const bool playing = processor.isPlaying.load();
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("ARRANGER STATUS", heroCard.getX() + 12.0f, heroCard.getY() + 7.0f, 130.0f, 13.0f,
+    g.drawText("ARRANGER STATUS", heroCard.getX() + 12.0f, heroCard.getY() + 5.0f, 112.0f, 13.0f,
                juce::Justification::left);
+    g.setColour(juce::Colours::white);
+    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    g.drawFittedText("STYLE: " + processor.loadedStyleName,
+        juce::Rectangle<int>(juce::roundToInt(heroCard.getX() + 124.0f),
+                             juce::roundToInt(heroCard.getY() + 4.0f), 150, 15),
+        juce::Justification::centredLeft, 1);
     g.setColour(playing ? juce::Colour(0xff32d583) : juce::Colour(0xff788391));
-    g.fillRoundedRectangle(heroCard.getRight() - 63.0f, heroCard.getY() + 7.0f, 51.0f, 14.0f, 3.0f);
+    g.fillRoundedRectangle(heroCard.getRight() - 63.0f, heroCard.getY() + 4.0f, 51.0f, 14.0f, 3.0f);
     g.setColour(juce::Colour(0xff07110d));
     g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
-    g.drawText(playing ? "PLAYING" : "STOPPED", heroCard.getRight() - 62.0f, heroCard.getY() + 7.0f, 49.0f, 14.0f,
+    g.drawText(playing ? "PLAYING" : "STOPPED", heroCard.getRight() - 62.0f, heroCard.getY() + 4.0f, 49.0f, 14.0f,
                juce::Justification::centred);
 
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(21.0f).withStyle("Bold")));
-    g.drawText(sectionName, heroCard.getX() + 12.0f, heroCard.getY() + 23.0f, 145.0f, 27.0f,
+    g.drawText(sectionName, heroCard.getX() + 12.0f, heroCard.getY() + 21.0f, 145.0f, 27.0f,
                juce::Justification::left, true);
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(9.0f)));
     g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  —",
-               heroCard.getX() + 92.0f, heroCard.getY() + 30.0f, 92.0f, 16.0f,
+               heroCard.getX() + 92.0f, heroCard.getY() + 27.0f, 92.0f, 16.0f,
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("SELECT STYLE", 308, 132, 80, 18, juce::Justification::centredRight);
+    g.drawText("SELECT STYLE", 300, 158, 84, 18, juce::Justification::centredRight);
 
     const char* groupNames[5] = {"INTRO", "MAIN", "FILL", "BREAK", "ENDING"};
     const float groupGap = 4.0f;
-    const float groupY = heroCard.getY() + 42.0f;
+    const float groupY = heroCard.getY() + 49.0f;
     const float groupW = (heroCard.getWidth() - 24.0f - groupGap * 4.0f) / 5.0f;
     for (int i = 0; i < 5; ++i) {
         const float gx = heroCard.getX() + 12.0f + i * (groupW + groupGap);
@@ -4688,7 +4683,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     const int beatsPerBar = juce::jlimit(1, 4, arrangerDisplayBeatsPerBar.load());
     const int barNumber = juce::jmax(1, arrangerDisplayBar.load());
     const float beatStartX = heroCard.getX() + 13.0f;
-    const float beatY = heroCard.getY() + 61.0f;
+    const float beatY = heroCard.getY() + 70.0f;
     for (int beat = 1; beat <= 4; ++beat) {
         const float bx = beatStartX + (beat - 1) * 17.0f;
         const bool firstBeat = beat == 1;
@@ -4712,7 +4707,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(palette.secondaryText);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
     g.drawText("BAR " + juce::String(barNumber), static_cast<int>(heroCard.getX() + 91.0f),
-               static_cast<int>(heroCard.getY() + 61.0f), 48, 12, juce::Justification::left);
+               static_cast<int>(heroCard.getY() + 70.0f), 48, 12, juce::Justification::left);
 
     juce::String nextText = "AUTO FILL " + juce::String(processor.autoFillIn.load() ? "ON" : "OFF");
     if (processor.sectionChangePending || processor.playingFillBeforeNext) {
@@ -4721,8 +4716,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     }
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText(nextText, static_cast<int>(heroCard.getX() + 145.0f), static_cast<int>(heroCard.getY() + 82.0f),
-               static_cast<int>(heroCard.getWidth() - 157.0f), 13, juce::Justification::right, true);
+    g.drawText(nextText, static_cast<int>(heroCard.getX() + 12.0f), static_cast<int>(heroCard.getY() + 88.0f),
+               190, 12, juce::Justification::left, true);
 
     // Arranger section controls are real JUCE buttons on the transport strip.
 
@@ -5088,7 +5083,7 @@ void GalaxyHunterOneEditor::resized() {
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
-    loadStyBtn.setBounds(toScreen(392.0f, 132.0f, 44.0f, 18.0f));
+    loadStyBtn.setBounds(toScreen(392.0f, 158.0f, 44.0f, 18.0f));
     // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
     const float topY = 6.0f, topH = 60.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
