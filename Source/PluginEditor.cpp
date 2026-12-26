@@ -4592,10 +4592,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Compact product wordmark.
     g.setColour(palette.primaryText);
     g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-    g.drawText("Galaxy Hunter One", 104, 24, 360, 28, juce::Justification::left);
+    g.drawText("Galaxy Hunter One", 470, 24, 360, 28, juce::Justification::left);
     g.setColour(skinAccent());
 
-    g.drawLine(76.0f, 39.0f, 92.0f, 39.0f, 1.8f);
+    
 
     // SCREEN 1 (Display only: Style / Part / Variation matrix, expanded to fill left side cleanly)
     const juce::Rectangle<float> scr1(68.0f, 70.0f, 390.0f, 430.0f);
@@ -4616,12 +4616,12 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(palette.panelEdge.withAlpha(0.80f));
     g.drawRoundedRectangle(scr1.reduced(2.0f), 6.0f, 1.0f);
     g.setColour(skinAccent().withAlpha(0.72f));
-    g.drawRoundedRectangle(scr1, 7.0f, 1.0f);
+    
 
     // ARRANGER STATUS is raised into the space formerly occupied by the separate style-name field.
     // The loaded style name now shares its header row inside this single black status frame.
-    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 6.0f,
-                                         scr1.getWidth() - 20.0f, 104.0f);
+    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 2.0f,
+                                         scr1.getWidth() - 20.0f, 96.0f);
     g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(heroCard, 6.0f);
     g.fillRoundedRectangle(heroCard, 6.0f);
@@ -4661,7 +4661,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText("SELECT STYLE", 300, 158, 84, 18, juce::Justification::centredRight);
+    g.drawText("SELECT STYLE", 300, 150, 84, 18, juce::Justification::centredRight);
 
     // Section and action captions sit above the square hardware buttons, never inside them.
     {
@@ -4675,7 +4675,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const float columnX = 99.0f;
         const float columnWidth = 52.0f;
         const float columnGap = 40.0f;
-        const float firstY = 185.0f;
+        const float firstY = 180.0f;
         const float tilePitch = 65.0f;
         g.setColour(juce::Colour(0xff303438));
         g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
@@ -4765,13 +4765,13 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const float trackAreaWidth = scr2.getRight() - 12.0f - trackStartX;
         const float colW = trackAreaWidth / static_cast<float>(juce::jmax(1, slotCount));
         const float arrangerWidth = colW * static_cast<float>(arrangerCount);
-        const int labelX = static_cast<int>(scr2.getX() + 9.0f);
-        const int labelW = 78;
+        const int labelX = static_cast<int>(scr2.getX());
+        const int labelW = 94;
         auto drawParameterTag = [&](const juce::String& caption, int y, int h = 16) {
             const juce::Rectangle<int> tag(labelX, y, labelW, h);
             g.setColour(juce::Colour(0xff34383c));
             g.setFont(juce::Font(juce::FontOptions(caption.length() > 14 ? 6.0f : 7.2f).withStyle("Bold")));
-            g.drawText(caption, tag, juce::Justification::centredLeft);
+            g.drawText(caption, tag, juce::Justification::centredRight);
         };
         drawParameterTag("CHANNEL", 112, 18);
         drawParameterTag("PATCH", 131, 16);
@@ -4997,7 +4997,7 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
     const float columnX = 99.0f;
     const float columnWidth = 52.0f;
     const float columnGap = 40.0f;
-    const float firstY = 185.0f;
+    const float firstY = 180.0f;
     const float tileHeight = 52.0f;
     const float rowGap = 13.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
@@ -5103,13 +5103,13 @@ void GalaxyHunterOneEditor::resized() {
     const float topY = 6.0f, topH = 60.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeUpButton.setBounds(toScreen(350.0f, topY, 56.0f, topH));
-    globalTransposeDownButton.setBounds(toScreen(410.0f, topY, 56.0f, topH));
-    globalTransposeLabel.setBounds(toScreen(350.0f, 51.0f, 116.0f, 13.0f));
-    loadDrumsVstiBtn.setBounds(toScreen(480.0f, topY, 200.0f, topH));
-    loadSelectedVstiBtn.setBounds(toScreen(688.0f, topY, 232.0f, topH));
-    skinButton.setBounds(toScreen(930.0f, topY, 170.0f, topH));
-    showVstiStatusBtn.setBounds(toScreen(1110.0f, topY, 200.0f, topH));
+    globalTransposeUpButton.setBounds(toScreen(504.0f, topY, 56.0f, topH));
+    globalTransposeDownButton.setBounds(toScreen(560.0f, topY, 56.0f, topH));
+    globalTransposeLabel.setBounds(toScreen(504.0f, 51.0f, 116.0f, 13.0f));
+    loadDrumsVstiBtn.setBounds(toScreen(616.0f, topY, 200.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(816.0f, topY, 232.0f, topH));
+    skinButton.setBounds(toScreen(1048.0f, topY, 170.0f, topH));
+    showVstiStatusBtn.setBounds(toScreen(1218.0f, topY, 200.0f, topH));
     vstOptionsBtn.setBounds(toScreen(1418.0f, topY, 170.0f, topH));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
@@ -5154,17 +5154,17 @@ void GalaxyHunterOneEditor::resized() {
         trackNameLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 1.0f, colW - 4.0f, 18.0f));
         trackToneLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 19.0f, colW - 4.0f, 16.0f));
         const float buttonHalfWidth = (colW - 10.0f) * 0.5f;
-        const float toggleW = 9.0f;
-        const float toggleH = 9.0f;
+        const float toggleW = 13.0f;
+        const float toggleH = 13.0f;
         const float soloX = tx + 4.0f + (buttonHalfWidth - toggleW) * 0.5f;
         const float muteX = tx + 6.0f + buttonHalfWidth + (buttonHalfWidth - toggleW) * 0.5f;
         soloButtons[i].setVisible(true);
         soloButtons[i].setToggleState(processor.tracks[trk].solo.load(), juce::dontSendNotification);
-        soloButtons[i].setBounds(toScreen(soloX, mixY + 39.0f, toggleW, toggleH));
+        soloButtons[i].setBounds(toScreen(soloX, mixY + 37.0f, toggleW, toggleH));
         soloButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         muteButtons[i].setVisible(true);
         muteButtons[i].setToggleState(processor.tracks[trk].muted.load(), juce::dontSendNotification);
-        muteButtons[i].setBounds(toScreen(muteX, mixY + 39.0f, toggleW, toggleH));
+        muteButtons[i].setBounds(toScreen(muteX, mixY + 37.0f, toggleW, toggleH));
         muteButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         volSliders[i].setVisible(true);
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
@@ -5228,9 +5228,9 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(478.0f, 408.0f, 78.0f, 37.0f));
+    styleEditorLabel.setBounds(toScreen(470.0f, 408.0f, 94.0f, 37.0f));
     styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
-    styleEditorLabel.setJustificationType(juce::Justification::centredLeft);
+    styleEditorLabel.setJustificationType(juce::Justification::centredRight);
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
     // increases key width instead of extending past MIDI 108 and duplicating notes.
