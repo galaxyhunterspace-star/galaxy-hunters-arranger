@@ -427,7 +427,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             const float shadowWidth = knobSide * (0.62f + 0.34f * t);
             const float shadowHeight = knobSide * (0.10f + 0.15f * t);
             const float shadowX = centre.x;
-            const float shadowY = centre.y - knobSide * (0.43f + 0.055f * t);
+            const float shadowY = centre.y + knobSide * (0.43f + 0.055f * t);
             const float alpha = 0.006f + 0.018f * (1.0f - t);
             g.setColour(juce::Colours::black.withAlpha(alpha));
             g.fillEllipse(shadowX - shadowWidth * 0.5f,
@@ -540,7 +540,9 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
 void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
                                            const juce::Colour&, bool highlighted, bool down) {
-    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"]);
+    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"])
+        && (down || button.getToggleState()
+            || static_cast<bool>(button.getProperties()["activeSection"]));
     if (shrinkPressed && down) {
         const auto centre = button.getLocalBounds().toFloat().getCentre();
         g.saveState();
@@ -586,7 +588,9 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
 
 void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
                                        bool highlighted, bool down) {
-    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"]);
+    const bool shrinkPressed = static_cast<bool>(button.getProperties()["pressShrinkFive"])
+        && (down || button.getToggleState()
+            || static_cast<bool>(button.getProperties()["activeSection"]));
     const auto text = button.getButtonText();
     const bool isArrow = (text == juce::String::charToString(0x25B2)
                        || text == juce::String::charToString(0x25BC));
@@ -5171,8 +5175,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         };
         drawParameterTag("CHANNEL", 112, 18);
         drawParameterTag("PATCH", 131, 16);
-        drawParameterTag("SOLO / MUTE", 149, 27);
-        drawParameterTag("PANORAMA", 333, 32);
+        drawParameterTag("SOLO / MUTE", 141, 27);
+        drawParameterTag("PANORAMA", 324, 32);
         drawParameterTag("TRANSPOSE BY OCTAVE", 367, 19);
         drawParameterTag("INSTRUMENT", 388, 19);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
@@ -5540,7 +5544,7 @@ void GalaxyHunterOneEditor::resized() {
     const float topY = 18.0f, topH = 48.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeLabel.setBounds(toScreen(790.0f, 3.0f, 122.0f, 16.0f));
+    globalTransposeLabel.setBounds(toScreen(790.0f, 34.0f, 122.0f, 16.0f));
      globalTransposeLabel.setJustificationType(juce::Justification::centred);
     globalTransposeUpButton.setBounds(toScreen(818.0f, 22.0f, 38.0f, 42.0f));
     globalTransposeDownButton.setBounds(toScreen(860.0f, 22.0f, 38.0f, 42.0f));
@@ -5666,7 +5670,7 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(477.0f, 408.0f, 84.0f, 19.0f));
+    styleEditorLabel.setBounds(toScreen(477.0f, 414.0f, 84.0f, 19.0f));
     styleEditorLabel.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
     styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
     styleEditorLabel.setJustificationType(juce::Justification::centredRight);
