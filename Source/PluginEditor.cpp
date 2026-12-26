@@ -5368,12 +5368,26 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             const float proportion = static_cast<float>(const_cast<juce::Slider&>(slider).valueToProportionOfLength(slider.getValue()));
             const float railTop = y + 1.0f;
             const float railBottom = y + height - 1.0f;
+            // The centre of the fader cap is the value indicator: at 127 it
+            // aligns with the top tick, and at 0 it aligns with the bottom tick.
             const float thumbY = railBottom - proportion * (railBottom - railTop);
             g.drawImageWithin(volumeCap,
                 juce::roundToInt(x + (width - capW) * 0.5f),
                 juce::roundToInt(thumbY - capH * 0.5f),
                 juce::roundToInt(capW), juce::roundToInt(capH),
                 juce::RectanglePlacement::centred);
+
+            // Explicitly label the two scale endpoints beside the guide.
+            g.setColour(juce::Colour(0xff34383c));
+            g.setFont(juce::Font(juce::FontOptions(6.5f).withStyle("Bold")));
+            const float endpointLabelX = x + width * 0.5f + 4.0f;
+            const float endpointLabelW = juce::jmax(10.0f, width * 0.5f - 5.0f);
+            g.drawText("127",
+                juce::Rectangle<float>(endpointLabelX, railTop - 3.5f, endpointLabelW, 8.0f),
+                juce::Justification::centredLeft, false);
+            g.drawText("0",
+                juce::Rectangle<float>(endpointLabelX, railBottom - 4.5f, endpointLabelW, 8.0f),
+                juce::Justification::centredLeft, false);
         }
     }
 }
