@@ -461,17 +461,6 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     const bool isArrow = (text == juce::String::charToString(0x25B2)
                        || text == juce::String::charToString(0x25BC));
     const float captionHeight = getButtonCaptionBandHeight(button);
-    if (!isArrow && captionHeight <= 0.0f)
-        return;
-
-    if (isArrow) {
-        auto glyphColour = juce::Colour(0xff0b1220).withAlpha(button.isEnabled() ? 0.92f : 0.4f);
-        if (highlighted) glyphColour = glyphColour.brighter(0.25f);
-        g.setColour(glyphColour);
-        g.setFont(juce::Font(juce::FontOptions(juce::jlimit(7.0f, 10.5f, button.getHeight() * 0.44f)).withStyle("Bold")));
-        g.drawText(text, button.getLocalBounds(), juce::Justification::centred, false);
-        return;
-    }
 
     if (static_cast<bool>(button.getProperties()["squareSectionTile"])) {
         auto textColour = (button.getToggleState()
@@ -485,6 +474,18 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         g.setColour(textColour);
         g.setFont(juce::Font(juce::FontOptions(7.2f).withStyle("Bold")));
         g.drawFittedText(text, button.getLocalBounds().reduced(2), juce::Justification::centred, 1);
+        return;
+    }
+
+    if (!isArrow && captionHeight <= 0.0f)
+        return;
+
+    if (isArrow) {
+        auto glyphColour = juce::Colour(0xff0b1220).withAlpha(button.isEnabled() ? 0.92f : 0.4f);
+        if (highlighted) glyphColour = glyphColour.brighter(0.25f);
+        g.setColour(glyphColour);
+        g.setFont(juce::Font(juce::FontOptions(juce::jlimit(7.0f, 10.5f, button.getHeight() * 0.44f)).withStyle("Bold")));
+        g.drawText(text, button.getLocalBounds(), juce::Justification::centred, false);
         return;
     }
 
@@ -3463,7 +3464,11 @@ setResizable(true, true);
         panValueLabels[i].setInterceptsMouseClicks(false, false);
         for (int tick = 0; tick < 3; ++tick) {
             auto& scaleLabel = panScaleLabels[i][static_cast<size_t>(tick)];
-            scaleLabel.setText(tick == 0 ? "-64" : (tick == 1 ? "0" : "+64"), juce::dontSendNotification);
+            const int currentPan = juce::jlimit(-64, 64,
+                juce::roundToInt(static_cast<float>(panSliders[i].getValue()) * 64.0f));
+            scaleLabel.setText(tick == 0 ? "-64"
+                : (tick == 1 ? juce::String(currentPan)
+                             : "+64"), juce::dontSendNotification);
             scaleLabel.setJustificationType(juce::Justification::centred);
             scaleLabel.setFont(juce::Font(juce::FontOptions(6.5f).withStyle("Bold")));
             scaleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
@@ -3474,6 +3479,8 @@ setResizable(true, true);
             const int trk = getBoundTrackForSlot(i);
             const float pan = static_cast<float>(panSliders[i].getValue());
             processor.tracks[trk].pan.store(pan); processor.notifyStateChanged();
+            const int panValue = juce::jlimit(-64, 64, juce::roundToInt(pan * 64.0f));
+            panScaleLabels[i][1].setText(juce::String(panValue), juce::dontSendNotification);
             repaint();
         };
         addAndMakeVisible(panSliders[i]);
@@ -4456,7 +4463,11 @@ void GalaxyHunterOneEditor::timerCallback() {
             volumeValueLabels[i].setText(juce::String(volumeValue), juce::dontSendNotification);
         if (!panSliders[i].isMouseButtonDown() && std::abs(panSliders[i].getValue() - processor.tracks[trk].pan.load()) > 0.005)
             panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
-        // The fixed -64 / 0 / +64 scale is shown below each pan control.
+        const int panValue = juce::jlimit(-64, 64,
+            juce::roundToInt(static_cast<float>(panSliders[i].getValue()) * 64.0f));
+        if (panScaleLabels[i][1].getText() != juce::String(panValue))
+            panScaleLabels[i][1].setText(juce::String(panValue), juce::dontSendNotification);
+        // The outer pan scale endpoints remain fixed; the centre readout follows the knob.
         const double incomingPitch = (static_cast<double>(processor.pitchBendValue.load()) - 8192.0) / 8191.0;
         if (!pitchWheelSlider.isMouseButtonDown()
             && std::abs(pitchWheelSlider.getValue() - incomingPitch) > 0.001)
@@ -4599,18 +4610,21 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(skinAccent().withAlpha(0.72f));
     g.drawRoundedRectangle(scr1, 7.0f, 1.0f);
 
-    // Top bar inside Screen 1
-    g.setColour(palette.panelHeader);
-    g.fillRoundedRectangle(scr1.getX() + 4.0f, scr1.getY() + 4.0f, scr1.getWidth() - 8.0f, 26.0f, 5.0f);
-    g.setColour(skinAccent());
-    g.fillRoundedRectangle(scr1.getX() + 10.0f, scr1.getY() + 8.0f, 20.0f, 18.0f, 3.0f);
-    g.setColour(palette.primaryText);
+    // The style name sits in a clean black display field; the former blue square is removed.
+    const juce::Rectangle<float> styleNameField(
+        scr1.getX() + 7.0f, scr1.getY() + 4.0f, scr1.getWidth() - 14.0f, 26.0f);
+    g.setColour(juce::Colour(0xff080b10));
+    g.fillRoundedRectangle(styleNameField, 5.0f);
+    g.setColour(juce::Colour(0xff55595d));
+    g.drawRoundedRectangle(styleNameField, 5.0f, 0.8f);
+    g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
-    g.drawText("Style: " + processor.loadedStyleName, static_cast<int>(scr1.getX() + 36.0f), static_cast<int>(scr1.getY() + 7.0f), 260, 20, juce::Justification::left, true);
+    g.drawFittedText("STYLE: " + processor.loadedStyleName,
+        styleNameField.toNearestInt().reduced(9, 0), juce::Justification::centredLeft, 1);
     // Tempo is displayed only in the dedicated LED readout.
 
     // ARRANGER STATUS: current style section, rhythmic pulse and upcoming transition.
-    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 36.0f, scr1.getWidth() - 20.0f, 78.0f);
+    const juce::Rectangle<float> heroCard(scr1.getX() + 10.0f, scr1.getY() + 32.0f, scr1.getWidth() - 20.0f, 78.0f);
     g.setColour(juce::Colours::black);
     g.fillRoundedRectangle(heroCard, 6.0f);
     g.fillRoundedRectangle(heroCard, 6.0f);
@@ -5135,9 +5149,9 @@ void GalaxyHunterOneEditor::resized() {
         muteButtons[i].setColour(juce::ToggleButton::textColourId, juce::Colour(0xff34383c));
         volSliders[i].setVisible(true);
         volSliders[i].setValue(processor.tracks[trk].volume.load(), juce::dontSendNotification);
-        volumeValueLabels[i].setVisible(true);
+        // Hide the old numeric readout above the panorama knobs.
+        volumeValueLabels[i].setVisible(false);
         volumeValueLabels[i].setText(juce::String(juce::roundToInt(volSliders[i].getValue() * 127.0)), juce::dontSendNotification);
-        volumeValueLabels[i].setBounds(toScreen(tx + 2.0f, mixY + 210.0f, colW - 4.0f, 11.0f));
         if (isArranger) {
             const int channel = trk - 8;
             const int program = processor.styleParser.channelPrograms[static_cast<size_t>(channel)];
