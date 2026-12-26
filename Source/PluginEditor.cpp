@@ -262,7 +262,11 @@ const juce::Image& Pa1000LookAndFeel::getHorizontalFaderCapImage() const noexcep
     return faderWithShadowImage;
 }
 
-juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
+juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton& button, int buttonHeight) {
+    if (static_cast<bool>(button.getProperties()["largeOptionsText"])) {
+        const float fontHeight = juce::jlimit(14.0f, 21.0f, static_cast<float>(buttonHeight) * 0.72f);
+        return juce::Font(juce::FontOptions(fontHeight).withStyle("Bold"));
+    }
     const float fontHeight = juce::jlimit(7.0f, 10.5f, static_cast<float>(buttonHeight) * 0.36f);
     return juce::Font(juce::FontOptions(fontHeight).withStyle("Bold"));
 }
@@ -531,6 +535,17 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         return;
     }
 
+    if (static_cast<bool>(button.getProperties()["largeOptionsText"])) {
+        auto textColour = button.findColour(button.getToggleState()
+            ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId);
+        if (!button.isEnabled()) textColour = textColour.withMultipliedAlpha(0.5f);
+        g.setColour(textColour);
+        g.setFont(juce::Font(juce::FontOptions(
+            juce::jlimit(14.0f, 21.0f, static_cast<float>(button.getHeight()) * 0.36f)).withStyle("Bold")));
+        g.drawFittedText(text, button.getLocalBounds().reduced(6, 2), juce::Justification::centred, 1);
+        return;
+    }
+
     if (!isArrow && captionHeight <= 0.0f)
         return;
 
@@ -597,8 +612,8 @@ void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
     if (rowIsSelected) g.fillAll(skinAccent().withAlpha(0.22f));
     else if (rowNumber % 2 == 1) g.fillAll(themePalette().panelTop);
     g.setColour(themePalette().primaryText);
-    g.setFont(juce::Font(juce::FontOptions(12.0f)));
-    g.drawText(items[rowNumber], 8, 0, width - 16, height, juce::Justification::centredLeft, true);
+    g.setFont(juce::Font(juce::FontOptions(24.0f)));
+    g.drawText(items[rowNumber], 16, 0, width - 32, height, juce::Justification::centredLeft, true);
 
 }
 
@@ -654,9 +669,11 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     GalaxyHunterOneProcessor& proc, VstPathsOptionsWindow& owner, std::function<void(bool)> onScanRequested)
     : processor(proc), ownerWindow(owner), scanCallback(std::move(onScanRequested))
 {
-    setSize(620, 570);
+    setSize(1240, 1140);
     vst3ListBox.setModel(&vst3Model);
     vst2ListBox.setModel(&vst2Model);
+    vst3ListBox.setRowHeight(44);
+    vst2ListBox.setRowHeight(44);
     addAndMakeVisible(addVst3Btn); addAndMakeVisible(removeVst3Btn); addAndMakeVisible(vst3ListBox);
     addAndMakeVisible(addVst2Btn); addAndMakeVisible(removeVst2Btn); addAndMakeVisible(vst2ListBox);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
@@ -665,14 +682,19 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addVst2Btn.setEnabled(false); removeVst2Btn.setEnabled(false); vst2ListBox.setEnabled(false);
 #endif
 
+    for (auto* largeButton : { &addVst3Btn, &removeVst3Btn, &addVst2Btn, &removeVst2Btn,
+                               &scanNowBtn, &scanNewBtn, &closeBtn, &activateLicenseBtn })
+        largeButton->getProperties()["largeOptionsText"] = true;
+    rememberPluginsBtn.setFont(juce::Font(juce::FontOptions(22.0f).withStyle("Bold")));
     rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
     rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
     addAndMakeVisible(rememberPluginsBtn);
     transparencyLabel.setColour(juce::Label::textColourId, juce::Colour(0xffcbd5e1));
-    transparencyLabel.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+    transparencyLabel.setFont(juce::Font(juce::FontOptions(22.0f).withStyle("Bold")));
     addAndMakeVisible(transparencyLabel);
     transparencySlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 52, 22);
+    transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 104, 44);
+    transparencySlider.setTextBoxIsEditable(true);
     transparencySlider.setRange(0.0, 50.0, 1.0);
     transparencySlider.setValue(processor.windowTransparencyPercent.load(), juce::dontSendNotification);
     transparencySlider.setTextValueSuffix(" %");
@@ -681,15 +703,16 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addAndMakeVisible(transparencySlider);
 
     licenseTitle.setColour(juce::Label::textColourId, skinAccent());
-    licenseTitle.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+    licenseTitle.setFont(juce::Font(juce::FontOptions(24.0f).withStyle("Bold")));
     addAndMakeVisible(licenseTitle);
     licenseCodeInput.setTextToShowWhenEmpty("Enter your Galaxy Hunter code", themePalette().mutedText);
     licenseCodeInput.setInputRestrictions(24, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
+    licenseCodeInput.setFont(juce::Font(juce::FontOptions(20.0f)));
     addAndMakeVisible(licenseCodeInput);
     addAndMakeVisible(activateLicenseBtn);
     licenseStatusLabel.setColour(juce::Label::textColourId, processor.isLicenseValid() ? juce::Colour(0xff55dd88) : juce::Colour(0xffff6666));
     licenseStatusLabel.setText(processor.getLicenseStatus(), juce::dontSendNotification);
-    licenseStatusLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    licenseStatusLabel.setFont(juce::Font(juce::FontOptions(20.0f).withStyle("Bold")));
     addAndMakeVisible(licenseStatusLabel);
     activateLicenseBtn.onClick = [this]() {
         const bool ok = processor.activateLicense(licenseCodeInput.getText());
@@ -735,8 +758,9 @@ void VstPathsOptionsWindow::ContentComponent::addFolder(bool forVst3) {
 
 void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.fillAll(themePalette().panelBottom);
+    g.addTransform(juce::AffineTransform::scale(2.0f));
     g.setColour(skinAccent());
-    g.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
+    g.setFont(juce::Font(juce::FontOptions(26.0f).withStyle("Bold")));
     g.drawText("VST3 INSTRUMENT PATHS (.vst3)", 16, 12, 580, 20, juce::Justification::left);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
     g.drawText("VST2 INSTRUMENT PATHS (.dll) — ACTIVE", 16, 198, 580, 20, juce::Justification::left);
@@ -747,24 +771,25 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.drawRect(16, 36, 588, 120);
     g.drawRect(16, 222, 588, 120);
     g.setColour(themePalette().mutedText);
+    g.setFont(juce::Font(juce::FontOptions(22.0f)));
     g.drawText("0% = opaque   •   50% = maximum requested transparency", 16, 412, 588, 18, juce::Justification::left);
     g.setColour(themePalette().panelEdge);
     g.drawLine(16.0f, 448.0f, 604.0f, 448.0f, 1.0f);
 }
 
 void VstPathsOptionsWindow::ContentComponent::resized() {
-    addVst3Btn.setBounds(16, 162, 195, 26); removeVst3Btn.setBounds(218, 162, 195, 26); vst3ListBox.setBounds(17, 37, 586, 118);
-    addVst2Btn.setBounds(16, 348, 215, 26); removeVst2Btn.setBounds(238, 348, 195, 26); vst2ListBox.setBounds(17, 223, 586, 118);
-    rememberPluginsBtn.setBounds(16, 382, 330, 26);
-    transparencyLabel.setBounds(16, 418, 180, 24);
-    transparencySlider.setBounds(198, 416, 406, 28);
-    licenseTitle.setBounds(16, 452, 190, 22);
-    licenseCodeInput.setBounds(16, 476, 390, 28);
-    activateLicenseBtn.setBounds(414, 476, 190, 28);
-    licenseStatusLabel.setBounds(16, 506, 588, 20);
-    scanNowBtn.setBounds(220, 530, 120, 30);
-    scanNewBtn.setBounds(348, 530, 150, 30);
-    closeBtn.setBounds(506, 530, 98, 30);
+    addVst3Btn.setBounds(32, 324, 390, 52); removeVst3Btn.setBounds(436, 324, 390, 52); vst3ListBox.setBounds(34, 74, 1172, 236);
+    addVst2Btn.setBounds(32, 696, 430, 52); removeVst2Btn.setBounds(476, 696, 390, 52); vst2ListBox.setBounds(34, 446, 1172, 236);
+    rememberPluginsBtn.setBounds(32, 764, 660, 52);
+    transparencyLabel.setBounds(32, 836, 360, 48);
+    transparencySlider.setBounds(396, 832, 812, 56);
+    licenseTitle.setBounds(32, 904, 380, 44);
+    licenseCodeInput.setBounds(32, 952, 780, 56);
+    activateLicenseBtn.setBounds(828, 952, 380, 56);
+    licenseStatusLabel.setBounds(32, 1012, 1176, 40);
+    scanNowBtn.setBounds(440, 1060, 240, 60);
+    scanNewBtn.setBounds(696, 1060, 300, 60);
+    closeBtn.setBounds(1012, 1060, 196, 60);
 }
 
 void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isButtonDown,
@@ -898,7 +923,7 @@ VstPathsOptionsWindow::VstPathsOptionsWindow(GalaxyHunterOneProcessor& proc,
     content = std::make_unique<ContentComponent>(proc, *this, std::move(onScanRequested));
     setContentNonOwned(content.get(), true);
     setResizable(true, true);
-    centreWithSize(getWidth(), getHeight());
+    centreWithSize(1240, 1140);
     setVisible(true);
 }
 void VstPathsOptionsWindow::closeButtonPressed() { setVisible(false); }
@@ -3294,6 +3319,29 @@ setResizable(true, true);
     tempoSlider.setEnabled(!processor.dawSync.load());
     addAndMakeVisible(dawSyncButton);
 
+    leftHandReactionInput.setInputRestrictions(3, "0123456789");
+    leftHandReactionInput.setJustification(juce::Justification::centred);
+    leftHandReactionInput.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    leftHandReactionInput.setText(juce::String(juce::jlimit(5, 100, processor.leftHandReactionMs.load())),
+                                  juce::dontSendNotification);
+    leftHandReactionInput.setTooltip("Left Hand Reaction in milliseconds (5-100 ms).");
+    addAndMakeVisible(leftHandReactionInput);
+    applyLeftHandReactionButton.setButtonText("SET");
+    applyLeftHandReactionButton.setTooltip("Apply the Left Hand Reaction time in milliseconds.");
+    applyLeftHandReactionButton.onClick = [this]() {
+        const auto entered = leftHandReactionInput.getText().trim();
+        const int value = entered.getIntValue();
+        if (entered.isEmpty() || value < 5 || value > 100) {
+            leftHandReactionInput.setText(juce::String(processor.leftHandReactionMs.load()), juce::dontSendNotification);
+            return;
+        }
+        processor.leftHandReactionMs.store(value);
+        processor.notifyStateChanged();
+        leftHandReactionInput.setText(juce::String(value), juce::dontSendNotification);
+        repaint();
+    };
+    addAndMakeVisible(applyLeftHandReactionButton);
+
     {
         std::array<int, 3> lows{}, highs{};
         for (int i = 0; i < 3; ++i) {
@@ -4918,6 +4966,9 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
     g.drawText("BPM", 116, 544, 34, 11, juce::Justification::centred);
+    g.setColour(palette.secondaryText.withAlpha(0.96f));
+    g.setFont(juce::Font(juce::FontOptions(6.5f).withStyle("Bold")));
+    g.drawText("LEFT HAND ms", 110, 603, 56, 10, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
@@ -5148,6 +5199,8 @@ void GalaxyHunterOneEditor::resized() {
     transportStopRect = {};
     dawSyncButton.setButtonText("");
     dawSyncButton.setBounds(toScreen(116.0f, 586.0f, 14.0f, 14.0f));
+    leftHandReactionInput.setBounds(toScreen(112.0f, 616.0f, 52.0f, 20.0f));
+    applyLeftHandReactionButton.setBounds(toScreen(112.0f, 640.0f, 52.0f, 18.0f));
     tempoSlider.setBounds(toScreen(116.0f, 558.0f, 42.0f, 20.0f));
     tempoUpButton.setBounds(toScreen(155.0f, 558.0f, 9.0f, 12.0f));
     tempoDownButton.setBounds(toScreen(155.0f, 572.0f, 9.0f, 12.0f));
