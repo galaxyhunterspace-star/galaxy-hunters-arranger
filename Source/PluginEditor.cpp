@@ -736,7 +736,7 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     addAndMakeVisible(licenseCodeInput);
     for (auto* caption : { &addVst3Caption, &removeVst3Caption, &addVst2Caption, &removeVst2Caption,
                             &activateCaption, &scanNowCaption, &scanNewCaption, &closeCaption }) {
-        caption->setColour(juce::Label::textColourId, juce::Colours::white);
+        caption->setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
         caption->setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
         caption->setJustificationType(juce::Justification::centred);
         addAndMakeVisible(*caption);
