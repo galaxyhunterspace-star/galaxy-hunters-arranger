@@ -61,6 +61,9 @@ private:
     juce::Image faderWithShadowImage;
     juce::Image pitchBenderWithShadowImage;
     juce::Image modulationWithShadowImage;
+    juce::Image knobDownImage;
+    juce::Image knobMiddleImage;
+    juce::Image knobUpImage;
     juce::Image startWithShadowImage;
     juce::Image stopWithShadowImage;
 };
