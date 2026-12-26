@@ -3798,7 +3798,7 @@ setResizable(true, true);
     loadDrumsVstiBtn.setTooltip("Choose one scanned VST instrument and load it on percussion style tracks");
     addAndMakeVisible(loadDrumsVstiBtn);
 
-    scanStatusLabel.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    scanStatusLabel.setFont(juce::Font(juce::FontOptions(8.0f).withStyle("Bold")));
     scanStatusLabel.setColour(juce::Label::textColourId, skinAccent());
     scanStatusLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(scanStatusLabel);
@@ -5197,7 +5197,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
     g.drawText(nextText, static_cast<int>(heroCard.getX() + 12.0f), static_cast<int>(heroCard.getY() + 89.0f),
-               190, 12, juce::Justification::left, true);
+               138, 12, juce::Justification::left, true);
 
     // Arranger section controls are real JUCE buttons on the transport strip.
 
@@ -5620,7 +5620,9 @@ void GalaxyHunterOneEditor::resized() {
     skinButton.setBounds(toScreen(1228.0f, topY, 100.0f, topH));
     showVstiStatusBtn.setBounds(toScreen(1336.0f, topY, 140.0f, topH));
     scanPluginsBtn.setVisible(false);
-    scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
+    // Keep the live VST scan message inside the black ARRANGER STATUS card.
+    // It shares the bottom row with AUTO FILL / NEXT, without covering the beat display.
+    scanStatusLabel.setBounds(toScreen(230.0f, 104.0f, 210.0f, 14.0f));
 
     // Single combined mixer; the former bank-switch buttons are no longer displayed.
     arrangerMixerBtn.setVisible(false);
