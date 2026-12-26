@@ -468,7 +468,18 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
 int Pa1000LookAndFeel::getSliderThumbRadius(juce::Slider& slider) {
     const bool volumeFader = slider.getTooltip().startsWithIgnoreCase("MIDI CH ")
         || slider.getTooltip().startsWithIgnoreCase("Solo layer volume");
-    return volumeFader ? 1 : juce::LookAndFeel_V4::getSliderThumbRadius(slider);
+    if (volumeFader) {
+        const auto& capImage = getVerticalFaderCapImage();
+        const float capW = juce::jmin(static_cast<float>(slider.getWidth()) * 0.82f, 76.0f);
+        const float capAspect = capImage.isValid()
+            ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
+            : 0.55f;
+        const float capH = juce::jmin(static_cast<float>(slider.getHeight()) * 0.40f, capW * capAspect);
+        // Keep the entire cap inside the fader area: its centre travels only
+        // between the first and last scale ticks, inset by half the cap height.
+        return juce::jmax(1, juce::roundToInt(capH * 0.5f));
+    }
+    return juce::LookAndFeel_V4::getSliderThumbRadius(slider);
 }
 
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -505,10 +516,19 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     }
 
     const float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
-    const float top = volumeFader ? static_cast<float>(y + 1) : static_cast<float>(y + 4);
-    const float bottom = volumeFader ? static_cast<float>(y + height - 1)
+    const float volumeCapW = juce::jmin(static_cast<float>(width) * 0.82f, 76.0f);
+    const float volumeCapAspect = capImage.isValid()
+        ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
+        : 0.55f;
+    const float volumeCapH = juce::jmin(static_cast<float>(height) * 0.40f,
+                                        volumeCapW * volumeCapAspect);
+    // The scale endpoints are inset by half the cap height. The cap centre
+    // reaches the first/last tick, while the cap itself stays inside the fader
+    // lane and clear of the controls above and below it.
+    const float top = volumeFader ? static_cast<float>(y) + volumeCapH * 0.5f
+                                  : static_cast<float>(y + 4);
+    const float bottom = volumeFader ? static_cast<float>(y + height) - volumeCapH * 0.5f
                                      : static_cast<float>(y + height - 4);
-    // Volume uses the exact visible rail endpoints for both mouse mapping and drawing.
     const float travelTop = top;
     const float travelBottom = bottom;
     // Mixer fader guide: a single narrow black rail with fine calibration ticks.
@@ -5366,10 +5386,11 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
             const float capW = juce::jmin(width * 0.82f, 76.0f);
             const float capH = juce::jmin(height * 0.40f, capW * capAspect);
             const float proportion = static_cast<float>(const_cast<juce::Slider&>(slider).valueToProportionOfLength(slider.getValue()));
-            const float railTop = y + 1.0f;
-            const float railBottom = y + height - 1.0f;
-            // The centre of the fader cap is the value indicator: at 127 it
-            // aligns with the top tick, and at 0 it aligns with the bottom tick.
+            // Match the scale's endpoints to the cap-centre travel limits.
+            // Half a cap height is reserved at each end so the cap never
+            // overlaps the controls above or below the fader lane.
+            const float railTop = y + capH * 0.5f;
+            const float railBottom = y + height - capH * 0.5f;
             const float thumbY = railBottom - proportion * (railBottom - railTop);
             g.drawImageWithin(volumeCap,
                 juce::roundToInt(x + (width - capW) * 0.5f),
