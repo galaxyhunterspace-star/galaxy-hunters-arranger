@@ -1534,6 +1534,11 @@ private:
             repaint();
         }
         const std::set<int>& getSelectedEvents() const noexcept { return selectedEvents; }
+        void setSelectedEvents(const std::set<int>& indices) {
+            selectedEvents = indices;
+            selectedEvent = indices.empty() ? -1 : *indices.begin();
+            repaint();
+        }
         void refresh() { repaint(); }
 
         void updateCanvasSize() {
@@ -2769,12 +2774,105 @@ private:
             if (!key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown())
                 return false;
             const auto code = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()));
+            if (code == 'C') {
+                auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+                const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+                const auto selectedNotes = pianoRoll.getSelectedEvents();
+                const auto selectedBars = pianoRoll.getSelectedBars();
+                noteClipboard.clear();
+                double origin = std::numeric_limits<double>::max();
+                if (!selectedNotes.empty()) {
+                    for (const int index : selectedNotes) {
+                        if (index < 0 || index >= static_cast<int>(events.size())) continue;
+                        const auto& event = events[static_cast<size_t>(index)];
+                        if (event.midiChannel != channel) continue;
+                        noteClipboard.push_back(event);
+                        origin = juce::jmin(origin, event.beatOffset);
+                    }
+                } else if (!selectedBars.empty()) {
+                    const int firstBar = *selectedBars.begin();
+                    const int lastBar = *selectedBars.rbegin();
+                    const double startBeat = firstBar * beatsPerBarForClipboard();
+                    const double endBeat = (lastBar + 1) * beatsPerBarForClipboard();
+                    origin = startBeat;
+                    for (const auto& event : events) {
+                        if (event.midiChannel == channel && event.beatOffset >= startBeat
+                            && event.beatOffset < endBeat)
+                            noteClipboard.push_back(event);
+                    }
+                }
+                if (noteClipboard.empty()) return false;
+                clipboardSpanBeats = 0.0;
+                for (auto& event : noteClipboard) {
+                    event.beatOffset -= origin;
+                    clipboardSpanBeats = juce::jmax(clipboardSpanBeats,
+                        event.beatOffset + event.durationBeats);
+                }
+                if (!selectedBars.empty() && selectedNotes.empty())
+                    clipboardSpanBeats = juce::jmax(clipboardSpanBeats,
+                        (*selectedBars.rbegin() - *selectedBars.begin() + 1) * beatsPerBarForClipboard());
+                clipboardNextPasteBeat = -1.0;
+                return true;
+            }
+            if (code == 'V') {
+                if (noteClipboard.empty()) return false;
+                auto& events = proc.styleParser.sections[static_cast<size_t>(selectedSection())].events;
+                const int channel = juce::jlimit(1, 16, trackBox.getSelectedId());
+                const auto selectedBars = pianoRoll.getSelectedBars();
+                double targetBeat = 0.0;
+                if (clipboardNextPasteBeat >= 0.0) {
+                    targetBeat = clipboardNextPasteBeat;
+                } else if (!selectedBars.empty()) {
+                    targetBeat = *selectedBars.begin() * beatsPerBarForClipboard();
+                } else {
+                    const auto selected = pianoRoll.getSelectedEvents();
+                    double selectedEnd = -1.0;
+                    for (const int index : selected)
+                        if (index >= 0 && index < static_cast<int>(events.size())
+                            && events[static_cast<size_t>(index)].midiChannel == channel)
+                            selectedEnd = juce::jmax(selectedEnd,
+                                events[static_cast<size_t>(index)].beatOffset
+                                + events[static_cast<size_t>(index)].durationBeats);
+                    if (selectedEnd >= 0.0) targetBeat = selectedEnd;
+                    else if (selectedEventIndex >= 0 && selectedEventIndex < static_cast<int>(events.size()))
+                        targetBeat = events[static_cast<size_t>(selectedEventIndex)].beatOffset
+                            + events[static_cast<size_t>(selectedEventIndex)].durationBeats;
+                }
+                const double sectionBeats = static_cast<double>(
+                    proc.styleParser.sections[static_cast<size_t>(selectedSection())].lengthBars)
+                    * beatsPerBarForClipboard();
+                targetBeat = juce::jlimit(0.0, sectionBeats, targetBeat);
+                std::set<int> pastedIndices;
+                for (const auto& source : noteClipboard) {
+                    auto copy = source;
+                    copy.midiChannel = channel;
+                    copy.beatOffset += targetBeat;
+                    if (copy.beatOffset >= sectionBeats) continue;
+                    copy.durationBeats = juce::jmin(copy.durationBeats, sectionBeats - copy.beatOffset);
+                    if (copy.durationBeats <= 0.0) continue;
+                    pastedIndices.insert(static_cast<int>(events.size()));
+                    events.push_back(copy);
+                }
+                if (pastedIndices.empty()) return false;
+                selectedEventIndex = *pastedIndices.begin();
+                pianoRoll.setSelectedEvents(pastedIndices);
+                clipboardNextPasteBeat = targetBeat + juce::jmax(clipboardSpanBeats, beatsPerBarForClipboard());
+                refreshList(false);
+                markChanged();
+                pianoRoll.refresh();
+                grabKeyboardFocus();
+                return true;
+            }
             if (code == 'Z') {
                 if (key.getModifiers().isShiftDown()) redo(); else undo();
                 return true;
             }
             if (code == 'Y') { redo(); return true; }
             return false;
+        }
+        double beatsPerBarForClipboard() const {
+            return juce::jlimit(1, 16, proc.styleParser.timeSigNum) * 4.0
+                / static_cast<double>(juce::jlimit(1, 16, proc.styleParser.timeSigDen));
         }
         bool keyPressed(const juce::KeyPress& key) override { return handleStyleEditorShortcut(key) || true; }
         bool keyPressed(const juce::KeyPress& key, juce::Component* originatingComponent) override {
@@ -3323,6 +3421,9 @@ private:
         VelocityRoll velocityRoll;
         juce::Viewport velocityViewport;
         int selectedEventIndex=-1;
+        std::vector<StyleEvent> noteClipboard;
+        double clipboardSpanBeats = 0.0;
+        double clipboardNextPasteBeat = -1.0;
         juce::Label barsLabel, beatLabel, durationLabel, noteLabel, velocityLabel, eventInfo, transposeLabel;
         juce::TextEditor barsEditor, beatEditor, durationEditor, noteEditor, velocityEditor, transposeEditor;
         juce::TextButton transposeSelectedButton;
