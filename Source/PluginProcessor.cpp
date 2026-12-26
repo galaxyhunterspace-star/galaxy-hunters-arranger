@@ -613,14 +613,20 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
     pluginLoading[index].store(true);
 
     // Publish the selected plug-in identity before asynchronous instantiation starts.
-    // This ensures a DAW save made while loading is in progress still contains enough
-    // information to recreate the slot on the next project load.
+    // Keep a pending state only when it belongs to this exact plug-in identity.
     {
         const juce::ScopedLock useLock(tracks[index].pluginUseLock);
         const juce::ScopedLock instanceLock(pluginInstanceLock);
         auto& slot = tracks[index];
+        const auto identifier = desc.createIdentifierString();
+        if (slot.pendingPluginStateBase64.isNotEmpty()
+            && slot.pendingPluginStateIdentifier.isNotEmpty()
+            && slot.pendingPluginStateIdentifier != identifier) {
+            slot.pendingPluginStateBase64.clear();
+            slot.pendingPluginStateIdentifier.clear();
+        }
         slot.hostedPluginName = desc.name;
-        slot.hostedPluginIdentifier = desc.createIdentifierString();
+        slot.hostedPluginIdentifier = identifier;
         if (auto descriptionXml = desc.createXml())
             slot.hostedPluginDescriptionXml = descriptionXml->toString();
     }
@@ -685,10 +691,8 @@ bool GalaxyHunterOneProcessor::loadPluginForTrack(int trackIndex, const juce::Pl
                     if (juce::Base64::convertFromBase64(decoded, pendingStateToApply)) {
                         publishedInstance->setStateInformation(
                             decoded.getData(), static_cast<int>(decoded.getDataSize()));
-                        const juce::ScopedLock instanceLock(pluginInstanceLock);
-                        if (slot.pluginInstance.get() == publishedInstance
-                            && slot.pendingPluginStateBase64 == pendingStateToApply)
-                            slot.pendingPluginStateBase64.clear();
+                        // Retain the serialized state as a fallback until a later
+                        // non-empty getStateInformation() snapshot replaces it.
                     }
                 }
             }
@@ -1577,56 +1581,19 @@ void GalaxyHunterOneProcessor::timerCallback() {
     if (!audioDevicePrepared.load())
         return;
 
-    // Wait until the optional scan has finished so the saved plug-in descriptions
-    // can be resolved from the stable KnownPluginList.
+    // Resolve every saved instrument slot, not only tracks currently referenced
+    // by the active style or enabled Solo layers. A DAW preset must reconstruct
+    // the complete saved instrument layout, including currently unused tracks.
     if (isScanningPlugins.load()) {
         startTimer(500);
         return;
     }
 
-    // Build the exact set of host slots used by the restored arrangement:
-    // style channels that contain notes in at least one section, plus the enabled
-    // Solo layers' configured instrument slots. A MIDI channel with only setup
-    // metadata (Program Change/CC) but no notes is not a playable style track.
-    std::array<bool, 24> requiredTracks{};
-    int styleTrackCount = 0;
-    int percussionTrackCount = 0;
-    for (const auto& section : styleParser.sections) {
-        for (const auto& event : section.events) {
-            const int channel = juce::jlimit(0, 15, event.midiChannel - 1);
-            const int trackIndex = 8 + channel;
-            if (!requiredTracks[static_cast<size_t>(trackIndex)]) {
-                requiredTracks[static_cast<size_t>(trackIndex)] = true;
-                ++styleTrackCount;
-                if (styleParser.isPercussionChannel(channel + 1))
-                    ++percussionTrackCount;
-            }
-        }
-    }
-
-    int soloTrackCount = 0;
-    for (int layer = 0; layer < 3; ++layer) {
-        if (!soloLayerEnabled[static_cast<size_t>(layer)].load())
-            continue;
-        const int primaryTrack = juce::jlimit(0, 7, soloZoneTrack[static_cast<size_t>(layer)].load());
-        if (!requiredTracks[static_cast<size_t>(primaryTrack)]) {
-            requiredTracks[static_cast<size_t>(primaryTrack)] = true;
-            ++soloTrackCount;
-        }
-        const int secondaryTrack = juce::jlimit(0, 7, soloZoneSecondaryTrack[static_cast<size_t>(layer)].load());
-        if (!requiredTracks[static_cast<size_t>(secondaryTrack)]) {
-            requiredTracks[static_cast<size_t>(secondaryTrack)] = true;
-            ++soloTrackCount;
-        }
-    }
-
     std::vector<std::pair<int, juce::PluginDescription>> restoreRequests;
+    int savedInstrumentCount = 0;
     {
         const juce::ScopedLock loadLock(pluginLoadLock);
         for (int trackIndex = 0; trackIndex < static_cast<int>(tracks.size()); ++trackIndex) {
-            if (!requiredTracks[static_cast<size_t>(trackIndex)])
-                continue;
-
             const auto& slot = tracks[static_cast<size_t>(trackIndex)];
             const juce::ScopedLock useLock(slot.pluginUseLock);
             juce::AudioPluginInstance* existingInstance = nullptr;
@@ -1640,13 +1607,15 @@ void GalaxyHunterOneProcessor::timerCallback() {
                 savedPluginName = slot.hostedPluginName;
                 descriptionXml = slot.hostedPluginDescriptionXml;
             }
-            if (existingInstance != nullptr
-                && existingInstance->getPluginDescription().createIdentifierString() == savedIdentifier)
-                continue;
 
             if (savedPluginName.isEmpty()
                 || savedPluginName.equalsIgnoreCase("INT")
                 || savedIdentifier.isEmpty())
+                continue;
+
+            ++savedInstrumentCount;
+            if (existingInstance != nullptr
+                && existingInstance->getPluginDescription().createIdentifierString() == savedIdentifier)
                 continue;
 
             juce::PluginDescription description;
@@ -1673,21 +1642,21 @@ void GalaxyHunterOneProcessor::timerCallback() {
 
             if (descriptionFound)
                 restoreRequests.emplace_back(trackIndex, description);
+            else
+                juce::Logger::writeToLog(
+                    "Galaxy Hunter One: unable to resolve saved VSTi on track "
+                    + juce::String(trackIndex + 1) + " (" + savedPluginName
+                    + "), identifier: " + savedIdentifier);
         }
     }
 
     juce::Logger::writeToLog(
-        "Galaxy Hunter One: VSTi restore selection — "
-        + juce::String(styleTrackCount) + " style tracks ("
-        + juce::String(percussionTrackCount) + " percussion), "
-        + juce::String(soloTrackCount) + " unique enabled Solo tracks; "
-        + juce::String(static_cast<int>(restoreRequests.size())) + " saved instruments queued.");
+        "Galaxy Hunter One: preset VSTi restore — "
+        + juce::String(savedInstrumentCount) + " saved instruments; "
+        + juce::String(static_cast<int>(restoreRequests.size())) + " queued.");
 
     pluginRestoreRequested.store(false);
 
-    // Recreate only instruments assigned to the required style and Solo slots.
-    // Instrument state remains stored for all 24 slots, so unused tracks can be
-    // restored later if the user changes the style or Solo routing.
     for (const auto& request : restoreRequests)
         loadPluginForTrack(request.first, request.second);
 }
@@ -2870,8 +2839,15 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
 
         if (instance != nullptr) {
             juce::MemoryBlock pluginData;
-            instance->getStateInformation(pluginData);
-            pluginState = juce::Base64::toBase64(pluginData.getData(), pluginData.getSize());
+            try {
+                instance->getStateInformation(pluginData);
+                // Some instruments legitimately return an empty state block.
+                // Preserve the last known state instead of overwriting it with empty data.
+                if (pluginData.getSize() > 0)
+                    pluginState = juce::Base64::toBase64(pluginData.getData(), pluginData.getSize());
+            } catch (...) {
+                // Keep the last successfully captured or pending state for this instrument.
+            }
         }
 
         auto* t = state.createNewChildElement("Track");
@@ -2892,6 +2868,14 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
 void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInBytes) {
     auto state = getXmlFromBinary(data, sizeInBytes);
     if (state == nullptr) return;
+
+    // Invalidate queued or currently running loads from the previous project state.
+    // Otherwise an old asynchronous load could publish after the new preset is applied.
+    for (size_t i = 0; i < pluginLoadGeneration.size(); ++i) {
+        pluginLoadGeneration[i].fetch_add(1);
+        pluginLoading[i].store(false);
+    }
+
     tempoBPM.store(state->getDoubleAttribute("tempo", 120.0));
     styleParser.timeSigNum = juce::jlimit(1, 16, state->getIntAttribute("styleTimeSigNum", styleParser.timeSigNum));
     styleParser.timeSigDen = juce::jlimit(1, 16, state->getIntAttribute("styleTimeSigDen", styleParser.timeSigDen));
@@ -3008,20 +2992,52 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
         if (!t->hasTagName("Track")) continue;
         const int idx = t->getIntAttribute("index", -1);
         if (idx < 0 || idx >= 24) continue;
-        tracks[idx].muted.store(t->getIntAttribute("muted", 0) != 0);
-        tracks[idx].solo.store(t->getIntAttribute("solo", 0) != 0);
-        tracks[idx].volume.store(static_cast<float>(t->getDoubleAttribute("volume", 0.75)));
-        tracks[idx].pan.store(static_cast<float>(t->getDoubleAttribute("pan", 0.0)));
+        auto& track = tracks[static_cast<size_t>(idx)];
+        const juce::ScopedLock useLock(track.pluginUseLock);
+        track.muted.store(t->getIntAttribute("muted", 0) != 0);
+        track.solo.store(t->getIntAttribute("solo", 0) != 0);
+        track.volume.store(static_cast<float>(t->getDoubleAttribute("volume", 0.75)));
+        track.pan.store(static_cast<float>(t->getDoubleAttribute("pan", 0.0)));
         const int octaves = t->hasAttribute("transposeOctaves")
             ? t->getIntAttribute("transposeOctaves", 0)
             : juce::roundToInt(static_cast<float>(t->getIntAttribute("octave", 0)) / 12.0f);
-        tracks[idx].octaveTranspose.store(octaves);
-        tracks[idx].hostedPluginName = t->getStringAttribute("pluginName", {});
-        if (tracks[idx].hostedPluginName.equalsIgnoreCase("INT")) tracks[idx].hostedPluginName.clear();
-        tracks[idx].hostedPluginIdentifier = t->getStringAttribute("pluginIdentifier");
-        tracks[idx].hostedPluginDescriptionXml = t->getStringAttribute("pluginDescriptionXml");
-        tracks[idx].pendingPluginStateIdentifier = tracks[idx].hostedPluginIdentifier;
-        tracks[idx].pendingPluginStateBase64 = t->getStringAttribute("pluginStateBase64");
+        track.octaveTranspose.store(octaves);
+
+        const auto savedPluginName = t->getStringAttribute("pluginName");
+        const auto savedPluginIdentifier = t->getStringAttribute("pluginIdentifier");
+        const auto savedDescriptionXml = t->getStringAttribute("pluginDescriptionXml");
+        const auto savedPluginState = t->getStringAttribute("pluginStateBase64");
+
+        std::unique_ptr<juce::AudioPluginInstance> obsoleteInstance;
+        bool obsoleteWasPrepared = false;
+        {
+            const juce::ScopedLock pluginLock(pluginInstanceLock);
+            // A preset may replace a previously loaded instrument or leave the slot empty.
+            // Detach the old instance now so it cannot remain active if the new plug-in
+            // cannot be resolved from the saved description.
+            if (track.hostedPluginIdentifier != savedPluginIdentifier
+                || savedPluginIdentifier.isEmpty()) {
+                obsoleteInstance = std::move(track.pluginInstance);
+                obsoleteWasPrepared = track.pluginPrepared;
+                track.pluginPrepared = false;
+                track.pendingMidi.clear();
+                track.pendingProgramChange.store(false);
+            }
+            track.hostedPluginName = savedPluginName.equalsIgnoreCase("INT")
+                ? juce::String{} : savedPluginName;
+            track.hostedPluginIdentifier = savedPluginIdentifier;
+            track.hostedPluginDescriptionXml = savedDescriptionXml;
+            track.pendingPluginStateIdentifier = savedPluginIdentifier;
+            track.pendingPluginStateBase64 = savedPluginState;
+        }
+
+        if (obsoleteInstance != nullptr) {
+            if (obsoleteWasPrepared) {
+                try { obsoleteInstance->releaseResources(); }
+                catch (...) {}
+            }
+            obsoleteInstance.reset();
+        }
     }
     {
         for (int i = 0; i < 24; ++i) {
@@ -3051,10 +3067,8 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
             juce::MemoryOutputStream decoded;
             if (juce::Base64::convertFromBase64(decoded, pendingState)) {
                 instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
-                const juce::ScopedLock pluginLock(pluginInstanceLock);
-                if (track.pluginInstance.get() == instance
-                    && track.pendingPluginStateBase64 == pendingState)
-                    track.pendingPluginStateBase64.clear();
+                // Retain the serialized state as a fallback until a later
+                // non-empty getStateInformation() snapshot replaces it.
             }
         }
     }
