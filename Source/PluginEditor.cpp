@@ -288,12 +288,22 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             const double value = slider.getValue();
             const double minimum = slider.getMinimum();
             const double maximum = slider.getMaximum();
-            if (value <= minimum + 0.001)
-                stateImage = &knobDownImage;
-            else if (value >= maximum - 0.001)
-                stateImage = &knobUpImage;
-            else if (pitch && std::abs(value) <= 0.001)
-                stateImage = &knobMiddleImage;
+            const double range = juce::jmax(0.000001, maximum - minimum);
+            const double position = juce::jlimit(0.0, 1.0, (value - minimum) / range);
+
+            if (pitch) {
+                // Pitch Bender has exactly three supplied visual states:
+                // lower third, neutral middle third, and upper third.
+                if (position < (1.0 / 3.0))
+                    stateImage = &knobDownImage;
+                else if (position > (2.0 / 3.0))
+                    stateImage = &knobUpImage;
+                else
+                    stateImage = &knobMiddleImage;
+            } else if (modulation) {
+                // Modulation is a two-state control: lower half / upper half.
+                stateImage = position < 0.5 ? &knobDownImage : &knobUpImage;
+            }
         }
         if (stateImage != nullptr && stateImage->isValid()) {
             const auto stateBounds = juce::Rectangle<float>(
@@ -304,8 +314,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             return;
         }
 
-        // Between the exact end/centre positions, keep the existing continuous
-        // wheel movement so MIDI pitch bend and modulation remain smooth.
+        // Fallback artwork is used only if one of the supplied state PNGs is unavailable.
         const float travel = juce::jlimit(-1.0f, 1.0f,
             static_cast<float>(sliderPosProportional) * 2.0f - 1.0f);
         const float drawW = static_cast<float>(width) * 0.98f;
