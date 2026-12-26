@@ -206,6 +206,8 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       button3dWalnut(decodeEmbeddedPng(BinaryData::button_3d_walnut_png, BinaryData::button_3d_walnut_pngSize)),
       button3dNordic(decodeEmbeddedPng(BinaryData::button_3d_nordic_png, BinaryData::button_3d_nordic_pngSize)),
       rotaryKnobImage(decodeEmbeddedPng(BinaryData::hardware_knob_user_png, BinaryData::hardware_knob_user_pngSize)),
+      panoramaKnobImage(decodeEmbeddedPng(BinaryData::_001gemini_png, BinaryData::_001gemini_pngSize)),
+      panoramaKnobShadowImage(decodeEmbeddedPng(BinaryData::_001geminishadow_png, BinaryData::_001geminishadow_pngSize)),
       rotaryKnobObsidian(decodeEmbeddedPng(BinaryData::knob_3d_titanium_png, BinaryData::knob_3d_titanium_pngSize)),
       rotaryKnobWalnut(decodeEmbeddedPng(BinaryData::knob_3d_walnut_png, BinaryData::knob_3d_walnut_pngSize)),
       rotaryKnobNordic(decodeEmbeddedPng(BinaryData::knob_3d_nordic_png, BinaryData::knob_3d_nordic_pngSize)),
@@ -234,6 +236,8 @@ void Pa1000LookAndFeel::releaseCachedImages() noexcept {
     button3dWalnut = {};
     button3dNordic = {};
     rotaryKnobImage = {};
+    panoramaKnobImage = {};
+    panoramaKnobShadowImage = {};
     rotaryKnobObsidian = {};
     rotaryKnobWalnut = {};
     rotaryKnobNordic = {};
@@ -308,8 +312,9 @@ juce::Font Pa1000LookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHei
 
 void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPosProportional, float, float,
-                                       juce::Slider&) {
-    const auto& knob = getRotaryKnobImage();
+                                       juce::Slider& slider) {
+    const bool panorama = slider.getTooltip().startsWithIgnoreCase("Pan:");
+    const auto& knob = panorama ? panoramaKnobImage : getRotaryKnobImage();
     if (!knob.isValid())
         return;
 
@@ -402,7 +407,18 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         }
     }
 
+    // The panorama shadow remains fixed while only the knob face follows the pan value.
+    // Reset inherited component opacity; PNG alpha in the shadow is still preserved.
+    if (panorama && panoramaKnobShadowImage.isValid()) {
+        g.setOpacity(1.0f);
+        g.drawImageWithin(panoramaKnobShadowImage,
+                          juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),
+                          juce::roundToInt(knobSide), juce::roundToInt(knobSide),
+                          juce::RectanglePlacement::centred);
+    }
+
     // The physical knob rotates beneath the fixed red zero reference.
+    g.setOpacity(1.0f);
     g.saveState();
     g.addTransform(juce::AffineTransform::rotation(angle, centre.x, centre.y));
     g.drawImageWithin(knob, juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),

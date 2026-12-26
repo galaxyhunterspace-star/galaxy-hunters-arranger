@@ -57,6 +57,8 @@ private:
     juce::Image button3dWalnut;
     juce::Image button3dNordic;
     juce::Image rotaryKnobImage;
+    juce::Image panoramaKnobImage;
+    juce::Image panoramaKnobShadowImage;
     juce::Image rotaryKnobObsidian;
     juce::Image rotaryKnobWalnut;
     juce::Image rotaryKnobNordic;
