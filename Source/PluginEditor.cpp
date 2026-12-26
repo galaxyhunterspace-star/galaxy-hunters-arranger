@@ -345,7 +345,11 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         return;
     }
 
-    const float side = juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
+    // Give the panorama control a taller component viewport while keeping the blue ring at its original diameter.
+    // The extra vertical space prevents JUCE's component clip from cutting off the glow at the top and bottom.
+    const float side = panorama
+        ? juce::jmin(static_cast<float>(width), static_cast<float>(height) * 0.75f)
+        : juce::jmin(static_cast<float>(width), static_cast<float>(height)) * 1.015f;
     const auto bounds = juce::Rectangle<float>(centre.x - side * 0.5f, centre.y - side * 0.5f, side, side);
     const auto& rotaryImage = panorama ? panoramaKnobImage : knobWithShadowImage;
     const auto faceBounds = fitImageToBounds(rotaryImage, bounds);
@@ -5444,7 +5448,8 @@ void GalaxyHunterOneEditor::resized() {
         volSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 60.0f, colW - 13.0f, 140.0f));
         panSliders[i].setVisible(true);
         panSliders[i].setValue(processor.tracks[trk].pan.load(), juce::dontSendNotification);
-        panSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 218.0f, colW - 4.0f, 30.0f));
+        // Expand the pan slider's drawing viewport vertically; retain the original ring diameter and move it slightly up to clear the scale label.
+        panSliders[i].setBounds(toScreen(tx + 2.0f, mixY + 208.0f, colW - 4.0f, 40.0f));
         const float panScaleX = tx + 2.0f;
         const float panScaleWidth = (colW - 4.0f) / 3.0f;
         for (int tick = 0; tick < 3; ++tick) {
