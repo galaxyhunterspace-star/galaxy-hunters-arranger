@@ -457,11 +457,9 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
         g.setColour(juce::Colour(0xffa6eaff));
         g.drawRoundedRectangle(imageBounds, cornerRadius, 1.15f);
     }
-    if (highlighted) {
-        g.setColour(juce::Colours::white.withAlpha(0.10f));
-        g.fillRoundedRectangle(imageBounds.reduced(imageBounds.getHeight() * 0.08f),
-                               cornerRadius * 0.5f);
-    }
+    // Hover is intentionally visually neutral: keep the supplied button artwork
+    // and the explicit active/pressed outlines, but never draw a white hover frame.
+    juce::ignoreUnused(highlighted);
 }
 
 void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
@@ -4676,7 +4674,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const float columnWidth = 52.0f;
         const float columnGap = 8.0f;
         const float firstY = 130.0f;
-        const float rowPitch = 60.0f;
+        const float rowPitch = 64.0f;
         g.setColour(juce::Colour(0xff303438));
         g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
         for (size_t row = 0; row < captions.size(); ++row) {
@@ -4684,9 +4682,9 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 const auto caption = captions[row][col];
                 if (caption == nullptr || caption[0] == '\0') continue;
                 const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
-                const float y = firstY + static_cast<float>(row) * rowPitch - 8.0f;
+                const float y = firstY + static_cast<float>(row) * rowPitch - 5.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
-                    juce::roundToInt(columnWidth), 7), juce::Justification::centred, 1);
+                    juce::roundToInt(columnWidth), 5), juce::Justification::centred, 1);
             }
         }
     }
@@ -4694,10 +4692,10 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // Horizontal graphite separators: one line between each row of square buttons.
     {
         const float firstY = 130.0f;
-        const float rowPitch = 60.0f;
+        const float rowPitch = 64.0f;
         g.setColour(juce::Colour(0xff55595d));
         for (int row = 1; row < 5; ++row) {
-            const float y = firstY + static_cast<float>(row) * rowPitch - 1.0f;
+            const float y = firstY + static_cast<float>(row) * rowPitch - 6.0f;
             g.drawLine(88.0f, y, 344.0f, y, 1.0f);
         }
     }
@@ -4762,7 +4760,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     // SCREEN 2 (combined arranger + solo mixer)
     const juce::Rectangle<float> scr2(470.0f, 70.0f, 1068.0f, 380.0f);
     // Mixer area uses the same flat silver-grey as the surrounding chassis.
-    g.setColour(juce::Colour(0xff9da0a3));
+    // Keep the mixer field visually continuous and dark; remove the grey striping.
+    g.setColour(juce::Colour(0xff080d13));
     g.fillRect(scr2.toNearestInt());
 
     {
@@ -4776,8 +4775,8 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         const int labelW = 84;
         auto drawParameterTag = [&](const juce::String& caption, int y, int h = 16) {
             const juce::Rectangle<int> tag(labelX, y, labelW, h);
-            g.setColour(juce::Colour(0xff34383c));
-            g.setFont(juce::Font(juce::FontOptions(caption.length() > 14 ? 6.0f : 7.2f).withStyle("Bold")));
+            g.setColour(juce::Colour(0xffe2e8f0));
+            g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
             g.drawText(caption, tag, juce::Justification::centredRight);
         };
         drawParameterTag("CHANNEL", 112, 18);
@@ -4787,7 +4786,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         drawParameterTag("TRANSPOSE BY OCTAVE", 367, 19);
         drawParameterTag("INSTRUMENT", 388, 19);
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.setColour(juce::Colour(0xff34383c));
+        g.setColour(juce::Colour(0xffe2e8f0));
         g.drawText("ARRANGER TRACKS", static_cast<int>(trackStartX), 74, static_cast<int>(arrangerWidth), 20, juce::Justification::left);
         g.drawText("SOLO SOUNDS", static_cast<int>(trackStartX + arrangerWidth), 74,
                    static_cast<int>(colW * 3.0f), 20, juce::Justification::centred);
@@ -4805,7 +4804,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
             const int trk = getBoundTrackForSlot(i);
             const float cx = trackStartX + i * colW;
             const juce::Rectangle<float> slot(cx + 2.0f, scr2.getY() + 40.0f, colW - 4.0f, scr2.getHeight() - 42.0f);
-            g.setColour(i >= arrangerCount ? palette.soloTrack : palette.styleTrack);
+            g.setColour(i >= arrangerCount ? juce::Colour(0xff151d27) : juce::Colour(0xff101820));
             g.fillRoundedRectangle(slot, 5.0f);
             g.setColour(i == arrangerCount ? skinAccent() : skinAccent().darker(0.45f));
 
@@ -5103,19 +5102,20 @@ void GalaxyHunterOneEditor::resized() {
 
     // SELECT STYLE sits inside the ARRANGER STATUS card with its caption painted to the left.
     loadStyBtn.setButtonText("");
-    loadStyBtn.setBounds(toScreen(392.0f, 428.0f, 44.0f, 18.0f));
-    // Compact single-row utility strip; plugin scanning lives inside OPTIONS.
+    loadStyBtn.setBounds(toScreen(300.0f, 88.0f, 72.0f, 16.0f));
+    // SELECT STYLE and OPTIONS live inside the black ARRANGER STATUS display.
+    vstOptionsBtn.setBounds(toScreen(376.0f, 88.0f, 62.0f, 16.0f));
+    // Global transpose label and its arrows share the same horizontal control row.
     const float topY = 18.0f, topH = 48.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeUpButton.setBounds(toScreen(806.0f, topY, 36.0f, topH));
-    globalTransposeDownButton.setBounds(toScreen(842.0f, topY, 36.0f, topH));
-    globalTransposeLabel.setBounds(toScreen(806.0f, 4.0f, 72.0f, 12.0f));
-    loadDrumsVstiBtn.setBounds(toScreen(886.0f, topY, 120.0f, topH));
-    loadSelectedVstiBtn.setBounds(toScreen(1014.0f, topY, 140.0f, topH));
-    skinButton.setBounds(toScreen(1162.0f, topY, 100.0f, topH));
-    showVstiStatusBtn.setBounds(toScreen(1270.0f, topY, 140.0f, topH));
-    vstOptionsBtn.setBounds(toScreen(1418.0f, topY, 170.0f, topH));
+    globalTransposeLabel.setBounds(toScreen(790.0f, topY, 84.0f, topH));
+    globalTransposeUpButton.setBounds(toScreen(878.0f, topY, 34.0f, topH));
+    globalTransposeDownButton.setBounds(toScreen(914.0f, topY, 34.0f, topH));
+    loadDrumsVstiBtn.setBounds(toScreen(952.0f, topY, 120.0f, topH));
+    loadSelectedVstiBtn.setBounds(toScreen(1080.0f, topY, 140.0f, topH));
+    skinButton.setBounds(toScreen(1228.0f, topY, 100.0f, topH));
+    showVstiStatusBtn.setBounds(toScreen(1336.0f, topY, 140.0f, topH));
     scanPluginsBtn.setVisible(false);
     scanStatusLabel.setBounds(toScreen(1190.0f, 99.0f, 398.0f, 14.0f));
 
@@ -5233,8 +5233,9 @@ void GalaxyHunterOneEditor::resized() {
 
 
     // The left rail carries only the STYLE EDITOR caption; each arranger track owns its button.
-    styleEditorLabel.setBounds(toScreen(470.0f, 408.0f, 84.0f, 37.0f));
-    styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xff34383c));
+    styleEditorLabel.setBounds(toScreen(470.0f, 408.0f, 84.0f, 19.0f));
+    styleEditorLabel.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
+    styleEditorLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe2e8f0));
     styleEditorLabel.setJustificationType(juce::Justification::centredRight);
 
     // Six-octave keyboard: C2 through B7 (42 white keys), raised toward the upper panel. Widening the window
