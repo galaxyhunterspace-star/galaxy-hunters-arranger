@@ -230,7 +230,7 @@ private:
     std::atomic<bool> flushStyleNotesRequested{false};
 
     std::set<int> heldLeftHandNotes;
-    // Last non-empty left-hand chord confirmed after the 65 ms debounce.
+    // Last non-empty left-hand chord confirmed after the configured reaction interval.
     // It remains available after key release so style chord tracks never fall back to single notes.
     std::set<int> lastConfirmedLeftHandChordNotes;
     int chordDebounceSamplesRemaining = 0;
