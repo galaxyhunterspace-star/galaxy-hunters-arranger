@@ -4716,7 +4716,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     }
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-    g.drawText(nextText, static_cast<int>(heroCard.getX() + 12.0f), static_cast<int>(heroCard.getY() + 88.0f),
+    g.drawText(nextText, static_cast<int>(heroCard.getX() + 12.0f), static_cast<int>(heroCard.getY() + 91.0f),
                190, 12, juce::Justification::left, true);
 
     // Arranger section controls are real JUCE buttons on the transport strip.
