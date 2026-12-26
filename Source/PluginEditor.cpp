@@ -4658,7 +4658,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(9.0f)));
     g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  —",
-               heroCard.getX() + 92.0f, heroCard.getY() + 27.0f, 92.0f, 16.0f,
+               heroCard.getX() + 170.0f, heroCard.getY() + 27.0f, 150.0f, 16.0f,
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
     g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
