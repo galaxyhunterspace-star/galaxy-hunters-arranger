@@ -518,7 +518,7 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
     if (volumeFader)
         return; // Volume caps are painted by the parent after all children, outside the slider clip.
 
-    const float proportion = static_cast<float>(slider.valueToProportionOfLength(slider.getValue()));
+    const float proportion = static_cast<float>(const_cast<juce::Slider&>(slider).valueToProportionOfLength(slider.getValue()));
     const float capW = juce::jmin(static_cast<float>(width) * 0.82f, 76.0f);
     const float aspect = capImage.isValid()
         ? static_cast<float>(capImage.getHeight()) / static_cast<float>(capImage.getWidth())
