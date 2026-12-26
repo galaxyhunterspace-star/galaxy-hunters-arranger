@@ -253,7 +253,7 @@ const juce::Image& Pa1000LookAndFeel::getHardwareButtonSmallImage() const noexce
     return buttonWithShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getRotaryKnobImage() const noexcept {
-    return knobWithShadowImage;
+    return knobNoShadowImage;
 }
 const juce::Image& Pa1000LookAndFeel::getVerticalFaderCapImage() const noexcept {
     return faderWithShadowImage;
@@ -382,28 +382,31 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
     g.restoreState();
 
-    // The pan indicator is absent at exact centre. When pan moves, a graphite
-    // arc and endpoint marker grow from twelve o'clock toward the selected side.
+    // Pan arc grows outward from the exact zero position, in either direction.
+    // Match the blue-violet used by the mixer volume-level LEDs.
     if (panorama && std::abs(slider.getValue()) > 0.005) {
         const float ledRadius = side * 0.465f;
-        const float ledMiddle = juce::MathConstants<float>::pi * 1.5f;
+        const float zeroAngle = juce::MathConstants<float>::pi * 1.5f;
         const float position = juce::jlimit(0.0f, 1.0f,
             static_cast<float>((slider.getValue() - slider.getMinimum())
                 / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
         const float currentAngle = juce::MathConstants<float>::pi
             + position * juce::MathConstants<float>::pi;
-        const float from = juce::jmin(currentAngle, ledMiddle);
-        const float to = juce::jmax(currentAngle, ledMiddle);
         juce::Path activeArc;
-        activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
-                                from, to, true);
-        g.setColour(juce::Colour(0xff34383c).withAlpha(0.96f));
+        if (slider.getValue() > 0.0)
+            activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
+                                    zeroAngle, currentAngle, true);
+        else
+            activeArc.addCentredArc(centre.x, centre.y, ledRadius, ledRadius, 0.0f,
+                                    currentAngle, zeroAngle, true);
+        const auto panLedColour = juce::Colour(0xff1844ad);
+        g.setColour(panLedColour.withAlpha(0.96f));
         g.strokePath(activeArc, juce::PathStrokeType(side * 0.075f,
             juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
         const juce::Point<float> endpoint(
             centre.x + std::cos(currentAngle) * ledRadius,
             centre.y + std::sin(currentAngle) * ledRadius);
+        g.setColour(panLedColour);
         g.fillEllipse(endpoint.x - side * 0.045f, endpoint.y - side * 0.045f,
                       side * 0.09f, side * 0.09f);
     }
@@ -685,9 +688,8 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
 
     for (auto* largeButton : { &addVst3Btn, &removeVst3Btn, &addVst2Btn, &removeVst2Btn,
                                &scanNowBtn, &scanNewBtn, &closeBtn, &activateLicenseBtn })
-        largeButton->getProperties()["largeOptionsText"] = true;
-    rememberPluginsBtn.getProperties()["largeOptionsText"] = true;
-    rememberPluginsBtn.setFont(juce::Font(juce::FontOptions(22.0f).withStyle("Bold")));
+        largeButton->getProperties().set("largeOptionsText", true);
+    rememberPluginsBtn.getProperties().set("largeOptionsText", true);
     rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
     rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
     addAndMakeVisible(rememberPluginsBtn);
@@ -3336,7 +3338,7 @@ setResizable(true, true);
     leftHandReactionInput.setTooltip("Left Hand Reaction in milliseconds (5-100 ms).");
     leftHandReactionInput.onReturnKey = [this]() { applyLeftHandReactionButton.triggerClick(); };
     addAndMakeVisible(leftHandReactionInput);
-    applyLeftHandReactionButton.getProperties()["largeOptionsText"] = true;
+    applyLeftHandReactionButton.getProperties().set("largeOptionsText", true);
     applyLeftHandReactionButton.setButtonText("SET");
     applyLeftHandReactionButton.setTooltip("Apply the Left Hand Reaction time in milliseconds.");
     applyLeftHandReactionButton.onClick = [this]() {
