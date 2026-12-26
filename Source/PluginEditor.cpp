@@ -374,12 +374,30 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                 if (segment == 0) activeArc.startNewSubPath(point);
                 else activeArc.lineTo(point);
             }
-            g.setColour(panLedColour.withAlpha(0.96f));
+            // Soft light-cyan bloom beneath the saturated blue LED arc.
+            // Several broad, low-alpha strokes create a smooth glow without
+            // washing out the crisp central indicator.
+            const auto panGlowColour = juce::Colour(0xff79dfff);
+            g.setColour(panGlowColour.withAlpha(0.10f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.16f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(panGlowColour.withAlpha(0.16f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.105f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour(panGlowColour.withAlpha(0.24f));
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.055f,
+                juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            // Crisp saturated blue core remains visible over the glow.
+            g.setColour(panLedColour.withAlpha(0.98f));
             g.strokePath(activeArc, juce::PathStrokeType(side * 0.026f,
                 juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             const juce::Point<float> endpoint(
                 centre.x + std::cos(currentAngle) * ledRadius,
                 centre.y + std::sin(currentAngle) * ledRadius);
+            g.setColour(panGlowColour.withAlpha(0.22f));
+            g.fillEllipse(endpoint.x - side * 0.085f, endpoint.y - side * 0.085f,
+                          side * 0.17f, side * 0.17f);
             g.setColour(panLedColour);
             g.fillEllipse(endpoint.x - side * 0.04f, endpoint.y - side * 0.04f,
                           side * 0.08f, side * 0.08f);
