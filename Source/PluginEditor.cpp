@@ -365,8 +365,13 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     // Panorama's zero value is the centre of its -64..+64 range. Rotate the
     // red pointer around that centre so zero is exactly at 12 o'clock.
     const float rotaryRange = rotaryEndAngle - rotaryStartAngle;
+    // Derive pan directly from its -1..+1 value range: exact zero maps to
+    // zero image rotation, leaving the knob's pointer at twelve o'clock.
+    const float panPosition = juce::jlimit(0.0f, 1.0f,
+        static_cast<float>((slider.getValue() - slider.getMinimum())
+            / juce::jmax(0.000001, slider.getMaximum() - slider.getMinimum())));
     const float rotaryAngle = panorama
-        ? (sliderPosProportional - 0.5f) * rotaryRange
+        ? (panPosition - 0.5f) * rotaryRange
         : rotaryStartAngle + sliderPosProportional * rotaryRange;
     g.saveState();
     g.addTransform(juce::AffineTransform::rotation(rotaryAngle, centre.x, centre.y));
@@ -1082,7 +1087,7 @@ void SplitPointMarker::paint(juce::Graphics& g) {
 }
 void SplitPointMarker::mouseDown(const juce::MouseEvent& e) {
     const float hTotal = static_cast<float>(getHeight());
-    const float labelH = juce::jmax(6.0f, hTotal * 0.22f);
+    const float labelH = juce::jmax(6.0f, hTotal * 0.25f);
     const float rowStep = juce::jmax(1.0f, (hTotal - labelH) / 3.0f);
     const float splitX = xForNote(chordSplitNote);
     if ((e.position.y < labelH + 4.0f || e.position.y > hTotal - 10.0f)
