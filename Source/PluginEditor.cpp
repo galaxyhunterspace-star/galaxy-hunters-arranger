@@ -359,10 +359,22 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                       shadowW, shadowH);
     }
 
+
+    // Panorama's zero value is the centre of its -64..+64 range. Rotate the
+    // red pointer around that centre so zero is exactly at 12 o'clock.
+    const float rotaryRange = rotaryEndAngle - rotaryStartAngle;
+    const float rotaryAngle = panorama
+        ? (sliderPosProportional - 0.5f) * rotaryRange
+        : rotaryStartAngle + sliderPosProportional * rotaryRange;
+    g.saveState();
+    g.addTransform(juce::AffineTransform::rotation(rotaryAngle, centre.x, centre.y));
+    g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
+    g.restoreState();
+
     // Panorama LED scale: -64 at the left, zero at twelve o'clock,
     // and +64 at the right. The illuminated arc tracks the live pan value.
     if (panorama) {
-        const float ledRadius = side * 0.535f;
+        const float ledRadius = side * 0.465f;
         const float ledStart = juce::MathConstants<float>::pi;
         const float ledMiddle = juce::MathConstants<float>::pi * 1.5f;
         const float ledEnd = juce::MathConstants<float>::twoPi;
@@ -378,7 +390,7 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         };
         const auto fullTrack = makeLedArc(ledStart, ledEnd);
         g.setColour(juce::Colour(0xff26343b).withAlpha(0.95f));
-        g.strokePath(fullTrack, juce::PathStrokeType(side * 0.045f,
+        g.strokePath(fullTrack, juce::PathStrokeType(side * 0.032f,
             juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         if (std::abs(currentAngle - ledMiddle) > 0.008f) {
@@ -386,10 +398,10 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
             const float to = currentAngle < ledMiddle ? ledMiddle : currentAngle;
             const auto activeArc = makeLedArc(from, to);
             g.setColour(juce::Colour(0xff54dfff).withAlpha(0.18f));
-            g.strokePath(activeArc, juce::PathStrokeType(side * 0.13f,
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.085f,
                 juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             g.setColour(juce::Colour(0xff78eaff).withAlpha(0.95f));
-            g.strokePath(activeArc, juce::PathStrokeType(side * 0.047f,
+            g.strokePath(activeArc, juce::PathStrokeType(side * 0.034f,
                 juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
@@ -400,16 +412,6 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
                       side * 0.036f, side * 0.036f);
     }
 
-    // Panorama's zero value is the centre of its -64..+64 range. Rotate the
-    // red pointer around that centre so zero is exactly at 12 o'clock.
-    const float rotaryRange = rotaryEndAngle - rotaryStartAngle;
-    const float rotaryAngle = panorama
-        ? (sliderPosProportional - 0.5f) * rotaryRange
-        : rotaryStartAngle + sliderPosProportional * rotaryRange;
-    g.saveState();
-    g.addTransform(juce::AffineTransform::rotation(rotaryAngle, centre.x, centre.y));
-    g.drawImage(knobNoShadowImage, faceBounds, juce::RectanglePlacement::centred);
-    g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
