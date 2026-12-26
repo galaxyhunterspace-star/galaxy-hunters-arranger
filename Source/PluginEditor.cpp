@@ -414,16 +414,22 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         g.fillEllipse(zeroPoint.x - side * 0.03f, zeroPoint.y - side * 0.03f,
                       side * 0.06f, side * 0.06f);
 
-        // Draw the supplied Gemini knob inside the LED ring. Its white index mark
-        // rotates through the same sweep as the pan position arc, while the ring
-        // and its glow remain stationary and fully visible around the knob.
+        // Layer order: the dynamic pan ring is already drawn at the bottom.
+        // Add the fixed shadow next, then place the rotating Gemini knob above it.
         const float knobSide = side * 0.92f;
         const juce::Rectangle<float> knobBounds(
             centre.x - knobSide * 0.5f, centre.y - knobSide * 0.5f,
             knobSide, knobSide);
+
+        // The shadow stays fixed and shares the exact centre and bounds of the knob.
+        // Reset inherited component opacity while preserving the PNG's own alpha.
+        if (knobShadowImage.isValid()) {
+            g.setOpacity(1.0f);
+            g.drawImage(knobShadowImage, knobBounds, juce::RectanglePlacement::centred);
+        }
+
+        // The knob is the topmost layer; only this artwork rotates with the pan value.
         g.saveState();
-        // Keep the supplied knob artwork fully opaque and visually in front of
-        // the pan ring, regardless of inherited Graphics opacity from parent components.
         g.setOpacity(1.0f);
         g.addTransform(juce::AffineTransform::rotation(sweepAngle, centre.x, centre.y));
         g.drawImage(panoramaKnobImage, knobBounds, juce::RectanglePlacement::centred);
