@@ -99,8 +99,6 @@ private:
 
         juce::ToggleButton rememberPluginsBtn{"REMEMBER SCANNED INSTRUMENTS"};
         juce::Label rememberPluginsCaption{"rememberPluginsCaption", "REMEMBER SCANNED INSTRUMENTS"};
-        juce::Label transparencyLabel{"transparencyLabel", "WINDOW TRANSPARENCY"};
-        juce::Slider transparencySlider;
         juce::TextButton scanNowBtn{"SCAN NOW"};
         juce::TextButton scanNewBtn{"SCAN NEW VSTi"};
         juce::TextButton closeBtn{"CLOSE"};

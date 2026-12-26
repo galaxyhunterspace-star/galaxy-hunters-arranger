@@ -766,18 +766,6 @@ VstPathsOptionsWindow::ContentComponent::ContentComponent(
     rememberPluginsBtn.setToggleState(processor.isRememberingScannedPlugins(), juce::dontSendNotification);
     rememberPluginsBtn.onClick = [this]() { processor.setRememberScannedPlugins(rememberPluginsBtn.getToggleState()); };
     addAndMakeVisible(rememberPluginsBtn);
-    transparencyLabel.setColour(juce::Label::textColourId, juce::Colour(0xffcbd5e1));
-    transparencyLabel.setFont(juce::Font(juce::FontOptions(16.0f).withStyle("Bold")));
-    addAndMakeVisible(transparencyLabel);
-    transparencySlider.setName("OPTIONS_TRANSPARENCY");
-    transparencySlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    transparencySlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 72, 28);
-    transparencySlider.setRange(0.0, 50.0, 1.0);
-    transparencySlider.setValue(processor.windowTransparencyPercent.load(), juce::dontSendNotification);
-    transparencySlider.setTextValueSuffix(" %");
-    transparencySlider.setTooltip("Requested editor-window transparency. The DAW host and operating system must support alpha-composited plug-in windows.");
-    transparencySlider.onValueChange = [this]() { processor.windowTransparencyPercent.store(juce::jlimit(0, 50, juce::roundToInt(transparencySlider.getValue()))); };
-    addAndMakeVisible(transparencySlider);
 
     licenseTitle.setColour(juce::Label::textColourId, skinAccent());
     licenseTitle.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
@@ -878,12 +866,6 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.drawRoundedRectangle(juce::Rectangle<float>(margin, listY1, listWidth, listHeight), 5.0f * scale, 1.0f);
     g.drawRoundedRectangle(juce::Rectangle<float>(margin, listY2, listWidth, listHeight), 5.0f * scale, 1.0f);
 
-    g.setColour(themePalette().mutedText);
-    g.setFont(juce::Font(juce::FontOptions(11.0f * scale)));
-    g.drawText("0% = opaque - 50% = maximum requested transparency",
-               juce::Rectangle<int>(juce::roundToInt(margin), juce::roundToInt(558.0f * scale),
-                                    juce::roundToInt(listWidth), juce::roundToInt(24.0f * scale)),
-               juce::Justification::centredLeft);
 }
 
 void VstPathsOptionsWindow::ContentComponent::resized() {
@@ -919,13 +901,6 @@ void VstPathsOptionsWindow::ContentComponent::resized() {
 
     rememberPluginsBtn.setBounds(bounds(28.0f, 458.0f, static_cast<float>(innerWidth) / scale, 34.0f));
     rememberPluginsCaption.setBounds(margin, juce::roundToInt(492.0f * scale), innerWidth, captionHeight);
-    transparencyLabel.setBounds(margin, juce::roundToInt(522.0f * scale),
-                                juce::roundToInt(250.0f * scale), juce::roundToInt(34.0f * scale));
-    transparencySlider.setBounds(margin + juce::roundToInt(264.0f * scale),
-                                 juce::roundToInt(522.0f * scale),
-                                 juce::jmax(100, innerWidth - juce::roundToInt(264.0f * scale)),
-                                 juce::roundToInt(34.0f * scale));
-
     licenseTitle.setBounds(bounds(28.0f, 584.0f, static_cast<float>(innerWidth) / scale, 26.0f));
     const int activateWidth = juce::roundToInt(180.0f * scale);
     licenseCodeInput.setBounds(margin, juce::roundToInt(614.0f * scale),
@@ -981,9 +956,6 @@ void Pa1000LookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, b
 }
 
 juce::Font Pa1000LookAndFeel::getLabelFont(juce::Label& label) {
-    if (auto* parent = label.getParentComponent(); parent != nullptr
-        && parent->getName() == "OPTIONS_TRANSPARENCY")
-        return juce::Font(juce::FontOptions(16.0f));
     return juce::LookAndFeel_V4::getLabelFont(label);
 }
 
@@ -4731,8 +4703,6 @@ void GalaxyHunterOneEditor::timerCallback() {
         auto* button = shortcutBindings[static_cast<size_t>(pendingMidiAction)].button;
         if (button != nullptr) button->triggerClick();
     }
-    const int transparency = juce::jlimit(0, 50, processor.windowTransparencyPercent.load());
-    setAlpha(1.0f - static_cast<float>(transparency) / 100.0f);
     updateHostedPluginResidency();
     // Tempo-following beat display for the rhythm/transition monitor.
     static double beatClockMs = 0.0;

@@ -153,7 +153,6 @@ public:
     std::atomic<int> pitchBendValue{8192};
     std::atomic<int> modulationValue{0};
     std::atomic<float> masterVolume{0.9f};
-    std::atomic<int> windowTransparencyPercent{0};
     std::atomic<int> chordMode{0};
     std::atomic<int> preferredVendor{0};
     std::array<std::atomic<bool>, 128> livePressedNotes{};

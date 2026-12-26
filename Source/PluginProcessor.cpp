@@ -2799,7 +2799,6 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
     state.setAttribute("pitchBendValue", pitchBendValue.load());
     state.setAttribute("modulationValue", modulationValue.load());
     state.setAttribute("masterVolume", masterVolume.load());
-    state.setAttribute("windowTransparencyPercent", juce::jlimit(0, 50, windowTransparencyPercent.load()));
     state.setAttribute("stylePath", loadedStylePath);
     for (int channel = 0; channel < 16; ++channel) {
         auto* ch = state.createNewChildElement("StyleChannel");
@@ -2920,11 +2919,6 @@ void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInB
     pitchBendValue.store(juce::jlimit(0, 16383, state->getIntAttribute("pitchBendValue", 8192)));
     modulationValue.store(juce::jlimit(0, 127, state->getIntAttribute("modulationValue", 0)));
     masterVolume.store(static_cast<float>(state->getDoubleAttribute("masterVolume", 0.9)));
-    const int savedTransparency = state->getIntAttribute("windowTransparencyPercent", 0);
-    const bool legacyDefaultTransparency =
-        !state->hasAttribute("stateVersion") && savedTransparency == 30;
-    windowTransparencyPercent.store(juce::jlimit(
-        0, 50, legacyDefaultTransparency ? 0 : savedTransparency));
     for (int channel = 0; channel < 16; ++channel) {
         styleParser.channelPrograms[static_cast<size_t>(channel)] = -1;
         styleParser.channelBankMsb[static_cast<size_t>(channel)] = 0;
