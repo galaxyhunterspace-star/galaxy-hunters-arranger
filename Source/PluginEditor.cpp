@@ -179,6 +179,26 @@ float getButtonCaptionBandHeight(const juce::TextButton& button) {
     return juce::jmin(10.0f, height * 0.34f, juce::jmax(0.0f, height - 8.0f));
 }
 
+bool isButtonFunctionActive(const juce::Button& button) {
+    const auto& properties = button.getProperties();
+    return button.getToggleState()
+        || static_cast<bool>(properties["greenPulse"])
+        || static_cast<bool>(properties["greenOutline"])
+        || static_cast<bool>(properties["activeSection"])
+        || static_cast<bool>(properties["redPulse"])
+        || static_cast<bool>(properties["redOutline"]);
+}
+
+void applyButtonActiveScale(juce::Graphics& g, const juce::Button& button, bool pressed) {
+    if (!pressed && !isButtonFunctionActive(button))
+        return;
+    const float cx = static_cast<float>(button.getWidth()) * 0.5f;
+    const float cy = static_cast<float>(button.getHeight()) * 0.5f;
+    g.addTransform(juce::AffineTransform::translation(cx, cy)
+                       .scaled(0.95f)
+                       .translated(-cx, -cy));
+}
+
 juce::Image decodeEmbeddedPng(const void* data, int dataSize) {
     juce::MemoryInputStream stream(data, static_cast<size_t>(dataSize), false);
     juce::PNGImageFormat png;
@@ -407,25 +427,6 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         }
     }
 
-    // The panorama shadow remains fixed while only the knob face follows the pan value.
-    // Reset inherited component opacity; PNG alpha in the shadow is still preserved.
-    if (panorama && panoramaKnobShadowImage.isValid()) {
-        g.setOpacity(1.0f);
-        g.drawImageWithin(panoramaKnobShadowImage,
-                          juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),
-                          juce::roundToInt(knobSide), juce::roundToInt(knobSide),
-                          juce::RectanglePlacement::centred);
-    }
-
-    // The physical knob rotates beneath the fixed red zero reference.
-    g.setOpacity(1.0f);
-    g.saveState();
-    g.addTransform(juce::AffineTransform::rotation(angle, centre.x, centre.y));
-    g.drawImageWithin(knob, juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),
-                      juce::roundToInt(knobSide), juce::roundToInt(knobSide),
-                      juce::RectanglePlacement::centred);
-    g.restoreState();
-
     const float arcRadius = custom3d ? side * 0.44f : side * 0.398f;
     const float arcWidth = juce::jmax(1.8f, side * 0.058f);
     if (!custom3d && std::abs(value) > 0.004f) {
@@ -452,6 +453,26 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
     g.fillRoundedRectangle(centre.x - tickW, tickY - 0.8f, tickW * 2.0f, tickH + 1.6f, tickW);
     g.setColour(juce::Colour(0xffff3038));
     g.fillRoundedRectangle(centre.x - tickW * 0.5f, tickY, tickW, tickH, tickW * 0.5f);
+
+    // The panorama shadow remains fixed while only the knob face follows the pan value.
+    // Reset inherited component opacity; PNG alpha in the shadow is still preserved.
+    if (panorama && panoramaKnobShadowImage.isValid()) {
+        g.setOpacity(1.0f);
+        g.drawImageWithin(panoramaKnobShadowImage,
+                          juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),
+                          juce::roundToInt(knobSide), juce::roundToInt(knobSide),
+                          juce::RectanglePlacement::centred);
+    }
+
+    // The physical knob rotates beneath the fixed red zero reference.
+    g.setOpacity(1.0f);
+    g.saveState();
+    g.addTransform(juce::AffineTransform::rotation(angle, centre.x, centre.y));
+    g.drawImageWithin(knob, juce::roundToInt(knobBounds.getX()), juce::roundToInt(knobBounds.getY()),
+                      juce::roundToInt(knobSide), juce::roundToInt(knobSide),
+                      juce::RectanglePlacement::centred);
+    g.restoreState();
+
 }
 void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                       float sliderPos, float, float,
@@ -701,6 +722,8 @@ void Pa1000LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
 void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button,
                                            const juce::Colour&, bool highlighted, bool down) {
+    g.saveState();
+    applyButtonActiveScale(g, button, down);
     const bool custom3dBtn = skinIndex >= 2;
     auto bounds = button.getLocalBounds().toFloat().reduced(custom3dBtn ? 0.8f : 1.0f);
 
@@ -712,11 +735,7 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     juce::ignoreUnused(captionBounds);
     const auto r = down && custom3dBtn ? bounds.translated(0.0f, 1.0f) : bounds;
 
-    const bool isActive = button.getToggleState()
-                       || static_cast<bool>(button.getProperties()["greenPulse"])
-                       || static_cast<bool>(button.getProperties()["greenOutline"])
-                       || static_cast<bool>(button.getProperties()["activeSection"])
-                       || (static_cast<bool>(button.getProperties()["styleEditorTool"]) && button.getToggleState());
+    const bool isActive = isButtonFunctionActive(button);
     const bool red = static_cast<bool>(button.getProperties()["redPulse"])
                   || static_cast<bool>(button.getProperties()["redOutline"]);
     const bool useSmallButton = button.getProperties()["buttonSize"].toString() == "small";
@@ -796,6 +815,7 @@ void Pa1000LookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
         const float inset = faceBounds.getHeight() * 0.08f;
         g.fillRoundedRectangle(faceBounds.reduced(inset), cornerRadius * 0.5f);
     }
+    g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& button,
@@ -803,6 +823,8 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     const auto text = button.getButtonText();
     if (text.isEmpty())
         return;
+    g.saveState();
+    applyButtonActiveScale(g, button, down);
     const bool custom3dBtn = skinIndex >= 2;
     const bool isArrow = (text == juce::String::charToString(0x25B2)
                        || text == juce::String::charToString(0x25BC));
@@ -816,6 +838,7 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         g.setColour(glyphColour);
         g.setFont(juce::Font(juce::FontOptions(juce::jlimit(7.0f, 10.5f, button.getHeight() * 0.44f)).withStyle("Bold")));
         g.drawText(text, button.getLocalBounds(), juce::Justification::centred, false);
+        g.restoreState();
         return;
     }
 
@@ -852,12 +875,15 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
         g.drawFittedText(text, textRect.translated(0, 1), juce::Justification::centred, 1);
         g.setColour(textColour);
         g.drawFittedText(text, textRect, juce::Justification::centred, 1);
+        g.restoreState();
         return;
     }
 
     const float captionHeight = getButtonCaptionBandHeight(button);
-    if (captionHeight <= 0.0f)
+    if (captionHeight <= 0.0f) {
+        g.restoreState();
         return;
+    }
     const auto bounds = juce::Rectangle<int>(
         1, 0, juce::jmax(0, button.getWidth() - 2),
         juce::roundToInt(captionHeight)).reduced(1, 0);
@@ -865,18 +891,23 @@ void Pa1000LookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& butt
     g.setFont(juce::Font(juce::FontOptions(
         juce::jlimit(6.0f, 8.2f, captionHeight * 0.85f)).withStyle("Bold")));
     g.drawFittedText(text, bounds, juce::Justification::centred, 1);
+    g.restoreState();
 }
 
 void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button,
                                            bool shouldDrawButtonAsHighlighted,
                                            bool shouldDrawButtonAsDown) {
     const bool isOn = button.getToggleState();
+    g.saveState();
+    applyButtonActiveScale(g, button, shouldDrawButtonAsDown);
     const bool custom3d = skinIndex >= 2;
     const auto& image = isOn ? getHardwareButtonImage() : getHardwareButtonOffImage();
     const auto r = button.getLocalBounds().toFloat().reduced(0.8f);
     const auto imageBounds = custom3d ? r : fitImageToBounds(image, r);
-    if (!image.isValid() || imageBounds.isEmpty())
+    if (!image.isValid() || imageBounds.isEmpty()) {
+        g.restoreState();
         return;
+    }
 
     const bool isMute = button.getTooltip().startsWithIgnoreCase("Mute");
     if (custom3d) {
@@ -900,6 +931,7 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
             g.setColour(juce::Colours::white.withAlpha(shouldDrawButtonAsDown ? 0.22f : 0.12f));
             g.fillRoundedRectangle(r, corner);
         }
+        g.restoreState();
         return;
     }
 
@@ -911,6 +943,7 @@ void Pa1000LookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& 
         g.setColour(juce::Colours::white.withAlpha(shouldDrawButtonAsDown ? 0.25f : 0.12f));
         g.fillRoundedRectangle(imageBounds, imageBounds.getHeight() * 0.12f);
     }
+    g.restoreState();
 }
 
 void VstPathsOptionsWindow::ContentComponent::StringListModel::paintListBoxItem(
@@ -5416,9 +5449,11 @@ void GalaxyHunterOneEditor::resized() {
     const float topY = 18.0f, topH = 30.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeUpButton.setBounds(toScreen(906.0f, topY, 28.0f, 22.0f));
-    globalTransposeDownButton.setBounds(toScreen(938.0f, topY, 28.0f, 22.0f));
-    globalTransposeLabel.setBounds(toScreen(870.0f, topY + 24.0f, 132.0f, 13.0f));
+    // Place the caption on the same visual line as the adjacent VST loading controls,
+    // with the transpose buttons directly underneath it.
+    globalTransposeLabel.setBounds(toScreen(870.0f, topY + 10.0f, 132.0f, 13.0f));
+    globalTransposeUpButton.setBounds(toScreen(906.0f, topY + 25.0f, 28.0f, 18.0f));
+    globalTransposeDownButton.setBounds(toScreen(938.0f, topY + 25.0f, 28.0f, 18.0f));
     showVstiStatusBtn.setBounds(toScreen(1012.0f, topY, 108.0f, topH));
     loadSelectedVstiBtn.setBounds(toScreen(1130.0f, topY, 136.0f, topH));
     loadDrumsVstiBtn.setBounds(toScreen(1276.0f, topY, 110.0f, topH));
