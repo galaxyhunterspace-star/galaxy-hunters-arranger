@@ -371,6 +371,8 @@ private:
     juce::TextButton tempoUpButton{"▲"};
     juce::TextButton tempoDownButton{"▼"};
     juce::ToggleButton dawSyncButton{"TEMPO SYNC"};
+    juce::TextEditor leftHandReactionInput;
+    juce::TextButton applyLeftHandReactionButton{"SET"};
     SpringReturnPitchSlider pitchWheelSlider;
     juce::Slider modulationWheelSlider;
     std::array<juce::TextButton,24> octaveDownButtons;
