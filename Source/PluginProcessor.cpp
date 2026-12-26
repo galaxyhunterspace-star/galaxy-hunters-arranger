@@ -1587,6 +1587,10 @@ void GalaxyHunterOneProcessor::timerCallback() {
     if (!audioDevicePrepared.load())
         return;
 
+    // Keep the restore snapshot and all resulting load requests atomic with respect
+    // to setStateInformation(). A newer preset must never inherit stale requests.
+    const juce::ScopedLock restoreLock(pluginRestoreLock);
+
     // Resolve every saved instrument slot, not only tracks currently referenced
     // by the active style or enabled Solo layers. A DAW preset must reconstruct
     // the complete saved instrument layout, including currently unused tracks.
@@ -2874,6 +2878,11 @@ void GalaxyHunterOneProcessor::getStateInformation(juce::MemoryBlock& destData) 
 void GalaxyHunterOneProcessor::setStateInformation(const void* data, int sizeInBytes) {
     auto state = getXmlFromBinary(data, sizeInBytes);
     if (state == nullptr) return;
+
+    // Serialize the complete preset replacement against timerCallback's restore snapshot
+    // and request submission. Without this barrier, a timer callback can submit stale
+    // instrument requests after a newer preset has already invalidated old generations.
+    const juce::ScopedLock restoreLock(pluginRestoreLock);
 
     // Invalidate queued or currently running loads from the previous project state.
     // Otherwise an old asynchronous load could publish after the new preset is applied.

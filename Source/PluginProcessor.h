@@ -250,6 +250,7 @@ private:
     juce::CriticalSection stateLock;
     juce::CriticalSection pluginInstanceLock;
     juce::CriticalSection pluginLoadLock;
+    juce::CriticalSection pluginRestoreLock; // serializes preset state replacement with deferred VSTi restoration
     juce::ThreadPool pluginLoadThread{ 1 };
     juce::ThreadPool pluginScanThread{ 1 };
     std::atomic<bool> shuttingDown{false};
