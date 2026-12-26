@@ -767,7 +767,7 @@ void VstPathsOptionsWindow::ContentComponent::paint(juce::Graphics& g) {
     g.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
     g.drawText("VST3 INSTRUMENT PATHS (.vst3)", 16, 12, 580, 20, juce::Justification::left);
 #if defined(UNIVERSAL_ARRANGER_HAS_VST2) && UNIVERSAL_ARRANGER_HAS_VST2
-    g.drawText("VST2 INSTRUMENT PATHS (.dll) — ACTIVE", 16, 198, 580, 20, juce::Justification::left);
+    g.drawText("VST2 INSTRUMENT PATHS (.dll) - ACTIVE", 16, 198, 580, 20, juce::Justification::left);
 #else
     g.drawText("VST2 DLL (requires SDKs/VST2_SDK)", 16, 198, 580, 20, juce::Justification::left);
 #endif
@@ -3192,7 +3192,7 @@ setResizable(true, true);
     setResizeLimits(760, 334, 10000, 4400);
 
     // Open at 70% of the previous standard size while preserving the original layout proportions.
-    setSize(1344, 582);
+    setSize(1747, 757);
     setWantsKeyboardFocus(true);
     // JUCE forwards key events from this component and its child components to this listener.
     addKeyListener(this);
@@ -3338,8 +3338,8 @@ setResizable(true, true);
     leftHandReactionInput.setTooltip("Left Hand Reaction in milliseconds (5-100 ms).");
     leftHandReactionInput.onReturnKey = [this]() { applyLeftHandReactionButton.triggerClick(); };
     addAndMakeVisible(leftHandReactionInput);
-    applyLeftHandReactionButton.getProperties().set("largeOptionsText", true);
-    applyLeftHandReactionButton.setButtonText("SET");
+    
+    applyLeftHandReactionButton.setButtonText("");
     applyLeftHandReactionButton.setTooltip("Apply the Left Hand Reaction time in milliseconds.");
     applyLeftHandReactionButton.onClick = [this]() {
         const auto entered = leftHandReactionInput.getText().trim();
@@ -4773,7 +4773,7 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                juce::Justification::left, true);
     g.setColour(juce::Colours::white);
     g.setFont(juce::Font(juce::FontOptions(9.0f)));
-    g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  —",
+    g.drawText(processor.currentChord.name.isNotEmpty() ? ("CHORD  " + processor.currentChord.name) : "CHORD  -" ,
                heroCard.getX() + 170.0f, heroCard.getY() + 27.0f, 150.0f, 16.0f,
                juce::Justification::centred, true);
     g.setColour(juce::Colours::white.withAlpha(0.95f));
@@ -4791,9 +4791,9 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
         }};
         const float columnX = 99.0f;
         const float columnWidth = 52.0f;
-        const float columnGap = 8.0f;
-        const float firstY = 130.0f;
-        const float rowPitch = 64.0f;
+        const float columnGap = 4.0f;
+        const float firstY = 136.0f;
+        const float rowPitch = 60.0f;
         g.setColour(juce::Colour(0xff303438));
         g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
         for (size_t row = 0; row < captions.size(); ++row) {
@@ -4801,20 +4801,20 @@ void GalaxyHunterOneEditor::paint(juce::Graphics& g) {
                 const auto caption = captions[row][col];
                 if (caption == nullptr || caption[0] == '\0') continue;
                 const float x = columnX + static_cast<float>(col) * (columnWidth + columnGap);
-                const float y = firstY + static_cast<float>(row) * rowPitch - 5.0f;
+                const float y = firstY + static_cast<float>(row) * rowPitch - 10.0f;
                 g.drawFittedText(caption, juce::Rectangle<int>(juce::roundToInt(x), juce::roundToInt(y),
-                    juce::roundToInt(columnWidth), 5), juce::Justification::centred, 1);
+                    juce::roundToInt(columnWidth), 8), juce::Justification::centred, 1);
             }
         }
     }
 
     // Horizontal graphite separators: one line between each row of square buttons.
     {
-        const float firstY = 130.0f;
-        const float rowPitch = 64.0f;
+        const float firstY = 136.0f;
+        const float rowPitch = 60.0f;
         g.setColour(juce::Colour(0xff55595d));
         for (int row = 1; row < 5; ++row) {
-            const float y = firstY + static_cast<float>(row) * rowPitch - 6.0f;
+            const float y = firstY + static_cast<float>(row) * rowPitch - 4.0f;
             g.drawLine(88.0f, y, 344.0f, y, 1.0f);
         }
     }
@@ -4981,7 +4981,10 @@ void GalaxyHunterOneEditor::paintOverChildren(juce::Graphics& g) {
     g.drawText("BPM", 116, 544, 34, 11, juce::Justification::centred);
     g.setColour(palette.secondaryText.withAlpha(0.96f));
     g.setFont(juce::Font(juce::FontOptions(6.5f).withStyle("Bold")));
-    g.drawText("LEFT HAND ms", 110, 603, 56, 10, juce::Justification::centred);
+    g.drawText("LEFT HAND ms", 102, 603, 72, 10, juce::Justification::centred);
+     g.setColour(palette.secondaryText.withAlpha(0.96f));
+     g.setFont(juce::Font(juce::FontOptions(7.0f).withStyle("Bold")));
+     g.drawText("SET", 102, 658, 72, 12, juce::Justification::centred);
     const bool syncActive = processor.dawSync.load();
     if (syncActive) {
         g.setColour(juce::Colour(0xff32d583).withAlpha(0.28f));
@@ -5118,10 +5121,10 @@ void GalaxyHunterOneEditor::rebuildVisibleSectionTiles() {
 
     const float columnX = 99.0f;
     const float columnWidth = 52.0f;
-    const float columnGap = 8.0f;
-    const float firstY = 130.0f;
+    const float columnGap = 4.0f;
+    const float firstY = 136.0f;
     const float tileHeight = 52.0f;
-    const float rowPitch = 64.0f;
+    const float rowPitch = 60.0f;
     const float scale = juce::jmin(getWidth() / 1600.0f, getHeight() / 704.0f);
     const float offsetX = (getWidth() - 1600.0f * scale) * 0.5f;
     const float offsetY = (getHeight() - 704.0f * scale) * 0.5f;
@@ -5212,8 +5215,8 @@ void GalaxyHunterOneEditor::resized() {
     transportStopRect = {};
     dawSyncButton.setButtonText("");
     dawSyncButton.setBounds(toScreen(116.0f, 586.0f, 14.0f, 14.0f));
-    leftHandReactionInput.setBounds(toScreen(112.0f, 616.0f, 52.0f, 20.0f));
-    applyLeftHandReactionButton.setBounds(toScreen(112.0f, 640.0f, 52.0f, 18.0f));
+    leftHandReactionInput.setBounds(toScreen(102.0f, 616.0f, 72.0f, 20.0f));
+    applyLeftHandReactionButton.setBounds(toScreen(102.0f, 640.0f, 72.0f, 16.0f));
     tempoSlider.setBounds(toScreen(116.0f, 558.0f, 42.0f, 20.0f));
     tempoUpButton.setBounds(toScreen(155.0f, 558.0f, 9.0f, 12.0f));
     tempoDownButton.setBounds(toScreen(155.0f, 572.0f, 9.0f, 12.0f));
@@ -5234,9 +5237,10 @@ void GalaxyHunterOneEditor::resized() {
     const float topY = 18.0f, topH = 48.0f;
     loadSelectedVstiBtn.setButtonText("LOAD VST INSTRUMENTS");
     loadDrumsVstiBtn.setButtonText("LOAD VST DRUMS");
-    globalTransposeLabel.setBounds(toScreen(790.0f, topY, 84.0f, topH));
-    globalTransposeUpButton.setBounds(toScreen(878.0f, topY, 34.0f, topH));
-    globalTransposeDownButton.setBounds(toScreen(914.0f, topY, 34.0f, topH));
+    globalTransposeLabel.setBounds(toScreen(790.0f, 3.0f, 122.0f, 16.0f));
+     globalTransposeLabel.setJustificationType(juce::Justification::centred);
+    globalTransposeUpButton.setBounds(toScreen(818.0f, 22.0f, 38.0f, 42.0f));
+    globalTransposeDownButton.setBounds(toScreen(860.0f, 22.0f, 38.0f, 42.0f));
     loadDrumsVstiBtn.setBounds(toScreen(952.0f, topY, 120.0f, topH));
     loadSelectedVstiBtn.setBounds(toScreen(1080.0f, topY, 140.0f, topH));
     skinButton.setBounds(toScreen(1228.0f, topY, 100.0f, topH));
