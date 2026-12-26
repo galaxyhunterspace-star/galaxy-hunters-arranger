@@ -201,7 +201,7 @@ Pa1000LookAndFeel::Pa1000LookAndFeel()
       horizontalFaderCapImage(decodeEmbeddedPng(BinaryData::hardware_fader_user_horizontal_png, BinaryData::hardware_fader_user_horizontal_pngSize)),
       buttonWithShadowImage(decodeEmbeddedPng(BinaryData::button_with_shadow_png, BinaryData::button_with_shadow_pngSize)),
       knobWithShadowImage(decodeEmbeddedPng(BinaryData::knob_with_shadow_png, BinaryData::knob_with_shadow_pngSize)),
-      panoramaKnobImage(decodeEmbeddedPng(BinaryData::gala_png, BinaryData::gala_pngSize)),
+      panoramaKnobImage(decodeEmbeddedPng(BinaryData::gemini_png, BinaryData::gemini_pngSize)),
       knobShadowImage(decodeEmbeddedPng(BinaryData::knob_shadow_png, BinaryData::knob_shadow_pngSize)),
       faderWithShadowImage(decodeEmbeddedPng(BinaryData::fader_with_shadow_png, BinaryData::fader_with_shadow_pngSize)),
       pitchBenderWithShadowImage(decodeEmbeddedPng(BinaryData::pitch_bender_with_shadow_png, BinaryData::pitch_bender_with_shadow_pngSize)),
@@ -414,7 +414,17 @@ void Pa1000LookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int wi
         g.fillEllipse(zeroPoint.x - side * 0.03f, zeroPoint.y - side * 0.03f,
                       side * 0.06f, side * 0.06f);
 
-        // Draw gala.png last: no generic grey knob or shadow artwork is layered over it.
+        // Draw the supplied Gemini knob inside the LED ring. Its white index mark
+        // rotates through the same sweep as the pan position arc, while the ring
+        // and its glow remain stationary and fully visible around the knob.
+        const float knobSide = side * 0.92f;
+        const juce::Rectangle<float> knobBounds(
+            centre.x - knobSide * 0.5f, centre.y - knobSide * 0.5f,
+            knobSide, knobSide);
+        g.saveState();
+        g.addTransform(juce::AffineTransform::rotation(sweepAngle, centre.x, centre.y));
+        g.drawImage(panoramaKnobImage, knobBounds, juce::RectanglePlacement::centred);
+        g.restoreState();
         return;
     }
 
